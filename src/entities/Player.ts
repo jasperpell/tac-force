@@ -108,7 +108,7 @@ export class Player {
     this.playerAngle = this.moveTowardsAngle(this.playerAngle, targetPlayerAngle, this.playerTurnSpeed * dt);
     this.dir = new Vector2(Math.cos(this.playerAngle), Math.sin(this.playerAngle));
 
-    const gunPivotOffsetX = 4;
+    const gunPivotOffsetX = 0; // Center of the player circle
     const gunPivotOffsetY = 8.5;
     const cosA = Math.cos(this.playerAngle);
     const sinA = Math.sin(this.playerAngle);

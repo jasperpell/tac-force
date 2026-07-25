@@ -5,6 +5,7 @@ import { Casing } from '../entities/Casing';
 import { Vector2 } from './Vector2';
 import { Raycaster } from './Raycaster';
 import type { LineSegment } from './Raycaster';
+import m4SvgUrl from '../assets/m4.svg';
 
 export class Game {
   player: Player;
@@ -15,6 +16,7 @@ export class Game {
   
   canvas: HTMLCanvasElement;
   ctx: CanvasRenderingContext2D;
+  m4Image: HTMLImageElement;
   
   input = { w: false, a: false, s: false, d: false, rightClick: false, isMouseDown: false };
   screenMousePos: Vector2 = new Vector2(0, 0);
@@ -52,6 +54,10 @@ export class Game {
     this.darknessCanvas.height = canvas.height;
     this.darknessCtx = this.darknessCanvas.getContext('2d')!;
     
+    this.m4Image = new Image();
+    this.m4Image.src = m4SvgUrl;
+    
+
     const w = (x1: number, y1: number, x2: number, y2: number) => ({
       p1: new Vector2(x1, y1),
       p2: new Vector2(x2, y2)
@@ -662,7 +668,7 @@ export class Game {
     const playerAngle = this.player.playerAngle;
     
     // The pivot point of the gun relative to the player
-    const gunPivotOffsetX = 4;
+    const gunPivotOffsetX = 0; // Center of the player circle
     const gunPivotOffsetY = 8.5; // right shoulder
     
     const cosA = Math.cos(playerAngle);
@@ -678,10 +684,20 @@ export class Game {
     ctx.translate(gunWorldX, gunWorldY);
     ctx.rotate(gunAngle);
     
+    // Draw gun centered at its pivot (grip), made more compact (shorter)
+    const scale = 0.045; // Increased scale to make the gun "wider" (thicker vertically)
+    const lengthScale = 0.5; // Decreased length scale to make it even shorter
+    const imgW = 1200 * scale * lengthScale;
+    const imgH = 800 * scale;
+    
+    // Draw left hand under the gun (forward on the handguard)
     ctx.fillStyle = '#ffffff';
-    // Draw gun centered at its pivot
-    ctx.fillRect(0, -1.5, 18, 3); // Main barrel and body
-    ctx.fillRect(-2, -1.5, 4, 5);  // Stock extending slightly outwards
+    ctx.beginPath();
+    ctx.arc(16, -2, 2.5, 0, Math.PI * 2); // Reduced radius from 3.5 to 2.5 to make it smaller
+    ctx.fill();
+    
+    // Set offset so the back of the model (x=20 in SVG) is at the pivot
+    ctx.drawImage(this.m4Image, -20 * scale * lengthScale, -420 * scale, imgW, imgH);
     
     ctx.restore();
     
