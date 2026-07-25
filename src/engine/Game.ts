@@ -10,6 +10,7 @@ import m4MagSvgUrl from '../assets/m4_magazine.svg';
 import m4MagLoadedSvgUrl from '../assets/m4_magazine_loaded.svg';
 import { MagazineDrop } from '../entities/MagazineDrop';
 import { soundSystem } from './SoundSystem';
+import { Map } from './Map';
 
 export class Game {
   player: Player;
@@ -18,6 +19,7 @@ export class Game {
   casings: Casing[] = [];
   magazines: MagazineDrop[] = [];
   walls: LineSegment[] = [];
+  map: Map;
   
   canvas: HTMLCanvasElement;
   ctx: CanvasRenderingContext2D;
@@ -31,7 +33,7 @@ export class Game {
   cameraPos: Vector2 = new Vector2(0, 0);
   cameraZoom: number = 1;
   targetCameraZoom: number = 1;
-  currentBaseAccuracy: number = Math.PI / 72;
+  currentBaseAccuracy: number = Math.PI / 48;
   
   fowMaskCanvas: HTMLCanvasElement;
   fowMaskCtx: CanvasRenderingContext2D;
@@ -48,8 +50,10 @@ export class Game {
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d')!;
     
+    this.map = new Map(32, 32);
+    
     // Init player
-    this.player = new Player(400, 300);
+    this.player = new Player(this.map.spawnRoom.centerX * this.map.tileSize, this.map.spawnRoom.centerY * this.map.tileSize);
     
     // Init persistent memory canvases
     this.fowMaskCanvas = document.createElement('canvas');
@@ -69,75 +73,8 @@ export class Game {
     this.m4MagLoadedImage = new Image();
     this.m4MagLoadedImage.src = m4MagLoadedSvgUrl;
     
-
-    const w = (x1: number, y1: number, x2: number, y2: number) => ({
-      p1: new Vector2(x1, y1),
-      p2: new Vector2(x2, y2)
-    });
-
-    // Init walls (Connected rooms and hallways)
-    this.walls = [
-      // Room 1 (Spawn)
-      w(200, 100, 600, 100), // Top
-      w(200, 500, 600, 500), // Bottom
-      w(200, 100, 200, 250), // Left top
-      w(200, 350, 200, 500), // Left bottom
-      w(600, 100, 600, 250), // Right top
-      w(600, 350, 600, 500), // Right bottom
-      
-      // Hallway 1 (Right)
-      w(600, 250, 800, 250), // Top
-      w(600, 350, 800, 350), // Bottom
-      
-      // Room 2 (East)
-      w(800, 100, 1200, 100), // Top
-      w(1200, 100, 1200, 700), // Right
-      w(800, 100, 800, 250), // Left top
-      w(800, 350, 800, 700), // Left bottom
-      w(800, 700, 950, 700), // Bottom left
-      w(1050, 700, 1200, 700), // Bottom right
-      
-      // Hallway 2 (Down)
-      w(950, 700, 950, 900), // Left
-      w(1050, 700, 1050, 900), // Right
-      
-      // Room 3 (South)
-      w(600, 900, 950, 900), // Top left
-      w(1050, 900, 1400, 900), // Top right
-      w(600, 900, 600, 1300), // Left
-      w(1400, 900, 1400, 1300), // Right
-      w(600, 1300, 1400, 1300), // Bottom
-      
-      // Hallway 3 (Left)
-      w(0, 250, 200, 250), // Top
-      w(0, 350, 200, 350), // Bottom
-      
-      // Room 4 (West)
-      w(-400, 100, 0, 100), // Top
-      w(-400, 500, 0, 500), // Bottom
-      w(-400, 100, -400, 500), // Left
-      w(0, 100, 0, 250), // Right top
-      w(0, 350, 0, 500), // Right bottom
-      
-      // Obstacles Room 1 (Central cover)
-      w(350, 200, 450, 200),
-      w(450, 200, 450, 250),
-      w(450, 250, 350, 250),
-      w(350, 250, 350, 200),
-      
-      // Obstacles Room 2 (Pillars)
-      w(1000, 300, 1050, 300), w(1050, 300, 1050, 350), w(1050, 350, 1000, 350), w(1000, 350, 1000, 300),
-      w(1000, 500, 1050, 500), w(1050, 500, 1050, 550), w(1050, 550, 1000, 550), w(1000, 550, 1000, 500),
-      
-      // Obstacles Room 3 (Long wall cover)
-      w(800, 1100, 1200, 1100),
-      
-      // Obstacles Room 4 (L-shape cover)
-      w(-200, 200, -100, 200),
-      w(-100, 200, -100, 300)
-    ];
-    
-
+    // Init walls
+    this.walls = this.map.getSegments();
     
     this.setupInputs();
   }
@@ -153,6 +90,9 @@ export class Game {
       if (k === 's') this.input.s = true;
       if (k === 'a') this.input.a = true;
       if (k === 'd') this.input.d = true;
+      if (k === 'e') {
+        this.map.interact(this.player.pos.x, this.player.pos.y, 20); // half a tile (40 / 2)
+      }
       if (k === 'r') {
         this.triggerReload();
       }
@@ -182,7 +122,7 @@ export class Game {
       } else if (e.deltaY > 0) {
         this.targetCameraZoom /= zoomFactor;
       }
-      this.targetCameraZoom = Math.max(0.25, Math.min(3, this.targetCameraZoom));
+      this.targetCameraZoom = Math.max(1, Math.min(3, this.targetCameraZoom));
     }, { passive: false });
 
     window.addEventListener('mousedown', (e) => {
@@ -227,11 +167,15 @@ export class Game {
       const gunLength = 40;
       
       // Magazine location is ~40% down the gun
-      const magOriginX = gunWorldX + Math.cos(gunAngle) * (gunLength * 0.4);
-      const magOriginY = gunWorldY + Math.sin(gunAngle) * (gunLength * 0.4);
+      const magOriginX = gunWorldX + Math.cos(gunAngle) * (gunLength * 0.4 - this.player.gunPushBack);
+      const magOriginY = gunWorldY + Math.sin(gunAngle) * (gunLength * 0.4 - this.player.gunPushBack);
       
-      const dropAngle = Math.random() * Math.PI * 2;
-      const dropSpeed = Math.random() * 15; // Just a tiny drift
+      // Launch left or right relative to the gun's angle (exactly perpendicular)
+      const isRight = Math.random() > 0.5;
+      const dropAngle = gunAngle + (isRight ? Math.PI / 2 : -Math.PI / 2);
+      
+      // Throw with some speed
+      const dropSpeed = 80 + Math.random() * 40;
       const dropVel = new Vector2(Math.cos(dropAngle), Math.sin(dropAngle)).mul(dropSpeed);
       
       const dropImage = wasEmpty ? this.m4MagImage : this.m4MagLoadedImage;
@@ -261,23 +205,78 @@ export class Game {
       const gunLength = 18;
       const gunAngle = this.player.gunAngle;
       
-      const gunTipX = gunWorldX + Math.cos(gunAngle) * gunLength;
-      const gunTipY = gunWorldY + Math.sin(gunAngle) * gunLength;
+      const gunTipX = gunWorldX + Math.cos(gunAngle) * (gunLength - this.player.gunPushBack);
+      const gunTipY = gunWorldY + Math.sin(gunAngle) * (gunLength - this.player.gunPushBack);
       
       // The gun already sways inside the cone by accuracyAngle, so we just shoot where it points
       const finalBulletAngle = gunAngle;
       
       const bulletDir = new Vector2(Math.cos(finalBulletAngle), Math.sin(finalBulletAngle));
       
-      const bulletSpeed = 3000;
-      this.bullets.push(new Bullet(new Vector2(gunTipX, gunTipY), bulletDir, bulletSpeed));
+      const gunTip = new Vector2(gunTipX, gunTipY);
+      
+      let closestHit: any = null;
+      let closestWall: LineSegment | null = null;
+      let minParam = Infinity;
+
+      for (const wall of this.walls) {
+        const hit = Raycaster.getIntersection(gunTip, bulletDir, wall);
+        if (hit && hit.param > 0 && hit.param < minParam) {
+          minParam = hit.param;
+          closestHit = hit;
+          closestWall = wall;
+        }
+      }
+
+      let hitPos = gunTip.add(bulletDir.mul(2000));
+      if (closestHit && closestWall) {
+        hitPos = new Vector2(closestHit.x, closestHit.y);
+        
+        const wallVec = closestWall.p2.sub(closestWall.p1);
+        let normal = new Vector2(-wallVec.y, wallVec.x).normalize();
+        if (bulletDir.dot(normal) > 0) {
+          normal = normal.mul(-1);
+        }
+
+        const oppositeDir = bulletDir.mul(-1);
+        this.spawnDebris(hitPos, oppositeDir);
+        if (closestWall.isBreakable || closestWall.isDoor) {
+          const { detachedChunks } = this.map.breakWallChunk(closestWall, hitPos, 2); // minimal chunk (2 pixels)
+          if (detachedChunks && detachedChunks.length > 0) {
+            for (const chunk of detachedChunks) {
+              const p1 = chunk.p1;
+              const p2 = chunk.p2;
+              const center = new Vector2((p1.x + p2.x)/2, (p1.y + p2.y)/2);
+              const dir = p2.sub(p1).normalize();
+              const len = p1.dist(p2);
+              const thickness = 4;
+              
+              const v1 = new Vector2(-len/2, -thickness/2);
+              const v2 = new Vector2(len/2, -thickness/2);
+              const v3 = new Vector2(len/2, thickness/2);
+              const v4 = new Vector2(-len/2, thickness/2);
+              
+              const chunkVel = bulletDir.mul(100).add(new Vector2((Math.random()-0.5)*50, (Math.random()-0.5)*50));
+              const debris = new Debris(center, chunkVel, len/2, chunk.isDoor ? '#8b5a2b' : undefined, [v1, v2, v3, v4], chunk.hasHandle);
+              debris.rotation = Math.atan2(dir.y, dir.x);
+              
+              this.debrisList.push(debris);
+            }
+          }
+        } else if (!closestWall.isDoor) {
+          this.map.dentWallChunk(closestWall, hitPos, bulletDir, 1, 1); // minimal radius (1) and depth (1)
+        }
+      }
+
+      const bulletSpeed = 6000;
+      this.bullets.push(new Bullet(gunTip, hitPos, bulletSpeed));
 
       // Spawn casing
       const casingEjectAngle = gunAngle + Math.PI / 2 + (Math.random() - 0.5) * 0.5;
       const casingSpeed = 300 + Math.random() * 150;
       const casingVel = new Vector2(Math.cos(casingEjectAngle), Math.sin(casingEjectAngle)).mul(casingSpeed);
-      const casingOriginX = gunWorldX + Math.cos(gunAngle) * (gunLength * 0.3);
-      const casingOriginY = gunWorldY + Math.sin(gunAngle) * (gunLength * 0.3);
+      const casingOriginX = gunWorldX + Math.cos(gunAngle) * (gunLength * 0.3 - this.player.gunPushBack);
+      const casingOriginY = gunWorldY + Math.sin(gunAngle) * (gunLength * 0.3 - this.player.gunPushBack);
       this.casings.push(new Casing(new Vector2(casingOriginX, casingOriginY), casingVel));
       
       if (this.player.ammo === 0) {
@@ -291,17 +290,17 @@ export class Game {
   }
 
   getTargetBaseAccuracy(): number {
-    let accuracyAngle = Math.PI / 72; // Base 2.5 degrees (standing still)
+    let accuracyAngle = Math.PI / 48; // Base 3.75 degrees (standing still)
     const isMoving = this.input.w || this.input.a || this.input.s || this.input.d;
     
     if (this.player.isADS) {
       if (isMoving) {
-        accuracyAngle = Math.PI / 72; // ADS while moving = hip fire standing
+        accuracyAngle = Math.PI / 48; // ADS while moving = hip fire standing
       } else {
-        accuracyAngle = Math.PI / 180; // 1 degree (aiming down sights standing still)
+        accuracyAngle = Math.PI / 120; // 1.5 degree (aiming down sights standing still)
       }
     } else if (isMoving) {
-      accuracyAngle = Math.PI / 24; // 7.5 degrees
+      accuracyAngle = Math.PI / 16; // 11.25 degrees
     }
     return accuracyAngle;
   }
@@ -360,6 +359,8 @@ export class Game {
   }
 
   update(dt: number) {
+    this.map.update(dt, this.player.pos);
+    this.walls = this.map.getSegments();
     this.currentBaseAccuracy += (this.getTargetBaseAccuracy() - this.currentBaseAccuracy) * 10 * dt;
 
     if (this.muzzleFlashTimer > 0) {
@@ -379,53 +380,51 @@ export class Game {
     const worldY = (this.screenMousePos.y - cy) / this.cameraZoom + cy + this.cameraPos.y;
     this.mousePos = new Vector2(worldX, worldY);
 
-    this.player.update(dt, this.input, this.mousePos, this.walls, this.getAccuracyAngle());
+    this.player.update(dt, this.input, this.mousePos, this.walls, this.getAccuracyAngle(), this.map);
 
     if (this.input.isMouseDown) {
       this.tryShoot(performance.now() / 1000);
     }
     
     for (const b of this.bullets) {
-      const impact = b.update(dt, this.walls);
-      if (impact) {
-        this.spawnDebris(impact.hitPos, impact.normal);
-      }
+      b.update(dt, this.walls);
     }
     this.bullets = this.bullets.filter(b => b.active);
 
     for (const debris of this.debrisList) {
-      debris.update(dt, this.walls);
-      
-      const distSq = this.player.pos.distSq(debris.pos);
-      const pushRadius = this.player.radius + debris.size;
-      if (distSq < pushRadius * pushRadius && distSq > 0) {
-        const dist = Math.sqrt(distSq);
-        const pushDir = debris.pos.sub(this.player.pos).normalize();
-        
-        let overlap = pushRadius - dist;
-        let safeOverlap = overlap;
-        for (const wall of this.walls) {
-          const hit = Raycaster.getIntersection(debris.pos, pushDir, wall);
-          if (hit && hit.param > 0 && hit.param < safeOverlap) {
-            safeOverlap = Math.max(0, hit.param - 0.1);
+      debris.update(dt, this.walls, this.player.pos);
+      if (!debris.isDoorDebris) {
+        const distSq = this.player.pos.distSq(debris.pos);
+        const pushRadius = this.player.radius + debris.size;
+        if (distSq < pushRadius * pushRadius && distSq > 0) {
+          const dist = Math.sqrt(distSq);
+          const pushDir = debris.pos.sub(this.player.pos).normalize();
+          
+          let overlap = pushRadius - dist;
+          let safeOverlap = overlap;
+          for (const wall of this.walls) {
+            const hit = Raycaster.getIntersection(debris.pos, pushDir, wall);
+            if (hit && hit.param > 0 && hit.param < safeOverlap) {
+              safeOverlap = Math.max(0, hit.param - 0.1);
+            }
           }
+          if (safeOverlap > 0) {
+            debris.pos = debris.pos.add(pushDir.mul(safeOverlap));
+          }
+          
+          const pushSpeed = 10 + overlap * 5; // even heavier
+          debris.vel = debris.vel.add(pushDir.mul(pushSpeed));
+          if (debris.vel.mag() > 60) { // much lower max cap
+            debris.vel = debris.vel.normalize().mul(60);
+          }
+          debris.isLanded = false;
+          debris.rotationSpeed += (Math.random() - 0.5) * 4;
         }
-        if (safeOverlap > 0) {
-          debris.pos = debris.pos.add(pushDir.mul(safeOverlap));
-        }
-        
-        const pushSpeed = 10 + overlap * 5; // even heavier
-        debris.vel = debris.vel.add(pushDir.mul(pushSpeed));
-        if (debris.vel.mag() > 60) { // much lower max cap
-          debris.vel = debris.vel.normalize().mul(60);
-        }
-        debris.isLanded = false;
-        debris.rotationSpeed += (Math.random() - 0.5) * 4;
       }
     }
     
     for (const casing of this.casings) {
-      casing.update(dt, this.walls);
+      casing.update(dt, this.walls, this.player.pos);
 
       const distSq = this.player.pos.distSq(casing.pos);
       const pushRadius = this.player.radius + 2; // Casing approximate radius
@@ -542,6 +541,50 @@ export class Game {
     this.cameraPos = this.cameraPos.add(targetCamPos.sub(this.cameraPos).mul(5 * dt)); // Lerp
   }
 
+  drawDoorHandle(ctx: CanvasRenderingContext2D, wall: LineSegment, isDim: boolean) {
+    const dx = wall.p2.x - wall.p1.x;
+    const dy = wall.p2.y - wall.p1.y;
+    const len = Math.sqrt(dx * dx + dy * dy);
+    if (len === 0) return;
+    
+    const dirX = dx / len;
+    const dirY = dy / len;
+    const nx = -dirY;
+    const ny = dirX;
+    
+    // Distance from the swinging edge (p2)
+    const offset = 4;
+    const baseX = wall.p2.x - dirX * offset;
+    const baseY = wall.p2.y - dirY * offset;
+    
+    // Draw handles
+    ctx.strokeStyle = isDim ? '#606060' : '#c0c0c0'; // Silver (dimmer in FOW)
+    ctx.lineWidth = 1.5;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    
+    // Side 1 (right)
+    ctx.beginPath();
+    ctx.moveTo(baseX + nx * 2, baseY + ny * 2);
+    const ex1 = baseX + nx * 3.5;
+    const ey1 = baseY + ny * 3.5;
+    ctx.lineTo(ex1, ey1);
+    ctx.lineTo(ex1 - dirX * 3.5, ey1 - dirY * 3.5);
+    ctx.stroke();
+    
+    // Side 2 (left)
+    ctx.beginPath();
+    ctx.moveTo(baseX - nx * 2, baseY - ny * 2);
+    const ex2 = baseX - nx * 3.5;
+    const ey2 = baseY - ny * 3.5;
+    ctx.lineTo(ex2, ey2);
+    ctx.lineTo(ex2 - dirX * 3.5, ey2 - dirY * 3.5);
+    ctx.stroke();
+    
+    ctx.lineCap = 'butt';
+    ctx.lineJoin = 'miter';
+  }
+
   draw() {
     const ctx = this.ctx;
     
@@ -599,7 +642,7 @@ export class Game {
     
     ctx.translate(-this.cameraPos.x, -this.cameraPos.y);
     
-    const gridSpacing = 50;
+    const gridSpacing = 40;
     const viewWidth = this.canvas.width / this.cameraZoom;
     const viewHeight = this.canvas.height / this.cameraZoom;
     const boundLeft = this.cameraPos.x + cx - viewWidth / 2;
@@ -625,19 +668,27 @@ export class Game {
     }
     
     // Walls
-    ctx.strokeStyle = '#333333';
-    ctx.lineWidth = 2;
     for (const wall of this.walls) {
+      if (wall.isDoor || wall.isBrokenDoor) {
+        ctx.strokeStyle = '#4a2311'; // Dark brown
+        ctx.lineWidth = 4;
+      } else {
+        ctx.strokeStyle = '#333333'; // Dark gray
+        ctx.lineWidth = 2;
+      }
       ctx.beginPath();
       ctx.moveTo(wall.p1.x, wall.p1.y);
       ctx.lineTo(wall.p2.x, wall.p2.y);
       ctx.stroke();
+      if (wall.hasHandle) {
+        this.drawDoorHandle(ctx, wall, true);
+      }
     }
 
     // Persistent Debris on explored floor (dimmed)
     ctx.globalAlpha = 0.4;
     for (const debris of this.debrisList) {
-      debris.draw(ctx);
+      debris.draw(ctx, true);
     }
     for (const casing of this.casings) {
       casing.draw(ctx);
@@ -714,18 +765,26 @@ export class Game {
       }
       
       // Draw revealed walls
-      ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = 2;
       for (const wall of this.walls) {
+        if (wall.isDoor || wall.isBrokenDoor) {
+          ctx.strokeStyle = '#8b4513'; // Brown
+          ctx.lineWidth = 4;
+        } else {
+          ctx.strokeStyle = '#ffffff'; // White
+          ctx.lineWidth = 2;
+        }
         ctx.beginPath();
         ctx.moveTo(wall.p1.x, wall.p1.y);
         ctx.lineTo(wall.p2.x, wall.p2.y);
         ctx.stroke();
+        if (wall.hasHandle) {
+          this.drawDoorHandle(ctx, wall, false);
+        }
       }
 
       // Draw revealed debris inside active FOV
       for (const debris of this.debrisList) {
-        debris.draw(ctx);
+        debris.draw(ctx, false);
       }
       for (const casing of this.casings) {
         casing.draw(ctx);
@@ -742,8 +801,8 @@ export class Game {
     ctx.lineWidth = 1.5;
     ctx.beginPath();
     for (const bullet of this.bullets) {
-      const tracerLength = 5;
-      ctx.moveTo(bullet.pos.x - bullet.dir.x * tracerLength, bullet.pos.y - bullet.dir.y * tracerLength);
+      const tracerLength = 40;
+      ctx.moveTo(bullet.pos.x - bullet.dir.x * Math.min(tracerLength, bullet.distanceTraveled), bullet.pos.y - bullet.dir.y * Math.min(tracerLength, bullet.distanceTraveled));
       ctx.lineTo(bullet.pos.x, bullet.pos.y);
     }
     ctx.stroke();
@@ -769,8 +828,9 @@ export class Game {
     const gunAngle = this.player.gunAngle;
     
     const recoilKickBack = this.visualRecoil * 5; // 5 pixels kickback
-    const recoiledGunWorldX = gunWorldX + Math.cos(gunAngle) * -recoilKickBack;
-    const recoiledGunWorldY = gunWorldY + Math.sin(gunAngle) * -recoilKickBack;
+    const totalPushBack = this.player.gunPushBack + recoilKickBack;
+    const recoiledGunWorldX = gunWorldX + Math.cos(gunAngle) * -totalPushBack;
+    const recoiledGunWorldY = gunWorldY + Math.sin(gunAngle) * -totalPushBack;
     
     ctx.translate(recoiledGunWorldX, recoiledGunWorldY);
     ctx.rotate(gunAngle);

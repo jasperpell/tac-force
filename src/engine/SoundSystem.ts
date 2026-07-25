@@ -52,32 +52,7 @@ export class SoundSystem {
     noiseSource.stop(this.ctx.currentTime + 0.2);
   }
 
-  playFootstep(distance: number = 0) {
-    if (!this.ctx || !this.noiseBuffer) return;
 
-    const distanceFactor = Math.max(0, 1 - distance / 500);
-    const volume = 0.1 * distanceFactor;
-
-    if (volume <= 0) return;
-
-    const noiseSource = this.ctx.createBufferSource();
-    noiseSource.buffer = this.noiseBuffer;
-
-    const noiseFilter = this.ctx.createBiquadFilter();
-    noiseFilter.type = 'lowpass';
-    noiseFilter.frequency.value = 400; // Muffled tap
-
-    const noiseEnvelope = this.ctx.createGain();
-    noiseEnvelope.gain.setValueAtTime(volume, this.ctx.currentTime);
-    noiseEnvelope.gain.exponentialRampToValueAtTime(0.01, this.ctx.currentTime + 0.05);
-
-    noiseSource.connect(noiseFilter);
-    noiseFilter.connect(noiseEnvelope);
-    noiseEnvelope.connect(this.ctx.destination);
-
-    noiseSource.start();
-    noiseSource.stop(this.ctx.currentTime + 0.05);
-  }
 
   playEmptyMag() {
     if (!this.ctx) return;
@@ -182,6 +157,162 @@ export class SoundSystem {
     playThud(time + 0.18, 400, 0.15, 0.08);
     playThud(time + 0.28, 450, 0.05, 0.05);
   }
+
+
+  playCasingBounce(distance: number = 0, volumeMultiplier: number = 1) {
+    if (!this.ctx || !this.noiseBuffer) return;
+    
+    // Attenuate volume based on distance
+    const distanceFactor = Math.max(0, 1 - distance / 1000);
+    const volume = 0.03 * distanceFactor * volumeMultiplier;
+
+    if (volume <= 0) return;
+
+    const time = this.ctx.currentTime;
+    
+    // A quick metallic "tink"
+    // Use a high-frequency oscillator for the metallic ring
+    const osc = this.ctx.createOscillator();
+    osc.type = 'sine'; // Sine or triangle for clear ring
+    
+    // Slight randomization in frequency so they don't all sound exactly identical
+    const baseFreq = 4000 + Math.random() * 1000;
+    osc.frequency.setValueAtTime(baseFreq, time);
+    
+    const oscEnv = this.ctx.createGain();
+    oscEnv.gain.setValueAtTime(volume, time);
+    // Very quick decay
+    oscEnv.gain.exponentialRampToValueAtTime(0.001, time + 0.05);
+    
+    osc.connect(oscEnv);
+    oscEnv.connect(this.ctx.destination);
+    
+    osc.start(time);
+    osc.stop(time + 0.05);
+
+    // Adding a tiny bit of high-frequency noise for the "click" part of the impact
+    const noiseSource = this.ctx.createBufferSource();
+    noiseSource.buffer = this.noiseBuffer;
+    
+    const noiseFilter = this.ctx.createBiquadFilter();
+    noiseFilter.type = 'highpass';
+    noiseFilter.frequency.value = 3000;
+
+    const noiseEnv = this.ctx.createGain();
+    noiseEnv.gain.setValueAtTime(volume * 0.8, time);
+    noiseEnv.gain.exponentialRampToValueAtTime(0.001, time + 0.02);
+
+    noiseSource.connect(noiseFilter);
+    noiseFilter.connect(noiseEnv);
+    noiseEnv.connect(this.ctx.destination);
+
+    noiseSource.start(time);
+    noiseSource.stop(time + 0.02);
+  }
+
+  playDebrisBounce(distance: number = 0, volumeMultiplier: number = 1) {
+    if (!this.ctx || !this.noiseBuffer) return;
+    
+    const distanceFactor = Math.max(0, 1 - distance / 1000);
+    const volume = 0.05 * distanceFactor * volumeMultiplier;
+
+    if (volume <= 0) return;
+
+    const time = this.ctx.currentTime;
+    
+    // A duller "clack" or "thud" for debris
+    const osc = this.ctx.createOscillator();
+    osc.type = 'triangle';
+    
+    const baseFreq = 300 + Math.random() * 200;
+    osc.frequency.setValueAtTime(baseFreq, time);
+    
+    const oscEnv = this.ctx.createGain();
+    oscEnv.gain.setValueAtTime(volume, time);
+    oscEnv.gain.exponentialRampToValueAtTime(0.001, time + 0.03);
+    
+    osc.connect(oscEnv);
+    oscEnv.connect(this.ctx.destination);
+    
+    osc.start(time);
+    osc.stop(time + 0.03);
+
+    const noiseSource = this.ctx.createBufferSource();
+    noiseSource.buffer = this.noiseBuffer;
+    
+    const noiseFilter = this.ctx.createBiquadFilter();
+    noiseFilter.type = 'bandpass';
+    noiseFilter.frequency.value = 1000;
+
+    const noiseEnv = this.ctx.createGain();
+    noiseEnv.gain.setValueAtTime(volume * 0.8, time);
+    noiseEnv.gain.exponentialRampToValueAtTime(0.001, time + 0.04);
+
+    noiseSource.connect(noiseFilter);
+    noiseFilter.connect(noiseEnv);
+    noiseEnv.connect(this.ctx.destination);
+
+    noiseSource.start(time);
+    noiseSource.stop(time + 0.04);
+  }
+
+  playDoorOpen(distance: number = 0) {
+    if (!this.ctx) return;
+    const distanceFactor = Math.max(0, 1 - distance / 1000);
+    const volume = 0.2 * distanceFactor;
+    if (volume <= 0) return;
+    
+    const time = this.ctx.currentTime;
+    this.createClick(time, 1500, volume);
+    this.createClick(time + 0.05, 1200, volume * 0.8);
+  }
+
+  playDoorSlam(distance: number = 0, velocity: number = 1.0) {
+    if (!this.ctx || !this.noiseBuffer) return;
+    const distanceFactor = Math.max(0, 1 - distance / 1000);
+    // Scale volume by velocity (cap at 6.0 rad/s)
+    const velocityFactor = Math.min(1.0, Math.max(0.2, Math.abs(velocity) / 4.0));
+    const volume = 0.4 * distanceFactor * velocityFactor;
+    if (volume <= 0) return;
+    
+    const time = this.ctx.currentTime;
+    
+    // Heavy thud
+    const osc = this.ctx.createOscillator();
+    osc.type = 'square';
+    osc.frequency.setValueAtTime(100, time);
+    osc.frequency.exponentialRampToValueAtTime(40, time + 0.1);
+    
+    const oscEnv = this.ctx.createGain();
+    oscEnv.gain.setValueAtTime(volume, time);
+    oscEnv.gain.exponentialRampToValueAtTime(0.01, time + 0.1);
+    
+    osc.connect(oscEnv);
+    oscEnv.connect(this.ctx.destination);
+    
+    osc.start(time);
+    osc.stop(time + 0.1);
+    
+    // Noise for latch click
+    const noiseSource = this.ctx.createBufferSource();
+    noiseSource.buffer = this.noiseBuffer;
+    
+    const noiseFilter = this.ctx.createBiquadFilter();
+    noiseFilter.type = 'highpass';
+    noiseFilter.frequency.value = 800;
+
+    const noiseEnv = this.ctx.createGain();
+    noiseEnv.gain.setValueAtTime(volume * 0.5, time);
+    noiseEnv.gain.exponentialRampToValueAtTime(0.01, time + 0.05);
+
+    noiseSource.connect(noiseFilter);
+    noiseFilter.connect(noiseEnv);
+    noiseEnv.connect(this.ctx.destination);
+
+    noiseSource.start(time);
+    noiseSource.stop(time + 0.05);
+  }
+
 }
 
 export const soundSystem = new SoundSystem();

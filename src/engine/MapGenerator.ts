@@ -1,0 +1,201 @@
+import { Vector2 } from './Vector2';
+import type { LineSegment } from './Raycaster';
+
+export type Room = {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  centerX: number;
+  centerY: number;
+};
+
+export type MapData = {
+  segments: LineSegment[];
+  width: number;
+  height: number;
+  rooms: Room[];
+};
+
+export class MapGenerator {
+  static generate(width: number, height: number, tileSize: number): MapData {
+    let segmentIdCounter = 0;
+    const generateId = () => `seg_${segmentIdCounter++}`;
+
+    const segments: LineSegment[] = [];
+    
+    const addSegment = (x1: number, y1: number, x2: number, y2: number, isDoor = false, isBreakable = false) => {
+      segments.push({
+        p1: new Vector2(x1 * tileSize, y1 * tileSize),
+        p2: new Vector2(x2 * tileSize, y2 * tileSize),
+        id: generateId(),
+        isDoor,
+        isBreakable,
+        hasHandle: isDoor
+      });
+    };
+
+    const sliceWall = (isVertical: boolean, fixed: number, start: number, end: number, forceDoor = false) => {
+      const length = end - start;
+      if (length <= 0) return;
+      const doorIndex = Math.floor(Math.random() * length) + start;
+      for (let i = start; i < end; i++) {
+        const isDoorway = i === doorIndex;
+        const isBreakable = true;
+        
+        if (isDoorway && !forceDoor && Math.random() > 0.5) {
+          // Doorless doorway (skip segment)
+          continue;
+        }
+
+        const isDoor = isDoorway;
+        if (isVertical) {
+          addSegment(fixed, i, fixed, i + 1, isDoor, isBreakable);
+        } else {
+          addSegment(i, fixed, i + 1, fixed, isDoor, isBreakable);
+        }
+      }
+    };
+
+    // 1. Footprint Boundary
+    const padding = 2;
+    const houseX = padding;
+    const houseY = padding;
+    const houseW = width - padding * 2;
+    const houseH = height - padding * 2;
+
+    for (let x = houseX; x < houseX + houseW; x++) {
+      addSegment(x, houseY, x + 1, houseY);
+      addSegment(x, houseY + houseH, x + 1, houseY + houseH);
+    }
+    for (let y = houseY; y < houseY + houseH; y++) {
+      addSegment(houseX, y, houseX, y + 1);
+      addSegment(houseX + houseW, y, houseX + houseW, y + 1);
+    }
+
+    const roomsToSplit: Room[] = [];
+    const finalRooms: Room[] = [];
+
+    // Pre-carve a 4x4 spawn room in top-left
+    const splitX = houseX + 4;
+    sliceWall(true, splitX, houseY, houseY + houseH, true);
+    
+    const splitY = houseY + 4;
+    sliceWall(false, splitY, houseX, splitX, true);
+
+    finalRooms.push({
+      x: houseX, y: houseY, w: 4, h: 4,
+      centerX: houseX + 2, centerY: houseY + 2
+    });
+
+    roomsToSplit.push({
+      x: splitX, y: houseY, 
+      w: houseW - 4, h: houseH,
+      centerX: splitX + Math.floor((houseW - 4) / 2),
+      centerY: houseY + Math.floor(houseH / 2)
+    });
+    
+    roomsToSplit.push({
+      x: houseX, y: splitY, 
+      w: 4, h: houseH - 4,
+      centerX: houseX + 2,
+      centerY: splitY + Math.floor((houseH - 4) / 2)
+    });
+    
+    const minRoomSize = 4; // mathematical width/height minimum
+
+    // 2. Recursive Slicing
+    while (roomsToSplit.length > 0) {
+      const room = roomsToSplit.pop()!;
+      
+      let canSplitH = room.h >= minRoomSize * 2;
+      let canSplitV = room.w >= minRoomSize * 2;
+
+      if (!canSplitH && !canSplitV) {
+        finalRooms.push(room);
+        continue;
+      }
+
+      let splitH = false;
+      if (canSplitH && canSplitV) {
+        if (room.w > room.h * 1.25) splitH = false;
+        else if (room.h > room.w * 1.25) splitH = true;
+        else splitH = Math.random() > 0.5;
+      } else if (canSplitH) {
+        splitH = true;
+      }
+
+      if (splitH) {
+        // Horizontal wall (splits Y axis, runs left to right)
+        const minSplitY = room.y + minRoomSize;
+        const maxSplitY = room.y + room.h - minRoomSize;
+        const splitY = Math.floor(Math.random() * (maxSplitY - minSplitY + 1)) + minSplitY;
+
+        sliceWall(false, splitY, room.x, room.x + room.w);
+
+        roomsToSplit.push({
+          x: room.x, y: room.y, w: room.w, h: splitY - room.y,
+          centerX: room.x + Math.floor(room.w / 2),
+          centerY: room.y + Math.floor((splitY - room.y) / 2)
+        });
+        roomsToSplit.push({
+          x: room.x, y: splitY, w: room.w, h: room.y + room.h - splitY,
+          centerX: room.x + Math.floor(room.w / 2),
+          centerY: splitY + Math.floor((room.y + room.h - splitY) / 2)
+        });
+      } else {
+        // Vertical wall (splits X axis)
+        const minSplitX = room.x + minRoomSize;
+        const maxSplitX = room.x + room.w - minRoomSize;
+        const splitX = Math.floor(Math.random() * (maxSplitX - minSplitX + 1)) + minSplitX;
+
+        sliceWall(true, splitX, room.y, room.y + room.h);
+
+        roomsToSplit.push({
+          x: room.x, y: room.y, w: splitX - room.x, h: room.h,
+          centerX: room.x + Math.floor((splitX - room.x) / 2),
+          centerY: room.y + Math.floor(room.h / 2)
+        });
+        roomsToSplit.push({
+          x: splitX, y: room.y, w: room.x + room.w - splitX, h: room.h,
+          centerX: splitX + Math.floor((room.x + room.w - splitX) / 2),
+          centerY: room.y + Math.floor(room.h / 2)
+        });
+      }
+    }
+
+    // 3. Add random walls for cover inside rooms
+    for (const room of finalRooms) {
+      // Don't clutter the spawn room
+      if (room.x === houseX && room.y === houseY && room.w === 4 && room.h === 4) continue;
+      
+      if (room.w >= 4 && room.h >= 4) {
+        // Add 1 to 3 random walls attached to the room edges
+        const numWalls = Math.floor(Math.random() * 3) + 1;
+        for (let i = 0; i < numWalls; i++) {
+          const wallSide = Math.floor(Math.random() * 4); // 0: Top, 1: Right, 2: Bottom, 3: Left
+          
+          if (wallSide === 0) {
+            // Top wall, extend down
+            const rx = room.x + 1 + Math.floor(Math.random() * (room.w - 2));
+            addSegment(rx, room.y, rx, room.y + 1, false, true);
+          } else if (wallSide === 1) {
+            // Right wall, extend left
+            const ry = room.y + 1 + Math.floor(Math.random() * (room.h - 2));
+            addSegment(room.x + room.w - 1, ry, room.x + room.w, ry, false, true);
+          } else if (wallSide === 2) {
+            // Bottom wall, extend up
+            const rx = room.x + 1 + Math.floor(Math.random() * (room.w - 2));
+            addSegment(rx, room.y + room.h - 1, rx, room.y + room.h, false, true);
+          } else {
+            // Left wall, extend right
+            const ry = room.y + 1 + Math.floor(Math.random() * (room.h - 2));
+            addSegment(room.x, ry, room.x + 1, ry, false, true);
+          }
+        }
+      }
+    }
+
+    return { segments, width, height, rooms: finalRooms };
+  }
+}

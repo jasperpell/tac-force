@@ -1,6 +1,7 @@
 import { Vector2 } from '../engine/Vector2';
 import type { LineSegment } from '../engine/Raycaster';
 import { Raycaster } from '../engine/Raycaster';
+import { soundSystem } from '../engine/SoundSystem';
 
 export class Casing {
   pos: Vector2;
@@ -18,7 +19,7 @@ export class Casing {
     this.friction = 3.0 + Math.random() * 2.0; // sliding friction
   }
 
-  update(dt: number, walls: LineSegment[]) {
+  update(dt: number, walls: LineSegment[], playerPos?: Vector2) {
     if (this.isLanded) return;
 
     const speed = this.vel.mag();
@@ -56,11 +57,20 @@ export class Casing {
       this.pos = this.pos.add(moveDir.mul(closestParam));
       // Bounce with damping
       const dot = this.vel.dot(hitNormal);
+      const impactSpeed = Math.abs(dot);
+      
       this.vel = this.vel.sub(hitNormal.mul(2 * dot)).mul(0.4); // 0.4 restitution
       if (this.vel.mag() < 15) {
         this.vel = new Vector2(0, 0);
         this.rotationSpeed = 0;
         this.isLanded = true;
+      }
+      
+      // Play bounce sound if impact was hard enough
+      if (impactSpeed > 20) {
+        const dist = playerPos ? this.pos.dist(playerPos) : 0;
+        const volumeMult = Math.min(1, impactSpeed / 200);
+        soundSystem.playCasingBounce(dist, volumeMult);
       }
     } else {
       this.pos = this.pos.add(moveStep);

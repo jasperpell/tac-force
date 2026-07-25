@@ -3,6 +3,14 @@ import { Vector2 } from './Vector2';
 export type LineSegment = {
   p1: Vector2;
   p2: Vector2;
+  id?: string;
+  // Metadata for map interaction
+  gridX?: number;
+  gridY?: number;
+  isBreakable?: boolean;
+  isDoor?: boolean;
+  isBrokenDoor?: boolean;
+  hasHandle?: boolean;
 };
 
 export type Intersection = {

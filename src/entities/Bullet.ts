@@ -1,63 +1,44 @@
 import { Vector2 } from '../engine/Vector2';
 import type { LineSegment } from '../engine/Raycaster';
-import { Raycaster } from '../engine/Raycaster';
-
-export interface BulletImpact {
-  hitPos: Vector2;
-  normal?: Vector2;
-}
 
 export class Bullet {
+  startPos: Vector2;
+  targetPos: Vector2;
   pos: Vector2;
   dir: Vector2;
   speed: number;
+  totalDistance: number;
   distanceTraveled: number = 0;
-  maxDistance: number = 1000;
   active: boolean = true;
   
-  constructor(pos: Vector2, dir: Vector2, speed: number = 1500) {
-    this.pos = pos;
-    this.dir = dir;
+  constructor(startPos: Vector2, targetPos: Vector2, speed: number = 6000) {
+    this.startPos = startPos;
+    this.targetPos = targetPos;
+    this.pos = startPos;
     this.speed = speed;
+    
+    const diff = targetPos.sub(startPos);
+    this.totalDistance = diff.mag();
+    if (this.totalDistance > 0) {
+      this.dir = diff.normalize();
+    } else {
+      this.dir = new Vector2(1, 0);
+    }
   }
   
-  update(dt: number, walls: LineSegment[]): BulletImpact | null {
+  update(dt: number, _walls?: LineSegment[]): null {
     if (!this.active) return null;
     
     const moveDist = this.speed * dt;
-    
-    let hitSomething = false;
-    let closestParam = moveDist;
-    let hitWall: LineSegment | null = null;
-
-    for (const wall of walls) {
-      const hit = Raycaster.getIntersection(this.pos, this.dir, wall);
-      if (hit && hit.param > 0 && hit.param < closestParam) {
-        closestParam = hit.param;
-        hitSomething = true;
-        hitWall = wall;
-      }
-    }
-    
-    if (hitSomething && hitWall) {
-      this.pos = this.pos.add(this.dir.mul(closestParam));
-      this.active = false;
-
-      const wallVec = hitWall.p2.sub(hitWall.p1);
-      let normal = new Vector2(-wallVec.y, wallVec.x).normalize();
-      if (this.dir.dot(normal) > 0) {
-        normal = normal.mul(-1);
-      }
-      return { hitPos: this.pos, normal };
-    }
-    
-    this.pos = this.pos.add(this.dir.mul(moveDist));
     this.distanceTraveled += moveDist;
-    if (this.distanceTraveled >= this.maxDistance) {
+    
+    if (this.distanceTraveled >= this.totalDistance) {
+      this.pos = this.targetPos;
       this.active = false;
-      return { hitPos: this.pos };
+    } else {
+      this.pos = this.pos.add(this.dir.mul(moveDist));
     }
-
+    
     return null;
   }
 }

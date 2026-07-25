@@ -1,13 +1,15 @@
 import { Vector2 } from '../engine/Vector2';
 import { soundSystem } from '../engine/SoundSystem';
+import { Raycaster } from '../engine/Raycaster';
 import type { LineSegment } from '../engine/Raycaster';
+import type { Map } from '../engine/Map';
 
 export class Player {
   pos: Vector2;
   dir: Vector2;
   radius: number = 10;
   
-  speed: number = 150; // pixels per second
+  speed: number = 75; // pixels per second
   
   // Weapon stats (M4)
   ammo: number = 30;
@@ -24,6 +26,7 @@ export class Player {
   playerAngle: number = 0;
   gunAngle: number = 0;
   baseGunAngle: number = 0;
+  gunPushBack: number = 0;
   lastValidAimDir: Vector2 = new Vector2(1, 0);
   currentSway: number = 0;
   swayTarget: number = 0;
@@ -54,8 +57,8 @@ export class Player {
     this.dir = new Vector2(1, 0);
   }
 
-  update(dt: number, input: { w: boolean, a: boolean, s: boolean, d: boolean, rightClick: boolean }, mousePos: Vector2, walls: LineSegment[], currentAccuracyAngle: number) {
-    this.accuracyPenalty = Math.max(0, this.accuracyPenalty - (Math.PI / 3) * dt); // Recover 60 degrees per second
+  update(dt: number, input: { w: boolean, a: boolean, s: boolean, d: boolean, rightClick: boolean }, mousePos: Vector2, walls: LineSegment[], currentAccuracyAngle: number, map: Map) {
+    this.accuracyPenalty = Math.max(0, this.accuracyPenalty - (Math.PI / 2) * dt); // Recover 90 degrees per second
     const wasADS = this.isADS;
     this.isADS = input.rightClick;
     
@@ -87,27 +90,26 @@ export class Player {
       if (this.isADS) currentSpeed *= 0.5;
 
       this.pos = this.pos.add(moveDir.mul(currentSpeed * dt));
+    }
+
+    // Wall collision (always run so moving doors push stationary players)
+    for (const wall of walls) {
+      const ab = wall.p2.sub(wall.p1);
+      const p_a = this.pos.sub(wall.p1);
+      let t = p_a.dot(ab) / ab.magSq();
+      t = Math.max(0, Math.min(1, t));
+      const closestPoint = wall.p1.add(ab.mul(t));
       
-      // Wall collision
-      for (const wall of walls) {
-        const ab = wall.p2.sub(wall.p1);
-        const p_a = this.pos.sub(wall.p1);
-        let t = p_a.dot(ab) / ab.magSq();
-        t = Math.max(0, Math.min(1, t));
-        const closestPoint = wall.p1.add(ab.mul(t));
+      const distSq = this.pos.distSq(closestPoint);
+      if (distSq < this.radius * this.radius && distSq > 0) {
+        const dist = Math.sqrt(distSq);
+        const pushDist = this.radius - dist;
+        const pushDir = this.pos.sub(closestPoint).normalize();
+        this.pos = this.pos.add(pushDir.mul(pushDist));
         
-        const distSq = this.pos.distSq(closestPoint);
-        if (distSq < this.radius * this.radius && distSq > 0) {
-          const dist = Math.sqrt(distSq);
-          const pushDist = this.radius - dist;
-          const pushDir = this.pos.sub(closestPoint).normalize();
-          this.pos = this.pos.add(pushDir.mul(pushDist));
+        if (wall.isDoor && wall.id) {
+          map.pushDoor(wall.id, pushDir, pushDist, closestPoint);
         }
-      }
-      
-      // Footsteps
-      if (Math.random() < currentSpeed * dt * 0.05) {
-        soundSystem.playFootstep();
       }
     }
 
@@ -144,6 +146,22 @@ export class Player {
     const prevBaseGunAngle = this.baseGunAngle;
     this.baseGunAngle = this.moveTowardsAngle(this.baseGunAngle, targetGunAngle, this.gunTurnSpeed * dt);
     this.baseGunAngle = this.clampAngleRelative(this.baseGunAngle, this.playerAngle, fovHalfAngle);
+
+    // Gun wall collision
+    this.gunPushBack = 0;
+    const gunPivot = new Vector2(gunWorldX, gunWorldY);
+    const gunDir = new Vector2(Math.cos(this.baseGunAngle), Math.sin(this.baseGunAngle));
+    let minParam = gunLength;
+    for (const wall of walls) {
+      const hit = Raycaster.getIntersection(gunPivot, gunDir, wall);
+      if (hit && hit.param > 0 && hit.param < minParam) {
+        minParam = hit.param;
+      }
+    }
+    const gunBuffer = 2; // Buffer to prevent clipping at the exact edge
+    if (minParam < gunLength + gunBuffer) {
+      this.gunPushBack = (gunLength + gunBuffer) - minParam;
+    }
     
     // Turning inaccuracy penalty
     let turnDelta = this.baseGunAngle - prevBaseGunAngle;
@@ -151,7 +169,7 @@ export class Player {
     while (turnDelta > Math.PI) turnDelta -= Math.PI * 2;
     
     if (Math.abs(turnDelta) > 0) {
-      this.accuracyPenalty = Math.min(Math.PI / 12, this.accuracyPenalty + Math.abs(turnDelta) * 0.4);
+      this.accuracyPenalty = Math.min(Math.PI / 8, this.accuracyPenalty + Math.abs(turnDelta) * 0.6);
     }
 
     // Apply non-repeating randomized sway (1D random walk)
@@ -171,7 +189,7 @@ export class Player {
     if (this.ammo > 0) {
       this.ammo--;
       this.lastShotTime = time;
-      this.accuracyPenalty = Math.min(Math.PI / 12, this.accuracyPenalty + Math.PI / 48); // max 15 deg penalty, +3.75 deg per shot
+      this.accuracyPenalty = Math.min(Math.PI / 8, this.accuracyPenalty + Math.PI / 32); // max 22.5 deg penalty, +5.625 deg per shot
       soundSystem.playGunshot();
       return true; // Fired
     } else {
