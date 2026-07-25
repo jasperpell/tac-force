@@ -324,10 +324,114 @@ export class Game {
 
     for (const debris of this.debrisList) {
       debris.update(dt, this.walls);
+      
+      const distSq = this.player.pos.distSq(debris.pos);
+      const pushRadius = this.player.radius + debris.size;
+      if (distSq < pushRadius * pushRadius && distSq > 0) {
+        const dist = Math.sqrt(distSq);
+        const pushDir = debris.pos.sub(this.player.pos).normalize();
+        
+        let overlap = pushRadius - dist;
+        let safeOverlap = overlap;
+        for (const wall of this.walls) {
+          const hit = Raycaster.getIntersection(debris.pos, pushDir, wall);
+          if (hit && hit.param > 0 && hit.param < safeOverlap) {
+            safeOverlap = Math.max(0, hit.param - 0.1);
+          }
+        }
+        if (safeOverlap > 0) {
+          debris.pos = debris.pos.add(pushDir.mul(safeOverlap));
+        }
+        
+        const pushSpeed = 10 + overlap * 5; // even heavier
+        debris.vel = debris.vel.add(pushDir.mul(pushSpeed));
+        if (debris.vel.mag() > 60) { // much lower max cap
+          debris.vel = debris.vel.normalize().mul(60);
+        }
+        debris.isLanded = false;
+        debris.rotationSpeed += (Math.random() - 0.5) * 4;
+      }
     }
     
     for (const casing of this.casings) {
       casing.update(dt, this.walls);
+
+      const distSq = this.player.pos.distSq(casing.pos);
+      const pushRadius = this.player.radius + 2; // Casing approximate radius
+      if (distSq < pushRadius * pushRadius && distSq > 0) {
+        const dist = Math.sqrt(distSq);
+        const pushDir = casing.pos.sub(this.player.pos).normalize();
+        
+        let overlap = pushRadius - dist;
+        let safeOverlap = overlap;
+        for (const wall of this.walls) {
+          const hit = Raycaster.getIntersection(casing.pos, pushDir, wall);
+          if (hit && hit.param > 0 && hit.param < safeOverlap) {
+            safeOverlap = Math.max(0, hit.param - 0.1);
+          }
+        }
+        if (safeOverlap > 0) {
+          casing.pos = casing.pos.add(pushDir.mul(safeOverlap));
+        }
+
+        const pushSpeed = 100 + overlap * 50;
+        casing.vel = casing.vel.add(pushDir.mul(pushSpeed));
+        if (casing.vel.mag() > 400) {
+          casing.vel = casing.vel.normalize().mul(400);
+        }
+        casing.isLanded = false;
+        casing.rotationSpeed += (Math.random() - 0.5) * 30;
+      }
+    }
+    
+    // Entity vs Entity Collisions (Debris & Casings)
+    const physEntities: { obj: any, radius: number, mass: number }[] = [];
+    for (const d of this.debrisList) physEntities.push({ obj: d, radius: d.size, mass: d.size * d.size });
+    for (const c of this.casings) physEntities.push({ obj: c, radius: 2, mass: 4 });
+
+    for (let i = 0; i < physEntities.length; i++) {
+      for (let j = i + 1; j < physEntities.length; j++) {
+        const a = physEntities[i].obj;
+        const b = physEntities[j].obj;
+        
+        // Optimization: skip if both are landed
+        if (a.isLanded && b.isLanded) continue;
+        
+        const distSq = a.pos.distSq(b.pos);
+        const minD = physEntities[i].radius + physEntities[j].radius;
+        if (distSq < minD * minD && distSq > 0.0001) {
+          const dist = Math.sqrt(distSq);
+          const overlap = minD - dist;
+          const pushDir = a.pos.sub(b.pos).normalize();
+          
+          const massA = physEntities[i].mass;
+          const massB = physEntities[j].mass;
+          const totalMass = massA + massB;
+          const ratioA = massB / totalMass;
+          const ratioB = massA / totalMass;
+          
+          a.pos = a.pos.add(pushDir.mul(overlap * ratioA));
+          b.pos = b.pos.sub(pushDir.mul(overlap * ratioB));
+          
+          const relVel = a.vel.sub(b.vel);
+          const velAlongNormal = relVel.dot(pushDir);
+          
+          if (velAlongNormal < 0) {
+            const restitution = 0.5;
+            const impulse = -(1 + restitution) * velAlongNormal / (1/massA + 1/massB);
+            const impulseVec = pushDir.mul(impulse);
+            
+            a.vel = a.vel.add(impulseVec.mul(1/massA));
+            b.vel = b.vel.sub(impulseVec.mul(1/massB));
+            
+            a.isLanded = false;
+            b.isLanded = false;
+            
+            a.rotationSpeed += (Math.random() - 0.5) * 5;
+            b.rotationSpeed += (Math.random() - 0.5) * 5;
+          }
+        }
+      }
     }
     
     // Update Camera

@@ -23,13 +23,13 @@ export function HUD({ gameRef }: { gameRef: React.MutableRefObject<Game | null> 
     const initAudio = () => {
       soundSystem.init();
       soundSystem.resume();
-      window.removeEventListener('click', initAudio);
+      window.removeEventListener('mousedown', initAudio);
       window.removeEventListener('keydown', initAudio);
     };
-    window.addEventListener('click', initAudio);
+    window.addEventListener('mousedown', initAudio);
     window.addEventListener('keydown', initAudio);
     return () => {
-      window.removeEventListener('click', initAudio);
+      window.removeEventListener('mousedown', initAudio);
       window.removeEventListener('keydown', initAudio);
     };
   }, []);
