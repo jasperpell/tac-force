@@ -134,6 +134,54 @@ export class SoundSystem {
     this.createClick(time, 1000, 0.1);
     this.createClick(time + 0.1, 600, 0.1);
   }
+
+  playMagDrop(delay: number = 0) {
+    if (!this.ctx || !this.noiseBuffer) return;
+    const time = this.ctx.currentTime + delay;
+    
+    const playThud = (t: number, freq: number, vol: number, dur: number) => {
+      // Noise component for texture
+      const noiseSource = this.ctx!.createBufferSource();
+      noiseSource.buffer = this.noiseBuffer;
+      const noiseFilter = this.ctx!.createBiquadFilter();
+      noiseFilter.type = 'lowpass';
+      noiseFilter.frequency.value = freq;
+      
+      const noiseEnv = this.ctx!.createGain();
+      noiseEnv.gain.setValueAtTime(vol, t);
+      noiseEnv.gain.exponentialRampToValueAtTime(0.01, t + dur);
+      
+      noiseSource.connect(noiseFilter);
+      noiseFilter.connect(noiseEnv);
+      noiseEnv.connect(this.ctx!.destination);
+      
+      noiseSource.start(t);
+      noiseSource.stop(t + dur);
+
+      // Oscillator component for body
+      const osc = this.ctx!.createOscillator();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq / 2, t);
+      osc.frequency.exponentialRampToValueAtTime(Math.max(1, freq / 4), t + dur);
+      
+      const oscEnv = this.ctx!.createGain();
+      oscEnv.gain.setValueAtTime(vol * 1.5, t);
+      oscEnv.gain.exponentialRampToValueAtTime(0.01, t + dur);
+      
+      osc.connect(oscEnv);
+      oscEnv.connect(this.ctx!.destination);
+      
+      osc.start(t);
+      osc.stop(t + dur);
+    };
+
+    // First heavy thud
+    playThud(time, 300, 0.4, 0.15);
+    
+    // Two smaller thuds (bouncing)
+    playThud(time + 0.18, 400, 0.15, 0.08);
+    playThud(time + 0.28, 450, 0.05, 0.05);
+  }
 }
 
 export const soundSystem = new SoundSystem();

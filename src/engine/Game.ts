@@ -6,17 +6,24 @@ import { Vector2 } from './Vector2';
 import { Raycaster } from './Raycaster';
 import type { LineSegment } from './Raycaster';
 import m4SvgUrl from '../assets/m4.svg';
+import m4MagSvgUrl from '../assets/m4_magazine.svg';
+import m4MagLoadedSvgUrl from '../assets/m4_magazine_loaded.svg';
+import { MagazineDrop } from '../entities/MagazineDrop';
+import { soundSystem } from './SoundSystem';
 
 export class Game {
   player: Player;
   bullets: Bullet[] = [];
   debrisList: Debris[] = [];
   casings: Casing[] = [];
+  magazines: MagazineDrop[] = [];
   walls: LineSegment[] = [];
   
   canvas: HTMLCanvasElement;
   ctx: CanvasRenderingContext2D;
   m4Image: HTMLImageElement;
+  m4MagImage: HTMLImageElement;
+  m4MagLoadedImage: HTMLImageElement;
   
   input = { w: false, a: false, s: false, d: false, rightClick: false, isMouseDown: false };
   screenMousePos: Vector2 = new Vector2(0, 0);
@@ -35,6 +42,7 @@ export class Game {
   isRunning: boolean = false;
 
   muzzleFlashTimer: number = 0;
+  visualRecoil: number = 0;
 
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
@@ -56,6 +64,10 @@ export class Game {
     
     this.m4Image = new Image();
     this.m4Image.src = m4SvgUrl;
+    this.m4MagImage = new Image();
+    this.m4MagImage.src = m4MagSvgUrl;
+    this.m4MagLoadedImage = new Image();
+    this.m4MagLoadedImage.src = m4MagLoadedSvgUrl;
     
 
     const w = (x1: number, y1: number, x2: number, y2: number) => ({
@@ -141,7 +153,9 @@ export class Game {
       if (k === 's') this.input.s = true;
       if (k === 'a') this.input.a = true;
       if (k === 'd') this.input.d = true;
-      if (k === 'r') this.player.reload();
+      if (k === 'r') {
+        this.triggerReload();
+      }
     });
     
     window.addEventListener('keyup', (e) => {
@@ -198,10 +212,41 @@ export class Game {
     });
   }
 
+  triggerReload() {
+    const wasEmpty = this.player.ammo === 0;
+    if (this.player.reload()) {
+      const playerAngle = this.player.playerAngle;
+      const gunPivotOffsetX = 0;
+      const gunPivotOffsetY = 12;
+      const cosA = Math.cos(playerAngle);
+      const sinA = Math.sin(playerAngle);
+      
+      const gunWorldX = this.player.pos.x + gunPivotOffsetX * cosA - gunPivotOffsetY * sinA;
+      const gunWorldY = this.player.pos.y + gunPivotOffsetX * sinA + gunPivotOffsetY * cosA;
+      const gunAngle = this.player.gunAngle;
+      const gunLength = 40;
+      
+      // Magazine location is ~40% down the gun
+      const magOriginX = gunWorldX + Math.cos(gunAngle) * (gunLength * 0.4);
+      const magOriginY = gunWorldY + Math.sin(gunAngle) * (gunLength * 0.4);
+      
+      const dropAngle = Math.random() * Math.PI * 2;
+      const dropSpeed = Math.random() * 15; // Just a tiny drift
+      const dropVel = new Vector2(Math.cos(dropAngle), Math.sin(dropAngle)).mul(dropSpeed);
+      
+      const dropImage = wasEmpty ? this.m4MagImage : this.m4MagLoadedImage;
+      this.magazines.push(new MagazineDrop(new Vector2(magOriginX, magOriginY), dropVel, dropImage));
+      
+      // Mag takes a short moment to hit the ground after being ejected
+      soundSystem.playMagDrop(0.4);
+    }
+  }
+
   tryShoot(time: number) {
-    const accuracyAngle = this.getAccuracyAngle(); // Calculate accuracy BEFORE recoil is added
+    // accuracy is no longer read here
     if (this.player.shoot(time)) {
       this.muzzleFlashTimer = 0.05; // 50ms flash
+      this.visualRecoil = 1.0;
       const playerAngle = Math.atan2(this.player.dir.y, this.player.dir.x);
       const gunPivotOffsetX = 4;
       const gunPivotOffsetY = 8.5; // right shoulder
@@ -233,6 +278,14 @@ export class Game {
       const casingOriginX = gunWorldX + Math.cos(gunAngle) * (gunLength * 0.3);
       const casingOriginY = gunWorldY + Math.sin(gunAngle) * (gunLength * 0.3);
       this.casings.push(new Casing(new Vector2(casingOriginX, casingOriginY), casingVel));
+      
+      if (this.player.ammo === 0) {
+        this.triggerReload();
+      }
+    } else {
+      if (this.player.ammo === 0 && !this.player.isReloading) {
+        this.triggerReload();
+      }
     }
   }
 
@@ -311,6 +364,8 @@ export class Game {
     if (this.muzzleFlashTimer > 0) {
       this.muzzleFlashTimer -= dt;
     }
+    
+    this.visualRecoil += (0 - this.visualRecoil) * 15 * dt;
 
     // Smoothly interpolate zoom
     this.cameraZoom += (this.targetCameraZoom - this.cameraZoom) * 10 * dt;
@@ -399,10 +454,40 @@ export class Game {
       }
     }
     
-    // Entity vs Entity Collisions (Debris & Casings)
+    for (const mag of this.magazines) {
+      mag.update(dt, this.walls);
+
+      const distSq = this.player.pos.distSq(mag.pos);
+      const pushRadius = this.player.radius + 4;
+      if (distSq < pushRadius * pushRadius && distSq > 0) {
+        const dist = Math.sqrt(distSq);
+        const pushDir = mag.pos.sub(this.player.pos).normalize();
+        
+        let overlap = pushRadius - dist;
+        let safeOverlap = overlap;
+        for (const wall of this.walls) {
+          const hit = Raycaster.getIntersection(mag.pos, pushDir, wall);
+          if (hit && hit.param > 0 && hit.param < safeOverlap) {
+            safeOverlap = Math.max(0, hit.param - 0.1);
+          }
+        }
+        if (safeOverlap > 0) {
+          mag.pos = mag.pos.add(pushDir.mul(safeOverlap));
+        }
+
+        const pushSpeed = 100 + overlap * 50;
+        mag.vel = mag.vel.add(pushDir.mul(pushSpeed));
+        if (mag.vel.mag() > 400) mag.vel = mag.vel.normalize().mul(400);
+        mag.isLanded = false;
+        mag.rotationSpeed += (Math.random() - 0.5) * 15;
+      }
+    }
+
+    // Entity vs Entity Collisions (Debris & Casings & Magazines)
     const physEntities: { obj: any, radius: number, mass: number }[] = [];
     for (const d of this.debrisList) physEntities.push({ obj: d, radius: d.size, mass: d.size * d.size });
     for (const c of this.casings) physEntities.push({ obj: c, radius: 2, mass: 4 });
+    for (const m of this.magazines) physEntities.push({ obj: m, radius: 4, mass: 20 });
 
     for (let i = 0; i < physEntities.length; i++) {
       for (let j = i + 1; j < physEntities.length; j++) {
@@ -556,6 +641,9 @@ export class Game {
     for (const casing of this.casings) {
       casing.draw(ctx);
     }
+    for (const mag of this.magazines) {
+      mag.draw(ctx);
+    }
     ctx.globalAlpha = 1.0;
     
     // Restore ctx so we can draw the darkness mask over the un-transformed screen
@@ -641,6 +729,9 @@ export class Game {
       for (const casing of this.casings) {
         casing.draw(ctx);
       }
+      for (const mag of this.magazines) {
+        mag.draw(ctx);
+      }
       
       ctx.restore();
     }
@@ -681,7 +772,11 @@ export class Game {
     const gunLength = 18;
     const gunAngle = this.player.gunAngle;
     
-    ctx.translate(gunWorldX, gunWorldY);
+    const recoilKickBack = this.visualRecoil * 5; // 5 pixels kickback
+    const recoiledGunWorldX = gunWorldX + Math.cos(gunAngle) * -recoilKickBack;
+    const recoiledGunWorldY = gunWorldY + Math.sin(gunAngle) * -recoilKickBack;
+    
+    ctx.translate(recoiledGunWorldX, recoiledGunWorldY);
     ctx.rotate(gunAngle);
     
     // Draw gun centered at its pivot (grip), made more compact (shorter)
@@ -714,13 +809,13 @@ export class Game {
       ctx.clip();
     }
     
-    const gunTipX = gunWorldX + Math.cos(gunAngle) * gunLength;
-    const gunTipY = gunWorldY + Math.sin(gunAngle) * gunLength;
+    const gunTipX = recoiledGunWorldX + Math.cos(gunAngle) * gunLength;
+    const gunTipY = recoiledGunWorldY + Math.sin(gunAngle) * gunLength;
     
     // Cone of accuracy is centered on baseGunAngle (where you're aiming)
     const baseGunAngle = this.player.baseGunAngle;
-    const coneOriginX = gunWorldX + Math.cos(baseGunAngle) * gunLength;
-    const coneOriginY = gunWorldY + Math.sin(baseGunAngle) * gunLength;
+    const coneOriginX = recoiledGunWorldX + Math.cos(baseGunAngle) * gunLength;
+    const coneOriginY = recoiledGunWorldY + Math.sin(baseGunAngle) * gunLength;
     
     ctx.translate(coneOriginX, coneOriginY);
     ctx.rotate(baseGunAngle);

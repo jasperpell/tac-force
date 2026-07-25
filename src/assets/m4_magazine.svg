@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 120" width="100" height="120">
+  <!-- Main body -->
+  <path d="M 35 10 L 35 30 Q 35 55 20 80 L 50 82 Q 62 55 62 30 L 62 10 Z" fill="#222" stroke="#333" stroke-width="1" stroke-linejoin="round" />
+  
+  <!-- Base plate -->
+  <path d="M 18 80 L 52 82 L 52 85 L 18 83 Z" fill="#111" />
+  
+  <!-- Top lip -->
+  <rect x="37" y="5" width="20" height="5" fill="#1a1a1a" rx="1" />
+  
+  <!-- Side detail lines (mag ribs) -->
+  <path d="M 40 30 Q 40 50 25 70" fill="none" stroke="#111" stroke-width="1" />
+  <path d="M 45 30 Q 45 50 30 70" fill="none" stroke="#111" stroke-width="1" />
+  <path d="M 50 30 Q 50 50 35 70" fill="none" stroke="#111" stroke-width="1" />
+  <path d="M 55 30 Q 55 50 40 70" fill="none" stroke="#111" stroke-width="1" />
+  
+  <!-- Horizontal rib details -->
+  <path d="M 34 40 L 60 40" fill="none" stroke="#111" stroke-width="1" />
+  <path d="M 31 55 L 56 55" fill="none" stroke="#111" stroke-width="1" />
+  <path d="M 26 70 L 51 70" fill="none" stroke="#111" stroke-width="1" />
+</svg>

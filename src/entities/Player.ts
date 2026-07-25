@@ -168,8 +168,8 @@ export class Player {
     }
   }
 
-  reload() {
-    if (this.isReloading || this.ammo === this.maxAmmo || this.reserveAmmo <= 0) return;
+  reload(): boolean {
+    if (this.isReloading || this.ammo === this.maxAmmo || this.reserveAmmo <= 0) return false;
     
     this.isReloading = true;
     setTimeout(() => {
@@ -179,5 +179,6 @@ export class Player {
       this.reserveAmmo -= amountToReload;
       this.isReloading = false;
     }, 2000); // 2 second reload
+    return true;
   }
 }
