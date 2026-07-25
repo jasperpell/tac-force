@@ -10,10 +10,12 @@ export class Casing {
   rotationSpeed: number;
   friction: number;
   isLanded: boolean = false;
+  image: HTMLImageElement;
 
-  constructor(pos: Vector2, vel: Vector2) {
+  constructor(pos: Vector2, vel: Vector2, image: HTMLImageElement) {
     this.pos = pos;
     this.vel = vel;
+    this.image = image;
     this.rotation = Math.random() * Math.PI * 2;
     this.rotationSpeed = (Math.random() - 0.5) * 30; // fast spin
     this.friction = 3.0 + Math.random() * 2.0; // sliding friction
@@ -87,16 +89,9 @@ export class Casing {
     ctx.translate(this.pos.x, this.pos.y);
     ctx.rotate(this.rotation);
 
-    // Brass color
-    ctx.fillStyle = '#d4af37';
-    ctx.strokeStyle = '#8a6d1c';
-    ctx.lineWidth = 0.5;
-
-    // Casing is a small rectangle
-    ctx.beginPath();
-    ctx.rect(-1.25, -0.5, 2.5, 1);
-    ctx.fill();
-    ctx.stroke();
+    const drawWidth = 5;
+    const drawHeight = 5;
+    ctx.drawImage(this.image, -drawWidth / 2, -drawHeight / 2, drawWidth, drawHeight);
 
     ctx.restore();
   }

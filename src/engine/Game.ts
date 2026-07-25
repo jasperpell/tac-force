@@ -8,6 +8,8 @@ import type { LineSegment } from './Raycaster';
 import m4SvgUrl from '../assets/m4.svg';
 import m4MagSvgUrl from '../assets/m4_magazine.svg';
 import m4MagLoadedSvgUrl from '../assets/m4_magazine_loaded.svg';
+import bulletNoCasingSvgUrl from '../assets/bullet_no_casing.svg';
+import casingSvgUrl from '../assets/casing.svg';
 import { MagazineDrop } from '../entities/MagazineDrop';
 import { soundSystem } from './SoundSystem';
 import { Map } from './Map';
@@ -26,6 +28,8 @@ export class Game {
   m4Image: HTMLImageElement;
   m4MagImage: HTMLImageElement;
   m4MagLoadedImage: HTMLImageElement;
+  bulletImage: HTMLImageElement;
+  casingImage: HTMLImageElement;
   
   input = { w: false, a: false, s: false, d: false, rightClick: false, isMouseDown: false };
   screenMousePos: Vector2 = new Vector2(0, 0);
@@ -73,6 +77,10 @@ export class Game {
     this.m4MagImage.src = m4MagSvgUrl;
     this.m4MagLoadedImage = new Image();
     this.m4MagLoadedImage.src = m4MagLoadedSvgUrl;
+    this.bulletImage = new Image();
+    this.bulletImage.src = bulletNoCasingSvgUrl;
+    this.casingImage = new Image();
+    this.casingImage.src = casingSvgUrl;
     
     // Init walls
     this.walls = this.map.getSegments();
@@ -281,7 +289,7 @@ export class Game {
       const casingVel = new Vector2(Math.cos(casingEjectAngle), Math.sin(casingEjectAngle)).mul(casingSpeed);
       const casingOriginX = gunWorldX + Math.cos(gunAngle) * (gunLength * 0.3 - this.player.gunPushBack);
       const casingOriginY = gunWorldY + Math.sin(gunAngle) * (gunLength * 0.3 - this.player.gunPushBack);
-      this.casings.push(new Casing(new Vector2(casingOriginX, casingOriginY), casingVel));
+      this.casings.push(new Casing(new Vector2(casingOriginX, casingOriginY), casingVel, this.casingImage));
       
       if (this.player.ammo === 0) {
         this.triggerReload();
@@ -800,16 +808,17 @@ export class Game {
       ctx.restore();
     }
     
-    // Draw bullets (small realistic tracer bullets)
-    ctx.strokeStyle = '#ffea79';
-    ctx.lineWidth = 1.5;
-    ctx.beginPath();
+    // Draw bullets
     for (const bullet of this.bullets) {
-      const tracerLength = 40;
-      ctx.moveTo(bullet.pos.x - bullet.dir.x * Math.min(tracerLength, bullet.distanceTraveled), bullet.pos.y - bullet.dir.y * Math.min(tracerLength, bullet.distanceTraveled));
-      ctx.lineTo(bullet.pos.x, bullet.pos.y);
+      ctx.save();
+      ctx.translate(bullet.pos.x, bullet.pos.y);
+      ctx.rotate(Math.atan2(bullet.dir.y, bullet.dir.x) + Math.PI / 2);
+      
+      const bulletScale = 0.15; // Scale down the 64x64 SVG for realistic sizing
+      ctx.drawImage(this.bulletImage, -32 * bulletScale, -32 * bulletScale, 64 * bulletScale, 64 * bulletScale);
+      
+      ctx.restore();
     }
-    ctx.stroke();
     
     // Draw gun silhouette
     ctx.save();
