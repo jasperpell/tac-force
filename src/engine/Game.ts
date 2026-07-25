@@ -188,7 +188,6 @@ export class Game {
     window.addEventListener('mousedown', (e) => {
       if (e.button === 0) { // Left click
         this.input.isMouseDown = true;
-        this.tryShoot(performance.now() / 1000);
       } else if (e.button === 2) { // Right click
         this.input.rightClick = true;
       }
@@ -216,8 +215,9 @@ export class Game {
     const wasEmpty = this.player.ammo === 0;
     if (this.player.reload()) {
       const playerAngle = this.player.playerAngle;
-      const gunPivotOffsetX = 0;
-      const gunPivotOffsetY = 12;
+      const p = this.player.adsProgress;
+      const gunPivotOffsetX = 0 * (1 - p) + 8 * p;
+      const gunPivotOffsetY = 12 * (1 - p) + 0 * p;
       const cosA = Math.cos(playerAngle);
       const sinA = Math.sin(playerAngle);
       
@@ -248,8 +248,9 @@ export class Game {
       this.muzzleFlashTimer = 0.05; // 50ms flash
       this.visualRecoil = 1.0;
       const playerAngle = Math.atan2(this.player.dir.y, this.player.dir.x);
-      const gunPivotOffsetX = 4;
-      const gunPivotOffsetY = 8.5; // right shoulder
+      const p = this.player.adsProgress;
+      const gunPivotOffsetX = 4 * (1 - p) + 8 * p;
+      const gunPivotOffsetY = 8.5 * (1 - p) + 0 * p; // right shoulder
       
       const cosA = Math.cos(playerAngle);
       const sinA = Math.sin(playerAngle);
@@ -747,20 +748,15 @@ export class Game {
     }
     ctx.stroke();
     
-    // Draw player
-    ctx.fillStyle = '#ffffff';
-    ctx.beginPath();
-    ctx.arc(this.player.pos.x, this.player.pos.y, this.player.radius, 0, Math.PI * 2);
-    ctx.fill();
-    
     // Draw gun silhouette
     ctx.save();
     
     const playerAngle = this.player.playerAngle;
     
     // The pivot point of the gun relative to the player
-    const gunPivotOffsetX = 0; // Center of the player circle
-    const gunPivotOffsetY = 8.5; // right shoulder
+    const p = this.player.adsProgress;
+    const gunPivotOffsetX = 0 * (1 - p) + 8 * p; // Center of the player circle
+    const gunPivotOffsetY = 8.5 * (1 - p) + 0 * p; // right shoulder
     
     const cosA = Math.cos(playerAngle);
     const sinA = Math.sin(playerAngle);
@@ -788,13 +784,25 @@ export class Game {
     // Draw left hand under the gun (forward on the handguard)
     ctx.fillStyle = '#ffffff';
     ctx.beginPath();
-    ctx.arc(16, -2, 2.5, 0, Math.PI * 2); // Reduced radius from 3.5 to 2.5 to make it smaller
+    const offHandY = -1 * (1 - p) + 0 * p;
+    ctx.arc(16, offHandY, 2.5, 0, Math.PI * 2); // Reduced radius from 3.5 to 2.5 to make it smaller
+    ctx.fill();
+    
+    // Draw right hand at the grip
+    ctx.beginPath();
+    ctx.arc(6, 0, 2.5, 0, Math.PI * 2);
     ctx.fill();
     
     // Set offset so the back of the model (x=20 in SVG) is at the pivot
     ctx.drawImage(this.m4Image, -20 * scale * lengthScale, -420 * scale, imgW, imgH);
     
     ctx.restore();
+    
+    // Draw player
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.arc(this.player.pos.x, this.player.pos.y, this.player.radius, 0, Math.PI * 2);
+    ctx.fill();
     
     // Draw cone of accuracy
     ctx.save();

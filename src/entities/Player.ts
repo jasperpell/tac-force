@@ -19,10 +19,12 @@ export class Player {
   
   // Stealth
   isADS: boolean = false;
+  adsProgress: number = 0;
 
   playerAngle: number = 0;
   gunAngle: number = 0;
   baseGunAngle: number = 0;
+  lastValidAimDir: Vector2 = new Vector2(1, 0);
   currentSway: number = 0;
   swayTarget: number = 0;
   swayTimer: number = 0;
@@ -56,6 +58,13 @@ export class Player {
     this.accuracyPenalty = Math.max(0, this.accuracyPenalty - (Math.PI / 3) * dt); // Recover 60 degrees per second
     const wasADS = this.isADS;
     this.isADS = input.rightClick;
+    
+    const adsSpeed = 1 / 0.075; // 75ms transition
+    if (this.isADS) {
+      this.adsProgress = Math.min(1, this.adsProgress + adsSpeed * dt);
+    } else {
+      this.adsProgress = Math.max(0, this.adsProgress - adsSpeed * dt);
+    }
     
     if (this.isADS && !wasADS) {
       soundSystem.playAimDownSights();
@@ -103,13 +112,19 @@ export class Player {
     }
 
     // Aiming
-    const targetAimDir = mousePos.sub(this.pos);
+    let targetAimDir = mousePos.sub(this.pos);
+    if (targetAimDir.magSq() <= this.radius * this.radius) {
+      targetAimDir = this.lastValidAimDir;
+    } else {
+      this.lastValidAimDir = targetAimDir;
+    }
     const targetPlayerAngle = targetAimDir.magSq() > 0 ? Math.atan2(targetAimDir.y, targetAimDir.x) : this.playerAngle;
     this.playerAngle = this.moveTowardsAngle(this.playerAngle, targetPlayerAngle, this.playerTurnSpeed * dt);
     this.dir = new Vector2(Math.cos(this.playerAngle), Math.sin(this.playerAngle));
 
-    const gunPivotOffsetX = 0; // Center of the player circle
-    const gunPivotOffsetY = 8.5;
+    const p = this.adsProgress;
+    const gunPivotOffsetX = 0 * (1 - p) + 8 * p; // Center of the player circle
+    const gunPivotOffsetY = 8.5 * (1 - p) + 0 * p;
     const cosA = Math.cos(this.playerAngle);
     const sinA = Math.sin(this.playerAngle);
     const gunWorldX = this.pos.x + gunPivotOffsetX * cosA - gunPivotOffsetY * sinA;
