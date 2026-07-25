@@ -1,0 +1,93 @@
+import { Vector2 } from '../engine/Vector2';
+import type { LineSegment } from '../engine/Raycaster';
+import { Raycaster } from '../engine/Raycaster';
+
+export class Casing {
+  pos: Vector2;
+  vel: Vector2;
+  rotation: number;
+  rotationSpeed: number;
+  friction: number;
+  isLanded: boolean = false;
+
+  constructor(pos: Vector2, vel: Vector2) {
+    this.pos = pos;
+    this.vel = vel;
+    this.rotation = Math.random() * Math.PI * 2;
+    this.rotationSpeed = (Math.random() - 0.5) * 30; // fast spin
+    this.friction = 3.0 + Math.random() * 2.0; // sliding friction
+  }
+
+  update(dt: number, walls: LineSegment[]) {
+    if (this.isLanded) return;
+
+    const speed = this.vel.mag();
+    if (speed < 5) {
+      this.vel = new Vector2(0, 0);
+      this.rotationSpeed = 0;
+      this.isLanded = true;
+      return;
+    }
+
+    const moveStep = this.vel.mul(dt);
+    const moveDist = moveStep.mag();
+    const moveDir = moveDist > 0 ? moveStep.mul(1 / moveDist) : new Vector2(0, 0);
+
+    let hitSomething = false;
+    let closestParam = moveDist;
+    let hitNormal: Vector2 | null = null;
+
+    for (const wall of walls) {
+      const hit = Raycaster.getIntersection(this.pos, moveDir, wall);
+      if (hit && hit.param >= 0 && hit.param <= closestParam) {
+        closestParam = hit.param;
+        hitSomething = true;
+
+        const wallVec = wall.p2.sub(wall.p1);
+        let normal = new Vector2(-wallVec.y, wallVec.x).normalize();
+        if (moveDir.dot(normal) > 0) {
+          normal = normal.mul(-1);
+        }
+        hitNormal = normal;
+      }
+    }
+
+    if (hitSomething && hitNormal) {
+      this.pos = this.pos.add(moveDir.mul(closestParam));
+      // Bounce with damping
+      const dot = this.vel.dot(hitNormal);
+      this.vel = this.vel.sub(hitNormal.mul(2 * dot)).mul(0.4); // 0.4 restitution
+      if (this.vel.mag() < 15) {
+        this.vel = new Vector2(0, 0);
+        this.rotationSpeed = 0;
+        this.isLanded = true;
+      }
+    } else {
+      this.pos = this.pos.add(moveStep);
+    }
+
+    // Apply friction drag
+    this.vel = this.vel.mul(Math.max(0, 1 - this.friction * dt));
+    this.rotation += this.rotationSpeed * dt;
+    this.rotationSpeed *= Math.max(0, 1 - this.friction * dt);
+  }
+
+  draw(ctx: CanvasRenderingContext2D) {
+    ctx.save();
+    ctx.translate(this.pos.x, this.pos.y);
+    ctx.rotate(this.rotation);
+
+    // Brass color
+    ctx.fillStyle = '#d4af37';
+    ctx.strokeStyle = '#8a6d1c';
+    ctx.lineWidth = 0.5;
+
+    // Casing is a small rectangle
+    ctx.beginPath();
+    ctx.rect(-1.25, -0.5, 2.5, 1);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.restore();
+  }
+}

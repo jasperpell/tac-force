@@ -1,6 +1,7 @@
 import { Player } from '../entities/Player';
 import { Bullet } from '../entities/Bullet';
 import { Debris } from '../entities/Debris';
+import { Casing } from '../entities/Casing';
 import { Vector2 } from './Vector2';
 import { Raycaster } from './Raycaster';
 import type { LineSegment } from './Raycaster';
@@ -9,6 +10,7 @@ export class Game {
   player: Player;
   bullets: Bullet[] = [];
   debrisList: Debris[] = [];
+  casings: Casing[] = [];
   walls: LineSegment[] = [];
   
   canvas: HTMLCanvasElement;
@@ -208,6 +210,14 @@ export class Game {
       
       const bulletSpeed = 3000;
       this.bullets.push(new Bullet(new Vector2(gunTipX, gunTipY), bulletDir, bulletSpeed));
+
+      // Spawn casing
+      const casingEjectAngle = gunAngle + Math.PI / 2 + (Math.random() - 0.5) * 0.5;
+      const casingSpeed = 300 + Math.random() * 150;
+      const casingVel = new Vector2(Math.cos(casingEjectAngle), Math.sin(casingEjectAngle)).mul(casingSpeed);
+      const casingOriginX = gunWorldX + Math.cos(gunAngle) * (gunLength * 0.3);
+      const casingOriginY = gunWorldY + Math.sin(gunAngle) * (gunLength * 0.3);
+      this.casings.push(new Casing(new Vector2(casingOriginX, casingOriginY), casingVel));
     }
   }
 
@@ -316,6 +326,10 @@ export class Game {
       debris.update(dt, this.walls);
     }
     
+    for (const casing of this.casings) {
+      casing.update(dt, this.walls);
+    }
+    
     // Update Camera
     // Simple follow camera with slight mouse look-ahead
     const lookAhead = this.mousePos.sub(this.player.pos).mul(0.2);
@@ -420,6 +434,9 @@ export class Game {
     for (const debris of this.debrisList) {
       debris.draw(ctx);
     }
+    for (const casing of this.casings) {
+      casing.draw(ctx);
+    }
     ctx.globalAlpha = 1.0;
     
     // Restore ctx so we can draw the darkness mask over the un-transformed screen
@@ -501,6 +518,9 @@ export class Game {
       // Draw revealed debris inside active FOV
       for (const debris of this.debrisList) {
         debris.draw(ctx);
+      }
+      for (const casing of this.casings) {
+        casing.draw(ctx);
       }
       
       ctx.restore();
