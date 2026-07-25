@@ -45,6 +45,7 @@ export class Game {
 
   muzzleFlashTimer: number = 0;
   visualRecoil: number = 0;
+  showAccuracyCone: boolean = true;
 
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
@@ -95,6 +96,9 @@ export class Game {
       }
       if (k === 'r') {
         this.triggerReload();
+      }
+      if (k === 'h') {
+        this.showAccuracyCone = !this.showAccuracyCone;
       }
     });
     
@@ -864,56 +868,58 @@ export class Game {
     ctx.arc(this.player.pos.x, this.player.pos.y, this.player.radius, 0, Math.PI * 2);
     ctx.fill();
     
-    // Draw cone of accuracy
-    ctx.save();
-    
-    if (fovPoly.length > 0) {
-      ctx.beginPath();
-      ctx.moveTo(fovPoly[0].x, fovPoly[0].y);
-      for (let i = 1; i < fovPoly.length; i++) {
-        ctx.lineTo(fovPoly[i].x, fovPoly[i].y);
-      }
-      ctx.closePath();
-      ctx.clip();
-    }
-    
     const gunTipX = recoiledGunWorldX + Math.cos(gunAngle) * gunLength;
     const gunTipY = recoiledGunWorldY + Math.sin(gunAngle) * gunLength;
-    
-    // Cone of accuracy is centered on baseGunAngle (where you're aiming)
-    const baseGunAngle = this.player.baseGunAngle;
-    const coneOriginX = recoiledGunWorldX + Math.cos(baseGunAngle) * gunLength;
-    const coneOriginY = recoiledGunWorldY + Math.sin(baseGunAngle) * gunLength;
-    
-    ctx.translate(coneOriginX, coneOriginY);
-    ctx.rotate(baseGunAngle);
-    
-    const accuracyAngle = this.getAccuracyAngle();
-    
-    // Map accuracy angle to cone length (wider angle = shorter cone)
-    const minAngle = Math.PI / 72; // Most accurate
-    const maxAngle = Math.PI / 12; // Least accurate
-    const minLength = 200;
-    const maxLength = 600;
-    
-    // Normalize angle between 0 and 1
-    const normalizedAngle = Math.max(0, Math.min(1, (accuracyAngle - minAngle) / (maxAngle - minAngle)));
-    // Invert so larger angle = smaller length
-    const coneLength = maxLength - normalizedAngle * (maxLength - minLength);
-    
-    // Create gradient fading out
-    const gradient = ctx.createRadialGradient(0, 0, 0, 0, 0, coneLength);
-    gradient.addColorStop(0, 'rgba(255, 255, 255, 0.15)'); // visible at tip
-    gradient.addColorStop(1, 'rgba(255, 255, 255, 0)');    // transparent at end
-    
-    ctx.fillStyle = gradient;
-    ctx.beginPath();
-    ctx.moveTo(0, 0);
-    ctx.arc(0, 0, coneLength, -accuracyAngle, accuracyAngle);
-    ctx.closePath();
-    ctx.fill();
-    
-    ctx.restore();
+
+    if (this.showAccuracyCone) {
+      // Draw cone of accuracy
+      ctx.save();
+      
+      if (fovPoly.length > 0) {
+        ctx.beginPath();
+        ctx.moveTo(fovPoly[0].x, fovPoly[0].y);
+        for (let i = 1; i < fovPoly.length; i++) {
+          ctx.lineTo(fovPoly[i].x, fovPoly[i].y);
+        }
+        ctx.closePath();
+        ctx.clip();
+      }
+      
+      // Cone of accuracy is centered on baseGunAngle (where you're aiming)
+      const baseGunAngle = this.player.baseGunAngle;
+      const coneOriginX = recoiledGunWorldX + Math.cos(baseGunAngle) * gunLength;
+      const coneOriginY = recoiledGunWorldY + Math.sin(baseGunAngle) * gunLength;
+      
+      ctx.translate(coneOriginX, coneOriginY);
+      ctx.rotate(baseGunAngle);
+      
+      const accuracyAngle = this.getAccuracyAngle();
+      
+      // Map accuracy angle to cone length (wider angle = shorter cone)
+      const minAngle = Math.PI / 72; // Most accurate
+      const maxAngle = Math.PI / 12; // Least accurate
+      const minLength = 200;
+      const maxLength = 600;
+      
+      // Normalize angle between 0 and 1
+      const normalizedAngle = Math.max(0, Math.min(1, (accuracyAngle - minAngle) / (maxAngle - minAngle)));
+      // Invert so larger angle = smaller length
+      const coneLength = maxLength - normalizedAngle * (maxLength - minLength);
+      
+      // Create gradient fading out
+      const gradient = ctx.createRadialGradient(0, 0, 0, 0, 0, coneLength);
+      gradient.addColorStop(0, 'rgba(255, 255, 255, 0.15)'); // visible at tip
+      gradient.addColorStop(1, 'rgba(255, 255, 255, 0)');    // transparent at end
+      
+      ctx.fillStyle = gradient;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.arc(0, 0, coneLength, -accuracyAngle, accuracyAngle);
+      ctx.closePath();
+      ctx.fill();
+      
+      ctx.restore();
+    }
     
     // --- Muzzle Flash ---
     if (this.muzzleFlashTimer > 0) {

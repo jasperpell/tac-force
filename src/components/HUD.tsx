@@ -42,6 +42,7 @@ export function HUD({ gameRef }: { gameRef: React.MutableRefObject<Game | null> 
           <span>RMB</span><span>Aim</span>
           <span>LMB</span><span>Shoot</span>
           <span>R</span><span>Reload</span>
+          <span>H</span><span>Toggle Accuracy</span>
         </div>
       </div>
 
