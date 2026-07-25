@@ -1,0 +1,657 @@
+import { Player } from '../entities/Player';
+import { Bullet } from '../entities/Bullet';
+import { Debris } from '../entities/Debris';
+import { Vector2 } from './Vector2';
+import { Raycaster } from './Raycaster';
+import type { LineSegment } from './Raycaster';
+
+export class Game {
+  player: Player;
+  bullets: Bullet[] = [];
+  debrisList: Debris[] = [];
+  walls: LineSegment[] = [];
+  
+  canvas: HTMLCanvasElement;
+  ctx: CanvasRenderingContext2D;
+  
+  input = { w: false, a: false, s: false, d: false, rightClick: false, isMouseDown: false };
+  screenMousePos: Vector2 = new Vector2(0, 0);
+  mousePos: Vector2 = new Vector2(0, 0);
+  cameraPos: Vector2 = new Vector2(0, 0);
+  cameraZoom: number = 1;
+  targetCameraZoom: number = 1;
+  currentBaseAccuracy: number = Math.PI / 72;
+  
+  fowMaskCanvas: HTMLCanvasElement;
+  fowMaskCtx: CanvasRenderingContext2D;
+  darknessCanvas: HTMLCanvasElement;
+  darknessCtx: CanvasRenderingContext2D;
+  
+  lastTime: number = 0;
+  isRunning: boolean = false;
+
+  muzzleFlashTimer: number = 0;
+
+  constructor(canvas: HTMLCanvasElement) {
+    this.canvas = canvas;
+    this.ctx = canvas.getContext('2d')!;
+    
+    // Init player
+    this.player = new Player(400, 300);
+    
+    // Init persistent memory canvases
+    this.fowMaskCanvas = document.createElement('canvas');
+    this.fowMaskCanvas.width = 4000;
+    this.fowMaskCanvas.height = 4000;
+    this.fowMaskCtx = this.fowMaskCanvas.getContext('2d')!;
+    
+    this.darknessCanvas = document.createElement('canvas');
+    this.darknessCanvas.width = canvas.width;
+    this.darknessCanvas.height = canvas.height;
+    this.darknessCtx = this.darknessCanvas.getContext('2d')!;
+    
+    const w = (x1: number, y1: number, x2: number, y2: number) => ({
+      p1: new Vector2(x1, y1),
+      p2: new Vector2(x2, y2)
+    });
+
+    // Init walls (Connected rooms and hallways)
+    this.walls = [
+      // Room 1 (Spawn)
+      w(200, 100, 600, 100), // Top
+      w(200, 500, 600, 500), // Bottom
+      w(200, 100, 200, 250), // Left top
+      w(200, 350, 200, 500), // Left bottom
+      w(600, 100, 600, 250), // Right top
+      w(600, 350, 600, 500), // Right bottom
+      
+      // Hallway 1 (Right)
+      w(600, 250, 800, 250), // Top
+      w(600, 350, 800, 350), // Bottom
+      
+      // Room 2 (East)
+      w(800, 100, 1200, 100), // Top
+      w(1200, 100, 1200, 700), // Right
+      w(800, 100, 800, 250), // Left top
+      w(800, 350, 800, 700), // Left bottom
+      w(800, 700, 950, 700), // Bottom left
+      w(1050, 700, 1200, 700), // Bottom right
+      
+      // Hallway 2 (Down)
+      w(950, 700, 950, 900), // Left
+      w(1050, 700, 1050, 900), // Right
+      
+      // Room 3 (South)
+      w(600, 900, 950, 900), // Top left
+      w(1050, 900, 1400, 900), // Top right
+      w(600, 900, 600, 1300), // Left
+      w(1400, 900, 1400, 1300), // Right
+      w(600, 1300, 1400, 1300), // Bottom
+      
+      // Hallway 3 (Left)
+      w(0, 250, 200, 250), // Top
+      w(0, 350, 200, 350), // Bottom
+      
+      // Room 4 (West)
+      w(-400, 100, 0, 100), // Top
+      w(-400, 500, 0, 500), // Bottom
+      w(-400, 100, -400, 500), // Left
+      w(0, 100, 0, 250), // Right top
+      w(0, 350, 0, 500), // Right bottom
+      
+      // Obstacles Room 1 (Central cover)
+      w(350, 200, 450, 200),
+      w(450, 200, 450, 250),
+      w(450, 250, 350, 250),
+      w(350, 250, 350, 200),
+      
+      // Obstacles Room 2 (Pillars)
+      w(1000, 300, 1050, 300), w(1050, 300, 1050, 350), w(1050, 350, 1000, 350), w(1000, 350, 1000, 300),
+      w(1000, 500, 1050, 500), w(1050, 500, 1050, 550), w(1050, 550, 1000, 550), w(1000, 550, 1000, 500),
+      
+      // Obstacles Room 3 (Long wall cover)
+      w(800, 1100, 1200, 1100),
+      
+      // Obstacles Room 4 (L-shape cover)
+      w(-200, 200, -100, 200),
+      w(-100, 200, -100, 300)
+    ];
+    
+
+    
+    this.setupInputs();
+  }
+
+  setupInputs() {
+    window.addEventListener('keydown', (e) => {
+      if (e.key === 'w') this.input.w = true;
+      if (e.key === 's') this.input.s = true;
+      if (e.key === 'a') this.input.a = true;
+      if (e.key === 'd') this.input.d = true;
+      if (e.key === 'r') this.player.reload();
+    });
+    
+    window.addEventListener('keyup', (e) => {
+      if (e.key === 'w') this.input.w = false;
+      if (e.key === 's') this.input.s = false;
+      if (e.key === 'a') this.input.a = false;
+      if (e.key === 'd') this.input.d = false;
+    });
+
+    this.canvas.addEventListener('mousemove', (e) => {
+      const rect = this.canvas.getBoundingClientRect();
+      this.screenMousePos = new Vector2(e.clientX - rect.left, e.clientY - rect.top);
+    });
+
+    this.canvas.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      const zoomFactor = 1.1;
+      if (e.deltaY < 0) {
+        this.targetCameraZoom *= zoomFactor;
+      } else if (e.deltaY > 0) {
+        this.targetCameraZoom /= zoomFactor;
+      }
+      this.targetCameraZoom = Math.max(0.25, Math.min(3, this.targetCameraZoom));
+    }, { passive: false });
+
+    window.addEventListener('mousedown', (e) => {
+      if (e.button === 0) { // Left click
+        this.input.isMouseDown = true;
+        this.tryShoot(performance.now() / 1000);
+      } else if (e.button === 2) { // Right click
+        this.input.rightClick = true;
+      }
+    });
+
+    window.addEventListener('mouseup', (e) => {
+      if (e.button === 0) {
+        this.input.isMouseDown = false;
+      } else if (e.button === 2) {
+        this.input.rightClick = false;
+      }
+    });
+
+    window.addEventListener('blur', () => {
+      this.input.isMouseDown = false;
+      this.input.rightClick = false;
+    });
+
+    window.addEventListener('contextmenu', (e) => {
+      e.preventDefault();
+    });
+  }
+
+  tryShoot(time: number) {
+    const accuracyAngle = this.getAccuracyAngle(); // Calculate accuracy BEFORE recoil is added
+    if (this.player.shoot(time)) {
+      this.muzzleFlashTimer = 0.05; // 50ms flash
+      const playerAngle = Math.atan2(this.player.dir.y, this.player.dir.x);
+      const gunPivotOffsetX = 4;
+      const gunPivotOffsetY = 8.5; // right shoulder
+      
+      const cosA = Math.cos(playerAngle);
+      const sinA = Math.sin(playerAngle);
+      
+      const gunWorldX = this.player.pos.x + gunPivotOffsetX * cosA - gunPivotOffsetY * sinA;
+      const gunWorldY = this.player.pos.y + gunPivotOffsetX * sinA + gunPivotOffsetY * cosA;
+      
+      const gunLength = 18;
+      const gunAngle = this.player.gunAngle;
+      
+      const gunTipX = gunWorldX + Math.cos(gunAngle) * gunLength;
+      const gunTipY = gunWorldY + Math.sin(gunAngle) * gunLength;
+      
+      // The gun already sways inside the cone by accuracyAngle, so we just shoot where it points
+      const finalBulletAngle = gunAngle;
+      
+      const bulletDir = new Vector2(Math.cos(finalBulletAngle), Math.sin(finalBulletAngle));
+      
+      const bulletSpeed = 3000;
+      this.bullets.push(new Bullet(new Vector2(gunTipX, gunTipY), bulletDir, bulletSpeed));
+    }
+  }
+
+  getTargetBaseAccuracy(): number {
+    let accuracyAngle = Math.PI / 72; // Base 2.5 degrees (standing still)
+    const isMoving = this.input.w || this.input.a || this.input.s || this.input.d;
+    
+    if (this.player.isADS) {
+      if (isMoving) {
+        accuracyAngle = Math.PI / 72; // ADS while moving = hip fire standing
+      } else {
+        accuracyAngle = Math.PI / 180; // 1 degree (aiming down sights standing still)
+      }
+    } else if (isMoving) {
+      accuracyAngle = Math.PI / 24; // 7.5 degrees
+    }
+    return accuracyAngle;
+  }
+
+  getAccuracyAngle(): number {
+    return this.currentBaseAccuracy + this.player.accuracyPenalty;
+  }
+
+  spawnDebris(pos: Vector2, normal?: Vector2) {
+    const numDebris = 2 + Math.floor(Math.random() * 3); // 2 to 4 fragments
+    for (let i = 0; i < numDebris; i++) {
+      let dirAngle: number;
+      if (normal) {
+        // Scatter in arc away from surface normal
+        const baseAngle = Math.atan2(normal.y, normal.x);
+        dirAngle = baseAngle + (Math.random() - 0.5) * (Math.PI * 0.7);
+      } else {
+        // 360 degree explosion
+        dirAngle = Math.random() * Math.PI * 2;
+      }
+
+      const speed = 80 + Math.random() * 260; // 80 to 340 px/sec
+      const vel = new Vector2(Math.cos(dirAngle), Math.sin(dirAngle)).mul(speed);
+      const size = 1.0 + Math.random() * 2.0; // 1.0 to 3.0 px stone fragment
+
+      this.debrisList.push(new Debris(pos, vel, size));
+    }
+
+    // Limit maximum debris count to avoid performance degradation over long sessions
+    const maxDebris = 300;
+    if (this.debrisList.length > maxDebris) {
+      this.debrisList.splice(0, this.debrisList.length - maxDebris);
+    }
+  }
+
+  start() {
+    this.isRunning = true;
+    this.lastTime = performance.now();
+    requestAnimationFrame(this.loop.bind(this));
+  }
+
+  stop() {
+    this.isRunning = false;
+  }
+
+  loop(time: number) {
+    if (!this.isRunning) return;
+    
+    const dt = (time - this.lastTime) / 1000;
+    this.lastTime = time;
+    
+    this.update(dt);
+    this.draw();
+    
+    requestAnimationFrame(this.loop.bind(this));
+  }
+
+  update(dt: number) {
+    this.currentBaseAccuracy += (this.getTargetBaseAccuracy() - this.currentBaseAccuracy) * 10 * dt;
+
+    if (this.muzzleFlashTimer > 0) {
+      this.muzzleFlashTimer -= dt;
+    }
+
+    // Smoothly interpolate zoom
+    this.cameraZoom += (this.targetCameraZoom - this.cameraZoom) * 10 * dt;
+
+    const cx = this.canvas.width / 2;
+    const cy = this.canvas.height / 2;
+    
+    // Convert screen space to world space using current camera and zoom
+    const worldX = (this.screenMousePos.x - cx) / this.cameraZoom + cx + this.cameraPos.x;
+    const worldY = (this.screenMousePos.y - cy) / this.cameraZoom + cy + this.cameraPos.y;
+    this.mousePos = new Vector2(worldX, worldY);
+
+    this.player.update(dt, this.input, this.mousePos, this.walls, this.getAccuracyAngle());
+
+    if (this.input.isMouseDown) {
+      this.tryShoot(performance.now() / 1000);
+    }
+    
+    for (const b of this.bullets) {
+      const impact = b.update(dt, this.walls);
+      if (impact) {
+        this.spawnDebris(impact.hitPos, impact.normal);
+      }
+    }
+    this.bullets = this.bullets.filter(b => b.active);
+
+    for (const debris of this.debrisList) {
+      debris.update(dt, this.walls);
+    }
+    
+    // Update Camera
+    // Simple follow camera with slight mouse look-ahead
+    const lookAhead = this.mousePos.sub(this.player.pos).mul(0.2);
+    const targetCamPos = this.player.pos.add(lookAhead).sub(new Vector2(cx, cy));
+    this.cameraPos = this.cameraPos.add(targetCamPos.sub(this.cameraPos).mul(5 * dt)); // Lerp
+  }
+
+  draw() {
+    const ctx = this.ctx;
+    
+    // Ensure darkness canvas matches screen size
+    if (this.darknessCanvas.width !== this.canvas.width || this.darknessCanvas.height !== this.canvas.height) {
+      this.darknessCanvas.width = this.canvas.width;
+      this.darknessCanvas.height = this.canvas.height;
+    }
+    
+    // Clear background (unrevealed floor/blind spots)
+    ctx.fillStyle = '#0a0a0c'; 
+    ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
+    
+    const eyePos = this.player.pos.add(this.player.dir.mul(this.player.radius * 0.5));
+    const fovPoly = Raycaster.getVisibilityPolygon(eyePos, this.walls);
+    
+    // 1. Update persistent memory mask
+    if (fovPoly.length > 0) {
+      this.fowMaskCtx.save();
+      // Translate to the mask's coordinate system
+      this.fowMaskCtx.translate(2000, 2000);
+      
+      // Clip to 360 degree FOV to respect walls
+      this.fowMaskCtx.beginPath();
+      this.fowMaskCtx.moveTo(fovPoly[0].x, fovPoly[0].y);
+      for (let i = 1; i < fovPoly.length; i++) {
+        this.fowMaskCtx.lineTo(fovPoly[i].x, fovPoly[i].y);
+      }
+      this.fowMaskCtx.closePath();
+      this.fowMaskCtx.clip();
+      
+      // Draw the 160 degree cone into the mask
+      this.fowMaskCtx.beginPath();
+      this.fowMaskCtx.moveTo(eyePos.x, eyePos.y);
+      const angle = Math.atan2(this.player.dir.y, this.player.dir.x);
+      const fovHalfAngle = 80 * Math.PI / 180; // 160 degrees total
+      this.fowMaskCtx.arc(eyePos.x, eyePos.y, 3000, angle - fovHalfAngle, angle + fovHalfAngle);
+      this.fowMaskCtx.closePath();
+      
+      this.fowMaskCtx.fillStyle = '#ffffff';
+      this.fowMaskCtx.fill();
+      
+      this.fowMaskCtx.restore();
+    }
+    
+    ctx.save();
+    
+    // Apply camera transform and zoom
+    const cx = this.canvas.width / 2;
+    const cy = this.canvas.height / 2;
+    
+    ctx.translate(cx, cy);
+    ctx.scale(this.cameraZoom, this.cameraZoom);
+    ctx.translate(-cx, -cy);
+    
+    ctx.translate(-this.cameraPos.x, -this.cameraPos.y);
+    
+    const gridSpacing = 50;
+    const viewWidth = this.canvas.width / this.cameraZoom;
+    const viewHeight = this.canvas.height / this.cameraZoom;
+    const boundLeft = this.cameraPos.x + cx - viewWidth / 2;
+    const boundTop = this.cameraPos.y + cy - viewHeight / 2;
+    const startX = Math.floor(boundLeft / gridSpacing) * gridSpacing;
+    const endX = boundLeft + viewWidth + gridSpacing;
+    const startY = Math.floor(boundTop / gridSpacing) * gridSpacing;
+    const endY = boundTop + viewHeight + gridSpacing;
+
+    // --- 2. Draw Grayed Out Map (Global) ---
+    // Floor
+    ctx.fillStyle = '#0a0a0c'; // Keep floor same as bg color
+    ctx.fillRect(boundLeft, boundTop, viewWidth, viewHeight);
+    
+    // Grid
+    ctx.strokeStyle = '#121216';
+    ctx.lineWidth = 1;
+    for (let x = startX; x <= endX; x += gridSpacing) {
+      ctx.beginPath(); ctx.moveTo(x, startY); ctx.lineTo(x, endY); ctx.stroke();
+    }
+    for (let y = startY; y <= endY; y += gridSpacing) {
+      ctx.beginPath(); ctx.moveTo(startX, y); ctx.lineTo(endX, y); ctx.stroke();
+    }
+    
+    // Walls
+    ctx.strokeStyle = '#333333';
+    ctx.lineWidth = 2;
+    for (const wall of this.walls) {
+      ctx.beginPath();
+      ctx.moveTo(wall.p1.x, wall.p1.y);
+      ctx.lineTo(wall.p2.x, wall.p2.y);
+      ctx.stroke();
+    }
+
+    // Persistent Debris on explored floor (dimmed)
+    ctx.globalAlpha = 0.4;
+    for (const debris of this.debrisList) {
+      debris.draw(ctx);
+    }
+    ctx.globalAlpha = 1.0;
+    
+    // Restore ctx so we can draw the darkness mask over the un-transformed screen
+    ctx.restore();
+    
+    // --- 3. Draw Darkness Mask (Hide unexplored areas) ---
+    const dctx = this.darknessCtx;
+    // Fill darkness
+    dctx.globalCompositeOperation = 'source-over';
+    dctx.fillStyle = '#0a0a0c';
+    dctx.fillRect(0, 0, this.darknessCanvas.width, this.darknessCanvas.height);
+    
+    // Cut out explored areas
+    dctx.globalCompositeOperation = 'destination-out';
+    dctx.save();
+    dctx.translate(cx, cy);
+    dctx.scale(this.cameraZoom, this.cameraZoom);
+    dctx.translate(-cx, -cy);
+    dctx.translate(-this.cameraPos.x, -this.cameraPos.y);
+    dctx.translate(-2000, -2000); // inverse of mask translation
+    dctx.drawImage(this.fowMaskCanvas, 0, 0);
+    dctx.restore();
+    
+    // Apply darkness mask to main canvas
+    ctx.drawImage(this.darknessCanvas, 0, 0);
+    
+    // --- 4. Draw Active FOV (Revealed/Updated) ---
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.scale(this.cameraZoom, this.cameraZoom);
+    ctx.translate(-cx, -cy);
+    ctx.translate(-this.cameraPos.x, -this.cameraPos.y);
+
+    if (fovPoly.length > 0) {
+      ctx.save();
+      
+      // Clip to 360 visibility polygon
+      ctx.beginPath();
+      ctx.moveTo(fovPoly[0].x, fovPoly[0].y);
+      for (let i = 1; i < fovPoly.length; i++) {
+        ctx.lineTo(fovPoly[i].x, fovPoly[i].y);
+      }
+      ctx.closePath();
+      ctx.clip();
+      
+      // Clip to 160 degree cone
+      ctx.beginPath();
+      ctx.moveTo(eyePos.x, eyePos.y);
+      const angle = Math.atan2(this.player.dir.y, this.player.dir.x);
+      const fovHalfAngle = 80 * Math.PI / 180;
+      ctx.arc(eyePos.x, eyePos.y, 3000, angle - fovHalfAngle, angle + fovHalfAngle);
+      ctx.closePath();
+      ctx.clip();
+      
+      // Draw revealed floor
+      ctx.fillStyle = '#111111';
+      ctx.fillRect(boundLeft, boundTop, viewWidth, viewHeight);
+      
+      // Draw revealed grid
+      ctx.strokeStyle = '#1a1a20';
+      ctx.lineWidth = 1;
+      for (let x = startX; x <= endX; x += gridSpacing) {
+        ctx.beginPath(); ctx.moveTo(x, startY); ctx.lineTo(x, endY); ctx.stroke();
+      }
+      for (let y = startY; y <= endY; y += gridSpacing) {
+        ctx.beginPath(); ctx.moveTo(startX, y); ctx.lineTo(endX, y); ctx.stroke();
+      }
+      
+      // Draw revealed walls
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 2;
+      for (const wall of this.walls) {
+        ctx.beginPath();
+        ctx.moveTo(wall.p1.x, wall.p1.y);
+        ctx.lineTo(wall.p2.x, wall.p2.y);
+        ctx.stroke();
+      }
+
+      // Draw revealed debris inside active FOV
+      for (const debris of this.debrisList) {
+        debris.draw(ctx);
+      }
+      
+      ctx.restore();
+    }
+    
+    // Draw bullets (small realistic tracer bullets)
+    ctx.strokeStyle = '#ffea79';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    for (const bullet of this.bullets) {
+      const tracerLength = 5;
+      ctx.moveTo(bullet.pos.x - bullet.dir.x * tracerLength, bullet.pos.y - bullet.dir.y * tracerLength);
+      ctx.lineTo(bullet.pos.x, bullet.pos.y);
+    }
+    ctx.stroke();
+    
+    // Draw player
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.arc(this.player.pos.x, this.player.pos.y, this.player.radius, 0, Math.PI * 2);
+    ctx.fill();
+    
+    // Draw gun silhouette
+    ctx.save();
+    
+    const playerAngle = this.player.playerAngle;
+    
+    // The pivot point of the gun relative to the player
+    const gunPivotOffsetX = 4;
+    const gunPivotOffsetY = 8.5; // right shoulder
+    
+    const cosA = Math.cos(playerAngle);
+    const sinA = Math.sin(playerAngle);
+    
+    // Rotate offset to world space
+    const gunWorldX = this.player.pos.x + gunPivotOffsetX * cosA - gunPivotOffsetY * sinA;
+    const gunWorldY = this.player.pos.y + gunPivotOffsetX * sinA + gunPivotOffsetY * cosA;
+    
+    const gunLength = 18;
+    const gunAngle = this.player.gunAngle;
+    
+    ctx.translate(gunWorldX, gunWorldY);
+    ctx.rotate(gunAngle);
+    
+    ctx.fillStyle = '#ffffff';
+    // Draw gun centered at its pivot
+    ctx.fillRect(0, -1.5, 18, 3); // Main barrel and body
+    ctx.fillRect(-2, -1.5, 4, 5);  // Stock extending slightly outwards
+    
+    ctx.restore();
+    
+    // Draw cone of accuracy
+    ctx.save();
+    
+    if (fovPoly.length > 0) {
+      ctx.beginPath();
+      ctx.moveTo(fovPoly[0].x, fovPoly[0].y);
+      for (let i = 1; i < fovPoly.length; i++) {
+        ctx.lineTo(fovPoly[i].x, fovPoly[i].y);
+      }
+      ctx.closePath();
+      ctx.clip();
+    }
+    
+    const gunTipX = gunWorldX + Math.cos(gunAngle) * gunLength;
+    const gunTipY = gunWorldY + Math.sin(gunAngle) * gunLength;
+    
+    // Cone of accuracy is centered on baseGunAngle (where you're aiming)
+    const baseGunAngle = this.player.baseGunAngle;
+    const coneOriginX = gunWorldX + Math.cos(baseGunAngle) * gunLength;
+    const coneOriginY = gunWorldY + Math.sin(baseGunAngle) * gunLength;
+    
+    ctx.translate(coneOriginX, coneOriginY);
+    ctx.rotate(baseGunAngle);
+    
+    const accuracyAngle = this.getAccuracyAngle();
+    
+    // Map accuracy angle to cone length (wider angle = shorter cone)
+    const minAngle = Math.PI / 72; // Most accurate
+    const maxAngle = Math.PI / 12; // Least accurate
+    const minLength = 200;
+    const maxLength = 600;
+    
+    // Normalize angle between 0 and 1
+    const normalizedAngle = Math.max(0, Math.min(1, (accuracyAngle - minAngle) / (maxAngle - minAngle)));
+    // Invert so larger angle = smaller length
+    const coneLength = maxLength - normalizedAngle * (maxLength - minLength);
+    
+    // Create gradient fading out
+    const gradient = ctx.createRadialGradient(0, 0, 0, 0, 0, coneLength);
+    gradient.addColorStop(0, 'rgba(255, 255, 255, 0.15)'); // visible at tip
+    gradient.addColorStop(1, 'rgba(255, 255, 255, 0)');    // transparent at end
+    
+    ctx.fillStyle = gradient;
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.arc(0, 0, coneLength, -accuracyAngle, accuracyAngle);
+    ctx.closePath();
+    ctx.fill();
+    
+    ctx.restore();
+    
+    // --- Muzzle Flash ---
+    if (this.muzzleFlashTimer > 0) {
+      ctx.save();
+      const flashIntensity = Math.max(0, this.muzzleFlashTimer / 0.05);
+      
+      // Clip to player FOV visibility polygon & 160-degree cone
+      if (fovPoly.length > 0) {
+        ctx.beginPath();
+        ctx.moveTo(fovPoly[0].x, fovPoly[0].y);
+        for (let i = 1; i < fovPoly.length; i++) {
+          ctx.lineTo(fovPoly[i].x, fovPoly[i].y);
+        }
+        ctx.closePath();
+        ctx.clip();
+      }
+
+      ctx.beginPath();
+      ctx.moveTo(eyePos.x, eyePos.y);
+      const angle = Math.atan2(this.player.dir.y, this.player.dir.x);
+      const fovHalfAngle = 80 * Math.PI / 180;
+      ctx.arc(eyePos.x, eyePos.y, 3000, angle - fovHalfAngle, angle + fovHalfAngle);
+      ctx.closePath();
+      ctx.clip();
+      
+      const flashPoly = Raycaster.getVisibilityPolygon(new Vector2(gunTipX, gunTipY), this.walls);
+      
+      if (flashPoly.length > 0) {
+        ctx.beginPath();
+        ctx.moveTo(flashPoly[0].x, flashPoly[0].y);
+        for (let i = 1; i < flashPoly.length; i++) {
+          ctx.lineTo(flashPoly[i].x, flashPoly[i].y);
+        }
+        ctx.closePath();
+        ctx.clip();
+      }
+
+      // Lighting effect
+      const lightRadius = 600;
+      const gradient = ctx.createRadialGradient(gunTipX, gunTipY, 0, gunTipX, gunTipY, lightRadius);
+      gradient.addColorStop(0, `rgba(255, 220, 150, ${0.4 * flashIntensity})`);
+      gradient.addColorStop(1, 'rgba(255, 200, 100, 0)');
+      
+      ctx.fillStyle = gradient;
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.fillRect(gunTipX - lightRadius, gunTipY - lightRadius, lightRadius * 2, lightRadius * 2);
+      
+      ctx.restore(); // Restore from light clip
+    }
+    
+    ctx.restore();
+  }
+}

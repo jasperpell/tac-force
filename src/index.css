@@ -1,0 +1,114 @@
+@import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700&display=swap');
+
+:root {
+  font-family: 'JetBrains Mono', monospace;
+  line-height: 1.5;
+  font-weight: 400;
+  
+  color: #ffffff;
+  background-color: #0a0a0c;
+  
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+body {
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  background: #000;
+  width: 100vw;
+  height: 100vh;
+}
+
+#root {
+  width: 100%;
+  height: 100%;
+}
+
+canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: crosshair;
+}
+
+.hud-container {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  user-select: none;
+  color: #ffffff;
+}
+
+.hud-top-left {
+  position: absolute;
+  top: 2rem;
+  left: 2rem;
+}
+
+.controls {
+  margin-top: 0;
+  font-size: 0.75rem;
+  opacity: 0.7;
+  line-height: 1.4;
+  display: grid;
+  grid-template-columns: auto auto;
+  gap: 0.25rem 1rem;
+}
+
+.hud-bottom-right {
+  position: absolute;
+  bottom: 2rem;
+  right: 2rem;
+  text-align: right;
+}
+
+.weapon-name {
+  font-size: 0.875rem;
+  opacity: 0.7;
+}
+
+.ammo-count {
+  font-size: 3rem;
+  font-weight: 700;
+  margin-top: 0.25rem;
+}
+
+.ammo-count.reloading {
+  font-size: 2rem;
+  color: #666;
+  animation: pulse 1s infinite alternate;
+}
+
+@keyframes pulse {
+  0% { opacity: 0.5; }
+  100% { opacity: 1; }
+}
+
+.hud-bottom-left {
+  position: absolute;
+  bottom: 2rem;
+  left: 2rem;
+  pointer-events: auto;
+}
+
+.toggle-button {
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  color: #fff;
+  padding: 0.5rem 1rem;
+  font-family: inherit;
+  font-size: 0.75rem;
+  cursor: pointer;
+  transition: background 0.2s;
+}
+
+.toggle-button:hover {
+  background: rgba(255, 255, 255, 0.2);
+}
