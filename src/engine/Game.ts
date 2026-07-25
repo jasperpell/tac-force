@@ -126,18 +126,27 @@ export class Game {
 
   setupInputs() {
     window.addEventListener('keydown', (e) => {
-      if (e.key === 'w') this.input.w = true;
-      if (e.key === 's') this.input.s = true;
-      if (e.key === 'a') this.input.a = true;
-      if (e.key === 'd') this.input.d = true;
-      if (e.key === 'r') this.player.reload();
+      // Prevent browser default actions (like scrolling with space/arrows)
+      if (!e.ctrlKey && !e.metaKey && !e.altKey && !e.key.startsWith('F')) {
+        e.preventDefault();
+      }
+      const k = e.key.toLowerCase();
+      if (k === 'w') this.input.w = true;
+      if (k === 's') this.input.s = true;
+      if (k === 'a') this.input.a = true;
+      if (k === 'd') this.input.d = true;
+      if (k === 'r') this.player.reload();
     });
     
     window.addEventListener('keyup', (e) => {
-      if (e.key === 'w') this.input.w = false;
-      if (e.key === 's') this.input.s = false;
-      if (e.key === 'a') this.input.a = false;
-      if (e.key === 'd') this.input.d = false;
+      if (!e.ctrlKey && !e.metaKey && !e.altKey && !e.key.startsWith('F')) {
+        e.preventDefault();
+      }
+      const k = e.key.toLowerCase();
+      if (k === 'w') this.input.w = false;
+      if (k === 's') this.input.s = false;
+      if (k === 'a') this.input.a = false;
+      if (k === 'd') this.input.d = false;
     });
 
     this.canvas.addEventListener('mousemove', (e) => {
