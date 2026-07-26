@@ -66,23 +66,149 @@ canvas {
   position: absolute;
   bottom: 2rem;
   right: 2rem;
-  text-align: right;
+  width: 240px;
+  height: 188px;
+}
+
+.weapon-primary, .weapon-secondary {
+  position: absolute;
+  right: 0;
+  transition: all 0.3s ease;
+}
+
+.weapon-primary {
+  top: 68px;
+  z-index: 10;
+  opacity: 1;
+}
+
+.weapon-secondary {
+  top: 0;
+  opacity: 0.6;
+  z-index: 5;
+}
+
+.weapon-box {
+  background: rgba(0, 0, 0, 0.6);
+  border: 2px solid white;
+  border-bottom: none;
+  border-right: none;
+  border-radius: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 240px;
+  height: 120px;
+  padding: 1.5rem;
+  box-sizing: border-box;
+  position: relative;
+  margin-bottom: 2px;
+  transition: all 0.3s ease;
+}
+
+.weapon-box-bottom-edge {
+  position: absolute;
+  bottom: -2px;
+  left: -2px;
+  right: -2px;
+  height: 2px;
+  display: flex;
+  align-items: center;
+  opacity: 1;
+  transition: opacity 0.3s ease;
+}
+
+.weapon-box-bottom-edge.hidden {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.edge-left, .edge-right, .edge-mid {
+  height: 2px;
+  background: white;
+}
+
+.edge-left, .edge-right {
+  width: 12px;
+}
+
+.edge-mid {
+  flex-grow: 1;
+}
+
+.weapon-box.small {
+  width: 120px;
+  height: 60px;
+  border: 2px solid white;
+  border-right: none;
+  padding: 0.5rem;
+}
+
+.weapon-box-right-edge {
+  position: absolute;
+  top: -2px;
+  bottom: -2px;
+  right: -2px;
+  width: 2px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+
+.edge-top, .edge-bottom {
+  width: 2px;
+  background: white;
+  flex-grow: 1;
+}
+
+.keybind-number {
+  position: relative;
+  padding: 4px 0;
+  font-size: 0.875rem;
+  font-weight: 700;
+  line-height: 1;
+  text-shadow: 1px 1px 2px rgba(0,0,0,0.8);
+}
+
+.weapon-placeholder {
+  color: white;
+  font-weight: 700;
+  font-size: 0.875rem;
+}
+
+.weapon-icon {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
 }
 
 .weapon-name {
+  position: relative;
+  padding: 0 4px;
   font-size: 0.875rem;
-  opacity: 0.7;
+  font-weight: 700;
+  line-height: 1;
+  text-shadow: 1px 1px 2px rgba(0,0,0,0.8);
+  white-space: nowrap;
 }
 
 .ammo-count {
-  font-size: 3rem;
+  position: relative;
+  padding: 0 4px;
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  font-size: 1rem;
   font-weight: 700;
-  margin-top: 0.25rem;
+  line-height: 1;
+  text-shadow: 1px 1px 2px rgba(0,0,0,0.8);
+  white-space: nowrap;
 }
 
 .ammo-count.reloading {
-  font-size: 2rem;
-  color: #666;
+  font-size: 1rem;
+  color: #aaa;
   animation: pulse 1s infinite alternate;
 }
 

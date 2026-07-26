@@ -1,11 +1,13 @@
 import { useEffect, useState } from 'react';
 import { Game } from '../engine/Game';
 import { soundSystem } from '../engine/SoundSystem';
+import m4Icon from '../assets/m4.svg';
 
 export function HUD({ gameRef }: { gameRef: React.MutableRefObject<Game | null> }) {
   const [ammo, setAmmo] = useState(30);
   const [reserve, setReserve] = useState(120);
   const [isReloading, setIsReloading] = useState(false);
+  const [activeWeapon, setActiveWeapon] = useState<1 | 2>(1);
   
   useEffect(() => {
     const interval = setInterval(() => {
@@ -17,6 +19,15 @@ export function HUD({ gameRef }: { gameRef: React.MutableRefObject<Game | null> 
     }, 100);
     return () => clearInterval(interval);
   }, [gameRef]);
+
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === '1') setActiveWeapon(1);
+      if (e.key === '2') setActiveWeapon(2);
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, []);
 
   // Ensure Audio Context starts on user interaction
   useEffect(() => {
@@ -47,9 +58,54 @@ export function HUD({ gameRef }: { gameRef: React.MutableRefObject<Game | null> 
       </div>
 
       <div className="hud-bottom-right">
-        <div className="weapon-name">M4</div>
-        <div className={`ammo-count ${isReloading ? 'reloading' : ''}`}>
-          {isReloading ? 'RELOADING' : `${ammo} / ${reserve}`}
+        {/* M4 */}
+        <div className={activeWeapon === 1 ? "weapon-primary" : "weapon-secondary"}>
+          <div className={`weapon-box ${activeWeapon === 1 ? '' : 'small'}`}>
+            <img src={m4Icon} alt="M4" className="weapon-icon" />
+            <div className={`weapon-box-bottom-edge ${activeWeapon === 1 ? '' : 'hidden'}`}>
+              <div className="edge-left"></div>
+              <div className={`ammo-count ${isReloading ? 'reloading' : ''}`}>
+                {isReloading ? 'RELOADING' : (
+                  <>
+                    <span>{ammo}</span>
+                    <span className="slash">/</span>
+                    <span>{reserve}</span>
+                  </>
+                )}
+              </div>
+              <div className="edge-mid"></div>
+              <div className="weapon-name">M4</div>
+              <div className="edge-right"></div>
+            </div>
+            <div className="weapon-box-right-edge">
+              <div className="edge-top"></div>
+              <div className="keybind-number">1</div>
+              <div className="edge-bottom"></div>
+            </div>
+          </div>
+        </div>
+
+        {/* Pistol */}
+        <div className={activeWeapon === 2 ? "weapon-primary" : "weapon-secondary"}>
+          <div className={`weapon-box ${activeWeapon === 2 ? '' : 'small'}`}>
+            <span className="weapon-placeholder">Pistol</span>
+            <div className={`weapon-box-bottom-edge ${activeWeapon === 2 ? '' : 'hidden'}`}>
+              <div className="edge-left"></div>
+              <div className="ammo-count">
+                <span>15</span>
+                <span className="slash">/</span>
+                <span>60</span>
+              </div>
+              <div className="edge-mid"></div>
+              <div className="weapon-name">Pistol</div>
+              <div className="edge-right"></div>
+            </div>
+            <div className="weapon-box-right-edge">
+              <div className="edge-top"></div>
+              <div className="keybind-number">2</div>
+              <div className="edge-bottom"></div>
+            </div>
+          </div>
         </div>
       </div>
     </div>
