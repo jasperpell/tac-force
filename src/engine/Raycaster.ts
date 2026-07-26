@@ -12,6 +12,7 @@ export type LineSegment = {
   isBrokenDoor?: boolean;
   isWindow?: boolean;
   hasHandle?: boolean;
+  isLargeCabinet?: boolean;
 };
 
 export type Intersection = {

@@ -11,6 +11,8 @@ import m4MagLoadedSvgUrl from '../assets/m4_magazine_loaded.svg';
 import bulletNoCasingSvgUrl from '../assets/bullet_no_casing.svg';
 import casingSvgUrl from '../assets/casing.svg';
 import { MagazineDrop } from '../entities/MagazineDrop';
+import { SmallCabinet } from '../entities/SmallCabinet';
+import { LargeCabinet } from '../entities/LargeCabinet';
 import { soundSystem } from './SoundSystem';
 import { Map } from './Map';
 
@@ -20,6 +22,8 @@ export class Game {
   debrisList: Debris[] = [];
   casings: Casing[] = [];
   magazines: MagazineDrop[] = [];
+  smallCabinets: SmallCabinet[] = [];
+  largeCabinets: LargeCabinet[] = [];
   walls: LineSegment[] = [];
   map: Map;
   
@@ -35,8 +39,8 @@ export class Game {
   screenMousePos: Vector2 = new Vector2(0, 0);
   mousePos: Vector2 = new Vector2(0, 0);
   cameraPos: Vector2 = new Vector2(0, 0);
-  cameraZoom: number = 1;
-  targetCameraZoom: number = 1;
+  cameraZoom: number = 3;
+  targetCameraZoom: number = 3;
   currentBaseAccuracy: number = Math.PI / 48;
   
   fowMaskCanvas: HTMLCanvasElement;
@@ -82,8 +86,10 @@ export class Game {
     this.casingImage = new Image();
     this.casingImage.src = casingSvgUrl;
     
-    // Init walls
+    // Init walls and cabinets
     this.walls = this.map.getSegments();
+    this.smallCabinets = this.map.smallCabinetsData.map(c => new SmallCabinet(c.x, c.y, c.w, c.h, c.wallSide));
+    this.largeCabinets = this.map.largeCabinetsData.map(c => new LargeCabinet(c.x, c.y, c.w, c.h, c.wallSide));
     
     this.setupInputs();
   }
@@ -194,13 +200,13 @@ export class Game {
       this.magazines.push(new MagazineDrop(new Vector2(magOriginX, magOriginY), dropVel, dropImage));
       
       // Mag takes a short moment to hit the ground after being ejected
-      soundSystem.playMagDrop(0.4);
+      soundSystem.playMagDrop(0, 0.4);
     }
   }
 
   tryShoot(time: number) {
     // accuracy is no longer read here
-    if (this.player.shoot(time)) {
+    if (this.player.shoot(time, this.getAccuracyAngle())) {
       this.muzzleFlashTimer = 0.05; // 50ms flash
       this.visualRecoil = 1.0;
       const playerAngle = Math.atan2(this.player.dir.y, this.player.dir.x);
@@ -230,10 +236,24 @@ export class Game {
       
       const gunTipVec = gunTip.sub(gunRoot);
       const gunTipDist = gunTipVec.mag();
+      const bulletCollisionWalls = [...this.walls];
+      for (const cab of this.largeCabinets) {
+        const cx = cab.pos.x;
+        const cy = cab.pos.y;
+        const hw = cab.w / 2;
+        const hh = cab.h / 2;
+        bulletCollisionWalls.push(
+          { p1: new Vector2(cx - hw, cy - hh), p2: new Vector2(cx + hw, cy - hh), isLargeCabinet: true },
+          { p1: new Vector2(cx + hw, cy - hh), p2: new Vector2(cx + hw, cy + hh), isLargeCabinet: true },
+          { p1: new Vector2(cx + hw, cy + hh), p2: new Vector2(cx - hw, cy + hh), isLargeCabinet: true },
+          { p1: new Vector2(cx - hw, cy + hh), p2: new Vector2(cx - hw, cy - hh), isLargeCabinet: true }
+        );
+      }
+
       if (gunTipDist > 0) {
         const gunTipDir = gunTipVec.normalize();
         let minMuzzleParam = gunTipDist;
-        for (const wall of this.walls) {
+        for (const wall of bulletCollisionWalls) {
           const hit = Raycaster.getIntersection(gunRoot, gunTipDir, wall);
           if (hit && hit.param > 0 && hit.param < minMuzzleParam) {
             minMuzzleParam = hit.param;
@@ -248,7 +268,7 @@ export class Game {
       let closestWall: LineSegment | null = null;
       let minParam = Infinity;
 
-      for (const wall of this.walls) {
+      for (const wall of bulletCollisionWalls) {
         const hit = Raycaster.getIntersection(gunTip, bulletDir, wall);
         if (hit && hit.param > 0 && hit.param < minParam) {
           minParam = hit.param;
@@ -271,8 +291,15 @@ export class Game {
         let impactColor = undefined;
         if (closestWall.isDoor || closestWall.isBrokenDoor) impactColor = '#8b5a2b';
         else if (closestWall.isWindow) impactColor = '#add8e6';
+        else if (closestWall.isLargeCabinet) impactColor = '#D3CDBB';
         
         this.spawnDebris(hitPos, oppositeDir, impactColor);
+
+        const distToPlayer = Math.sqrt((hitPos.x - this.player.pos.x)**2 + (hitPos.y - this.player.pos.y)**2);
+        if (!closestWall.isWindow) {
+          soundSystem.playWallHit(distToPlayer);
+        }
+
         if (closestWall.isBreakable || closestWall.isDoor || closestWall.isWindow) {
           let detachedChunks: any[] = [];
           
@@ -291,7 +318,6 @@ export class Game {
             // A full tile is 40. Each shot removes 2 pixels.
             const lengthThreshold = 40.1 - (shotsToBreak - 1) * 2;
             
-            const distToPlayer = Math.sqrt((hitPos.x - this.player.pos.x)**2 + (hitPos.y - this.player.pos.y)**2);
             if (totalLen <= lengthThreshold) {
               detachedChunks = this.map.shatterWindow(baseId);
               soundSystem.playGlassShatter(distToPlayer);
@@ -459,6 +485,13 @@ export class Game {
       b.update(dt, this.walls);
     }
     this.bullets = this.bullets.filter(b => b.active);
+
+    for (const cab of this.smallCabinets) {
+      cab.update(dt, this.walls, this.player);
+    }
+    for (const cab of this.largeCabinets) {
+      cab.update(dt, this.walls, this.player);
+    }
 
     for (const debris of this.debrisList) {
       debris.update(dt, this.walls, this.player.pos);
@@ -758,7 +791,15 @@ export class Game {
       }
     }
 
-    // Persistent Debris on explored floor (dimmed)
+    // Cabinets on explored floor (dimmed, full opacity)
+    for (const cab of this.largeCabinets) {
+      cab.draw(ctx, true);
+    }
+    for (const cab of this.smallCabinets) {
+      cab.draw(ctx, true);
+    }
+
+    // Debris, casings, magazines on explored floor (dimmed with alpha)
     ctx.globalAlpha = 0.4;
     for (const debris of this.debrisList) {
       debris.draw(ctx, true);
@@ -770,6 +811,8 @@ export class Game {
       mag.draw(ctx);
     }
     ctx.globalAlpha = 1.0;
+
+
     
     // Restore ctx so we can draw the darkness mask over the un-transformed screen
     ctx.restore();
@@ -858,7 +901,13 @@ export class Game {
         }
       }
 
-      // Draw revealed debris inside active FOV
+      // Draw revealed debris & cabinets inside active FOV
+      for (const cab of this.largeCabinets) {
+        cab.draw(ctx, false);
+      }
+      for (const cab of this.smallCabinets) {
+        cab.draw(ctx, false);
+      }
       for (const debris of this.debrisList) {
         debris.draw(ctx, false);
       }
@@ -868,6 +917,7 @@ export class Game {
       for (const mag of this.magazines) {
         mag.draw(ctx);
       }
+
       
       ctx.restore();
     }
@@ -960,8 +1010,8 @@ export class Game {
       
       // Cone of accuracy is centered on baseGunAngle (where you're aiming)
       const baseGunAngle = this.player.baseGunAngle;
-      const coneOriginX = recoiledGunWorldX + Math.cos(baseGunAngle) * gunLength;
-      const coneOriginY = recoiledGunWorldY + Math.sin(baseGunAngle) * gunLength;
+      const coneOriginX = recoiledGunWorldX;
+      const coneOriginY = recoiledGunWorldY;
       
       ctx.translate(coneOriginX, coneOriginY);
       ctx.rotate(baseGunAngle);

@@ -10,11 +10,29 @@ export type Room = {
   centerY: number;
 };
 
+export type SmallCabinetData = {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  wallSide?: number;
+};
+
+export type LargeCabinetData = {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  wallSide: number;
+};
+
 export type MapData = {
   segments: LineSegment[];
   width: number;
   height: number;
   rooms: Room[];
+  smallCabinets: SmallCabinetData[];
+  largeCabinets: LargeCabinetData[];
 };
 
 export class MapGenerator {
@@ -23,7 +41,16 @@ export class MapGenerator {
     const generateId = () => `seg_${segmentIdCounter++}`;
 
     const segments: LineSegment[] = [];
+    const smallCabinets: SmallCabinetData[] = [];
+    const largeCabinets: LargeCabinetData[] = [];
     
+    // 1. Footprint Boundary
+    const padding = 2;
+    const houseX = padding;
+    const houseY = padding;
+    const houseW = width - padding * 2;
+    const houseH = height - padding * 2;
+
     const addSegment = (x1: number, y1: number, x2: number, y2: number, isDoor = false, isBreakable = false, isWindow = false, reverseHinge = false) => {
       segments.push({
         p1: new Vector2(reverseHinge ? x2 * tileSize : x1 * tileSize, reverseHinge ? y2 * tileSize : y1 * tileSize),
@@ -63,9 +90,13 @@ export class MapGenerator {
           continue;
         }
 
+        const isSpawnRoomSegment = isVertical
+          ? (fixed >= houseX && fixed <= houseX + 4 && i >= houseY && i < houseY + 4)
+          : (fixed >= houseY && fixed <= houseY + 4 && i >= houseX && i < houseX + 4);
+
         // Randomly spawn windows instead of breakable walls
         const windowChance = previousWasWindow ? 0.6 : 0.15;
-        if (!isDoorway && Math.random() < windowChance) {
+        if (!isDoorway && !isSpawnRoomSegment && Math.random() < windowChance) {
           isWindow = true;
           isBreakable = false;
         }
@@ -87,13 +118,6 @@ export class MapGenerator {
         }
       }
     };
-
-    // 1. Footprint Boundary
-    const padding = 2;
-    const houseX = padding;
-    const houseY = padding;
-    const houseW = width - padding * 2;
-    const houseH = height - padding * 2;
 
     for (let x = houseX; x < houseX + houseW; x++) {
       addSegment(x, houseY, x + 1, houseY);
@@ -195,38 +219,92 @@ export class MapGenerator {
       }
     }
 
-    // 3. Add random walls for cover inside rooms
+    // 3. Add random walls and cabinets for cover inside rooms
     for (const room of finalRooms) {
       // Don't clutter the spawn room
       if (room.x === houseX && room.y === houseY && room.w === 4 && room.h === 4) continue;
       
       if (room.w >= 4 && room.h >= 4) {
-        // Add 1 to 3 random walls attached to the room edges
-        const numWalls = Math.floor(Math.random() * 3) + 1;
-        for (let i = 0; i < numWalls; i++) {
+        // Add 1 to 3 random walls or cabinets
+        const numObjects = Math.floor(Math.random() * 3) + 1;
+        for (let i = 0; i < numObjects; i++) {
+          const rand = Math.random();
           const wallSide = Math.floor(Math.random() * 4); // 0: Top, 1: Right, 2: Bottom, 3: Left
           
-          if (wallSide === 0) {
-            // Top wall, extend down
-            const rx = room.x + 1 + Math.floor(Math.random() * (room.w - 2));
-            addSegment(rx, room.y, rx, room.y + 1, false, true);
-          } else if (wallSide === 1) {
-            // Right wall, extend left
-            const ry = room.y + 1 + Math.floor(Math.random() * (room.h - 2));
-            addSegment(room.x + room.w - 1, ry, room.x + room.w, ry, false, true);
-          } else if (wallSide === 2) {
-            // Bottom wall, extend up
-            const rx = room.x + 1 + Math.floor(Math.random() * (room.w - 2));
-            addSegment(rx, room.y + room.h - 1, rx, room.y + room.h, false, true);
+          if (rand < 0.6) {
+            // Cabinet (Small or Large)
+            const isLarge = rand >= 0.3;
+            // 2x1 orientation matches the wall it's against
+            const isHorizontal = (wallSide === 0 || wallSide === 2);
+            // Small cabinets can be 1x1 (0.5x0.5) or 2x1 (1x0.5). Large are always 2x1.
+            const is2x1 = isLarge || Math.random() > 0.5;
+            
+            let wTiles = 0.5;
+            let hTiles = 0.5;
+            if (is2x1) {
+              if (isHorizontal) { wTiles = 1; hTiles = 0.5; }
+              else { wTiles = 0.5; hTiles = 1; }
+            }
+            
+            // Random position along the wall, avoiding the very corners
+            let rx = room.x;
+            let ry = room.y;
+            
+            if (wallSide === 0) { // Top
+              rx = room.x + 1 + Math.random() * (room.w - 2 - wTiles);
+              ry = room.y;
+            } else if (wallSide === 1) { // Right
+              rx = room.x + room.w - wTiles;
+              ry = room.y + 1 + Math.random() * (room.h - 2 - hTiles);
+            } else if (wallSide === 2) { // Bottom
+              rx = room.x + 1 + Math.random() * (room.w - 2 - wTiles);
+              ry = room.y + room.h - hTiles;
+            } else { // Left
+              rx = room.x;
+              ry = room.y + 1 + Math.random() * (room.h - 2 - hTiles);
+            }
+            
+            if (isLarge) {
+              largeCabinets.push({
+                x: rx * tileSize,
+                y: ry * tileSize,
+                w: wTiles * tileSize,
+                h: hTiles * tileSize,
+                wallSide: wallSide
+              });
+            } else {
+              smallCabinets.push({
+                x: rx * tileSize,
+                y: ry * tileSize,
+                w: wTiles * tileSize,
+                h: hTiles * tileSize,
+                wallSide: wallSide
+              });
+            }
           } else {
-            // Left wall, extend right
-            const ry = room.y + 1 + Math.floor(Math.random() * (room.h - 2));
-            addSegment(room.x, ry, room.x + 1, ry, false, true);
+            // Wall cover attached to edges
+            if (wallSide === 0) {
+              // Top wall, extend down
+              const rx = room.x + 1 + Math.floor(Math.random() * (room.w - 2));
+              addSegment(rx, room.y, rx, room.y + 1, false, true);
+            } else if (wallSide === 1) {
+              // Right wall, extend left
+              const ry = room.y + 1 + Math.floor(Math.random() * (room.h - 2));
+              addSegment(room.x + room.w - 1, ry, room.x + room.w, ry, false, true);
+            } else if (wallSide === 2) {
+              // Bottom wall, extend up
+              const rx = room.x + 1 + Math.floor(Math.random() * (room.w - 2));
+              addSegment(rx, room.y + room.h - 1, rx, room.y + room.h, false, true);
+            } else {
+              // Left wall, extend right
+              const ry = room.y + 1 + Math.floor(Math.random() * (room.h - 2));
+              addSegment(room.x, ry, room.x + 1, ry, false, true);
+            }
           }
         }
       }
     }
 
-    return { segments, width, height, rooms: finalRooms };
+    return { segments, width, height, rooms: finalRooms, smallCabinets, largeCabinets };
   }
 }

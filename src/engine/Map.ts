@@ -1,5 +1,6 @@
 import type { LineSegment } from './Raycaster';
 import { Raycaster } from './Raycaster';
+import type { SmallCabinetData, LargeCabinetData } from './MapGenerator';
 import { MapGenerator } from './MapGenerator';
 import { Vector2 } from './Vector2';
 import { soundSystem } from './SoundSystem';
@@ -12,6 +13,8 @@ export class Map {
   public spawnRoom: { x: number; y: number; w: number; h: number; centerX: number; centerY: number };
 
   private allSegments: LineSegment[] = [];
+  public smallCabinetsData: SmallCabinetData[] = [];
+  public largeCabinetsData: LargeCabinetData[] = [];
   
   public breakableHealth: Record<string, number> = {};
   public doorCurrentAngles: Record<string, number> = {}; 
@@ -25,6 +28,8 @@ export class Map {
     
     this.spawnRoom = data.rooms[0];
     this.allSegments = data.segments;
+    this.smallCabinetsData = data.smallCabinets || [];
+    this.largeCabinetsData = data.largeCabinets || [];
     
     for (const seg of this.allSegments) {
       if (!seg.id) continue;

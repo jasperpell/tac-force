@@ -28,7 +28,7 @@ export class SoundSystem {
     if (!this.ctx || !this.noiseBuffer) return;
     
     // Attenuate volume based on distance
-    const distanceFactor = Math.max(0, 1 - distance / 1000);
+    const distanceFactor = Math.max(0, 1 - distance / 500);
     const volume = 0.5 * distanceFactor;
 
     if (volume <= 0) return;
@@ -54,15 +54,18 @@ export class SoundSystem {
 
 
 
-  playEmptyMag() {
+  playEmptyMag(distance: number = 0) {
     if (!this.ctx) return;
+    const distanceFactor = Math.max(0, 1 - distance / 500);
+    const volume = 0.3 * distanceFactor;
+    if (volume <= 0) return;
     
     const osc = this.ctx.createOscillator();
     osc.type = 'triangle';
     osc.frequency.setValueAtTime(800, this.ctx.currentTime);
     
     const gainNode = this.ctx.createGain();
-    gainNode.gain.setValueAtTime(0.3, this.ctx.currentTime);
+    gainNode.gain.setValueAtTime(volume, this.ctx.currentTime);
     gainNode.gain.exponentialRampToValueAtTime(0.01, this.ctx.currentTime + 0.1);
     
     osc.connect(gainNode);
@@ -94,27 +97,35 @@ export class SoundSystem {
     noiseSource.stop(time + 0.015);
   }
 
-  playAimDownSights() {
+  playAimDownSights(distance: number = 0) {
     if (!this.ctx) return;
     const time = this.ctx.currentTime;
+    const distanceFactor = Math.max(0, 1 - distance / 500);
+    if (distanceFactor <= 0) return;
     // "Click-clack" going in (deeper and slower)
-    this.createClick(time, 800, 0.15);
-    this.createClick(time + 0.1, 1200, 0.15);
+    this.createClick(time, 800, 0.15 * distanceFactor);
+    this.createClick(time + 0.1, 1200, 0.15 * distanceFactor);
   }
 
-  playAimUpSights() {
+  playAimUpSights(distance: number = 0) {
     if (!this.ctx) return;
     const time = this.ctx.currentTime;
+    const distanceFactor = Math.max(0, 1 - distance / 500);
+    if (distanceFactor <= 0) return;
     // "Click-clack" going out
-    this.createClick(time, 1000, 0.1);
-    this.createClick(time + 0.1, 600, 0.1);
+    this.createClick(time, 1000, 0.1 * distanceFactor);
+    this.createClick(time + 0.1, 600, 0.1 * distanceFactor);
   }
 
-  playMagDrop(delay: number = 0) {
+  playMagDrop(distance: number = 0, delay: number = 0) {
     if (!this.ctx || !this.noiseBuffer) return;
     const time = this.ctx.currentTime + delay;
+    const distanceFactor = Math.max(0, 1 - distance / 500);
+    if (distanceFactor <= 0) return;
     
     const playThud = (t: number, freq: number, vol: number, dur: number) => {
+      const finalVol = vol * distanceFactor;
+      if (finalVol <= 0) return;
       // Noise component for texture
       const noiseSource = this.ctx!.createBufferSource();
       noiseSource.buffer = this.noiseBuffer;
@@ -123,7 +134,7 @@ export class SoundSystem {
       noiseFilter.frequency.value = freq;
       
       const noiseEnv = this.ctx!.createGain();
-      noiseEnv.gain.setValueAtTime(vol, t);
+      noiseEnv.gain.setValueAtTime(finalVol, t);
       noiseEnv.gain.exponentialRampToValueAtTime(0.01, t + dur);
       
       noiseSource.connect(noiseFilter);
@@ -140,7 +151,7 @@ export class SoundSystem {
       osc.frequency.exponentialRampToValueAtTime(Math.max(1, freq / 4), t + dur);
       
       const oscEnv = this.ctx!.createGain();
-      oscEnv.gain.setValueAtTime(vol * 1.5, t);
+      oscEnv.gain.setValueAtTime(finalVol * 1.5, t);
       oscEnv.gain.exponentialRampToValueAtTime(0.01, t + dur);
       
       osc.connect(oscEnv);
@@ -163,7 +174,7 @@ export class SoundSystem {
     if (!this.ctx || !this.noiseBuffer) return;
     
     // Attenuate volume based on distance
-    const distanceFactor = Math.max(0, 1 - distance / 1000);
+    const distanceFactor = Math.max(0, 1 - distance / 500);
     const volume = 0.03 * distanceFactor * volumeMultiplier;
 
     if (volume <= 0) return;
@@ -213,7 +224,7 @@ export class SoundSystem {
   playDebrisBounce(distance: number = 0, volumeMultiplier: number = 1) {
     if (!this.ctx || !this.noiseBuffer) return;
     
-    const distanceFactor = Math.max(0, 1 - distance / 1000);
+    const distanceFactor = Math.max(0, 1 - distance / 500);
     const volume = 0.05 * distanceFactor * volumeMultiplier;
 
     if (volume <= 0) return;
@@ -258,7 +269,7 @@ export class SoundSystem {
 
   playDoorOpen(distance: number = 0) {
     if (!this.ctx) return;
-    const distanceFactor = Math.max(0, 1 - distance / 1000);
+    const distanceFactor = Math.max(0, 1 - distance / 500);
     const volume = 0.2 * distanceFactor;
     if (volume <= 0) return;
     
@@ -269,7 +280,7 @@ export class SoundSystem {
 
   playDoorSlam(distance: number = 0, velocity: number = 1.0) {
     if (!this.ctx || !this.noiseBuffer) return;
-    const distanceFactor = Math.max(0, 1 - distance / 1000);
+    const distanceFactor = Math.max(0, 1 - distance / 500);
     // Scale volume by velocity (cap at 6.0 rad/s)
     const velocityFactor = Math.min(1.0, Math.max(0.2, Math.abs(velocity) / 4.0));
     const volume = 0.4 * distanceFactor * velocityFactor;
@@ -315,7 +326,7 @@ export class SoundSystem {
 
   playGlassCrack(distance: number = 0) {
     if (!this.ctx || !this.noiseBuffer) return;
-    const distanceFactor = Math.max(0, 1 - distance / 1000);
+    const distanceFactor = Math.max(0, 1 - distance / 500);
     const volume = 0.3 * distanceFactor;
     if (volume <= 0) return;
 
@@ -358,7 +369,7 @@ export class SoundSystem {
 
   playGlassShatter(distance: number = 0) {
     if (!this.ctx || !this.noiseBuffer) return;
-    const distanceFactor = Math.max(0, 1 - distance / 1000);
+    const distanceFactor = Math.max(0, 1 - distance / 500);
     const volume = 0.5 * distanceFactor;
     if (volume <= 0) return;
 
@@ -405,7 +416,7 @@ export class SoundSystem {
 
   playGlassBounce(distance: number = 0, volumeMultiplier: number = 1) {
     if (!this.ctx || !this.noiseBuffer) return;
-    const distanceFactor = Math.max(0, 1 - distance / 1000);
+    const distanceFactor = Math.max(0, 1 - distance / 500);
     const volume = 0.05 * distanceFactor * volumeMultiplier;
     if (volume <= 0) return;
 
@@ -424,6 +435,49 @@ export class SoundSystem {
     
     osc.start(time);
     osc.stop(time + 0.03);
+  }
+
+  playWallHit(distance: number = 0) {
+    if (!this.ctx || !this.noiseBuffer) return;
+    const distanceFactor = Math.max(0, 1 - distance / 500);
+    const volume = 0.25 * distanceFactor;
+    if (volume <= 0) return;
+
+    const time = this.ctx.currentTime;
+    
+    // A sharp dull thud for wall impact
+    const osc = this.ctx.createOscillator();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(150 + Math.random() * 100, time);
+    
+    const oscEnv = this.ctx.createGain();
+    oscEnv.gain.setValueAtTime(volume, time);
+    oscEnv.gain.exponentialRampToValueAtTime(0.01, time + 0.05);
+    
+    osc.connect(oscEnv);
+    oscEnv.connect(this.ctx.destination);
+    
+    osc.start(time);
+    osc.stop(time + 0.05);
+
+    // Some noise for the crack/impact crunch
+    const noiseSource = this.ctx.createBufferSource();
+    noiseSource.buffer = this.noiseBuffer;
+    
+    const noiseFilter = this.ctx.createBiquadFilter();
+    noiseFilter.type = 'highpass';
+    noiseFilter.frequency.value = 1500;
+
+    const noiseEnv = this.ctx.createGain();
+    noiseEnv.gain.setValueAtTime(volume * 0.8, time);
+    noiseEnv.gain.exponentialRampToValueAtTime(0.01, time + 0.08);
+
+    noiseSource.connect(noiseFilter);
+    noiseFilter.connect(noiseEnv);
+    noiseEnv.connect(this.ctx.destination);
+
+    noiseSource.start(time);
+    noiseSource.stop(time + 0.08);
   }
 }
 

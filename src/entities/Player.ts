@@ -41,6 +41,8 @@ export class Player {
   accuracyPenalty: number = 0;
   playerTurnSpeed: number = Math.PI * 1.2; // heavy, deliberate body turning
   gunTurnSpeed: number = Math.PI * 2.5; // heavy gun turning (faster than body)
+  
+  pushingCabinetSpeedMult: number = 1.0;
 
   private moveTowardsAngle(current: number, target: number, maxDelta: number): number {
     let diff = target - current;
@@ -106,9 +108,12 @@ export class Player {
       let currentSpeed = this.speed;
       
       if (this.isADS) currentSpeed *= 0.5;
+      currentSpeed *= this.pushingCabinetSpeedMult;
 
       this.pos = this.pos.add(moveDir.mul(currentSpeed * dt));
     }
+
+    this.pushingCabinetSpeedMult = 1.0;
 
     // Wall collision (always run so moving doors push stationary players)
     for (const wall of walls) {
@@ -200,7 +205,7 @@ export class Player {
     this.gunAngle = this.baseGunAngle + this.currentSway * currentAccuracyAngle;
   }
 
-  shoot(time: number): boolean {
+  shoot(time: number, currentAccuracyAngle: number): boolean {
     if (this.isReloading) return false;
     if (time - this.lastShotTime < this.fireRate) return false;
 
@@ -211,6 +216,7 @@ export class Player {
       
       // Add a strong random kick to the sway for visual and aim recoil (staying strictly within the cone)
       this.currentSway = (Math.random() * 2 - 1); 
+      this.gunAngle = this.baseGunAngle + this.currentSway * currentAccuracyAngle;
 
       soundSystem.playGunshot();
       return true; // Fired
