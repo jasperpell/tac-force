@@ -225,7 +225,24 @@ export class Game {
       
       const bulletDir = new Vector2(Math.cos(finalBulletAngle), Math.sin(finalBulletAngle));
       
-      const gunTip = new Vector2(gunTipX, gunTipY);
+      const gunRoot = new Vector2(gunWorldX, gunWorldY);
+      let gunTip = new Vector2(gunTipX, gunTipY);
+      
+      const gunTipVec = gunTip.sub(gunRoot);
+      const gunTipDist = gunTipVec.mag();
+      if (gunTipDist > 0) {
+        const gunTipDir = gunTipVec.normalize();
+        let minMuzzleParam = gunTipDist;
+        for (const wall of this.walls) {
+          const hit = Raycaster.getIntersection(gunRoot, gunTipDir, wall);
+          if (hit && hit.param > 0 && hit.param < minMuzzleParam) {
+            minMuzzleParam = hit.param;
+          }
+        }
+        if (minMuzzleParam < gunTipDist) {
+          gunTip = gunRoot.add(gunTipDir.mul(Math.max(0, minMuzzleParam - 0.1)));
+        }
+      }
       
       let closestHit: any = null;
       let closestWall: LineSegment | null = null;
