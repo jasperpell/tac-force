@@ -21,6 +21,40 @@ export class LargeCabinet {
     const playerPos = player.pos;
     const playerRadius = player.radius;
 
+    // Player pushing logic (Circle vs AABB)
+    const closestX = Math.max(this.pos.x - this.w / 2, Math.min(playerPos.x, this.pos.x + this.w / 2));
+    const closestY = Math.max(this.pos.y - this.h / 2, Math.min(playerPos.y, this.pos.y + this.h / 2));
+    const closestAABBPoint = new Vector2(closestX, closestY);
+
+    const distSq = playerPos.distSq(closestAABBPoint);
+    if (distSq < playerRadius * playerRadius) {
+      // Tall cabinets are pushable but twice as heavy as Low Cabinet 2
+      // Low Cabinet 2: speedMult = 0.3, cabinetPushRatio = 0.3
+      // Tall Cabinet: speedMult = 0.15, cabinetPushRatio = 0.15
+      const speedMult = 0.15;
+      player.pushingCabinetSpeedMult = Math.min(player.pushingCabinetSpeedMult, speedMult);
+      
+      const dist = Math.sqrt(distSq);
+      const overlap = playerRadius - dist;
+      
+      let pushDir: Vector2;
+      if (dist === 0) {
+        pushDir = new Vector2(1, 0); // fallback if centers perfectly overlap
+      } else {
+        pushDir = closestAABBPoint.sub(playerPos).normalize();
+      }
+
+      // Player and cabinet push each other out
+      const cabinetPushRatio = 0.15; // Twice as heavy as Low Cabinet 2 (0.3)
+      const playerPushRatio = 1.0 - cabinetPushRatio;
+      
+      this.pos.x += pushDir.x * overlap * cabinetPushRatio;
+      this.pos.y += pushDir.y * overlap * cabinetPushRatio;
+      
+      playerPos.x -= pushDir.x * overlap * playerPushRatio;
+      playerPos.y -= pushDir.y * overlap * playerPushRatio;
+    }
+
     // Cabinet vs Walls (AABB vs Axis-Aligned LineSegment)
     const thickness = 2; // match typical wall thickness buffer
     for (const wall of walls) {
@@ -57,37 +91,6 @@ export class LargeCabinet {
           this.vel.y = Math.max(0, this.vel.y);
         }
       }
-    }
-
-    // Player pushing logic (Circle vs AABB)
-    const closestX = Math.max(this.pos.x - this.w / 2, Math.min(playerPos.x, this.pos.x + this.w / 2));
-    const closestY = Math.max(this.pos.y - this.h / 2, Math.min(playerPos.y, this.pos.y + this.h / 2));
-    const closestAABBPoint = new Vector2(closestX, closestY);
-
-    const distSq = playerPos.distSq(closestAABBPoint);
-    if (distSq < playerRadius * playerRadius) {
-      // Large cabinets are immovable, player pushing does not move the cabinet
-      const dist = Math.sqrt(distSq);
-      const overlap = playerRadius - dist;
-      
-      let pushDir: Vector2;
-      if (dist === 0) {
-        pushDir = new Vector2(1, 0); // fallback if centers perfectly overlap
-      } else {
-        pushDir = closestAABBPoint.sub(playerPos).normalize();
-      }
-
-      // Player and cabinet push each other out (Large cabinet is immovable)
-      const cabinetPushRatio = 0.0; // Cabinet is immovable
-      const playerPushRatio = 1.0;
-      
-      this.pos.x += pushDir.x * overlap * cabinetPushRatio;
-      this.pos.y += pushDir.y * overlap * cabinetPushRatio;
-      
-      playerPos.x -= pushDir.x * overlap * playerPushRatio;
-      playerPos.y -= pushDir.y * overlap * playerPushRatio;
-      
-      // No sliding velocity for large cabinet
     }
   }
 
