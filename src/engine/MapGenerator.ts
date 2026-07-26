@@ -51,6 +51,9 @@ export class MapGenerator {
     const houseW = width - padding * 2;
     const houseH = height - padding * 2;
 
+    const doorSegments: { x1: number; y1: number; x2: number; y2: number }[] = [];
+    const windowSegments: { x1: number; y1: number; x2: number; y2: number }[] = [];
+
     const addSegment = (x1: number, y1: number, x2: number, y2: number, isDoor = false, isBreakable = false, isWindow = false, reverseHinge = false) => {
       segments.push({
         p1: new Vector2(reverseHinge ? x2 * tileSize : x1 * tileSize, reverseHinge ? y2 * tileSize : y1 * tileSize),
@@ -83,6 +86,14 @@ export class MapGenerator {
         const isDoorway = i === doorIndex || i === doorIndex2;
         let isBreakable = true;
         let isWindow = false;
+
+        if (isDoorway) {
+          doorSegments.push(
+            isVertical
+              ? { x1: fixed, y1: i, x2: fixed, y2: i + 1 }
+              : { x1: i, y1: fixed, x2: i + 1, y2: fixed }
+          );
+        }
         
         if (isDoorway && !forceDoor && !isDoubleDoor && Math.random() > 0.5) {
           // Doorless doorway (skip segment)
@@ -99,6 +110,11 @@ export class MapGenerator {
         if (!isDoorway && !isSpawnRoomSegment && Math.random() < windowChance) {
           isWindow = true;
           isBreakable = false;
+          windowSegments.push(
+            isVertical
+              ? { x1: fixed, y1: i, x2: fixed, y2: i + 1 }
+              : { x1: i, y1: fixed, x2: i + 1, y2: fixed }
+          );
         }
 
         previousWasWindow = isWindow;
@@ -229,60 +245,138 @@ export class MapGenerator {
         const numObjects = Math.floor(Math.random() * 3) + 1;
         for (let i = 0; i < numObjects; i++) {
           const rand = Math.random();
-          const wallSide = Math.floor(Math.random() * 4); // 0: Top, 1: Right, 2: Bottom, 3: Left
           
           if (rand < 0.6) {
             // Cabinet (Small or Large)
             const isLarge = rand >= 0.3;
-            // 2x1 orientation matches the wall it's against
-            const isHorizontal = (wallSide === 0 || wallSide === 2);
-            // Small cabinets can be 1x1 (0.5x0.5) or 2x1 (1x0.5). Large are always 2x1.
-            const is2x1 = isLarge || Math.random() > 0.5;
             
-            let wTiles = 0.5;
-            let hTiles = 0.5;
-            if (is2x1) {
-              if (isHorizontal) { wTiles = 1; hTiles = 0.5; }
-              else { wTiles = 0.5; hTiles = 1; }
-            }
-            
-            // Random position along the wall, avoiding the very corners
-            let rx = room.x;
-            let ry = room.y;
-            
-            if (wallSide === 0) { // Top
-              rx = room.x + 1 + Math.random() * (room.w - 2 - wTiles);
-              ry = room.y;
-            } else if (wallSide === 1) { // Right
-              rx = room.x + room.w - wTiles;
-              ry = room.y + 1 + Math.random() * (room.h - 2 - hTiles);
-            } else if (wallSide === 2) { // Bottom
-              rx = room.x + 1 + Math.random() * (room.w - 2 - wTiles);
-              ry = room.y + room.h - hTiles;
-            } else { // Left
-              rx = room.x;
-              ry = room.y + 1 + Math.random() * (room.h - 2 - hTiles);
-            }
-            
-            if (isLarge) {
-              largeCabinets.push({
-                x: rx * tileSize,
-                y: ry * tileSize,
-                w: wTiles * tileSize,
-                h: hTiles * tileSize,
-                wallSide: wallSide
-              });
-            } else {
-              smallCabinets.push({
-                x: rx * tileSize,
-                y: ry * tileSize,
-                w: wTiles * tileSize,
-                h: hTiles * tileSize,
-                wallSide: wallSide
-              });
+            for (let attempt = 0; attempt < 30; attempt++) {
+              const wallSide = Math.floor(Math.random() * 4); // 0: Top, 1: Right, 2: Bottom, 3: Left
+              const isHorizontal = (wallSide === 0 || wallSide === 2);
+              const is2x1 = isLarge || Math.random() > 0.5;
+              
+              let wTiles = 0.5;
+              let hTiles = 0.5;
+              if (is2x1) {
+                if (isHorizontal) { wTiles = 1; hTiles = 0.5; }
+                else { wTiles = 0.5; hTiles = 1; }
+              }
+              
+              let rx = room.x;
+              let ry = room.y;
+              
+              if (wallSide === 0) { // Top
+                rx = room.x + 1 + Math.random() * Math.max(0, room.w - 2 - wTiles);
+                ry = room.y;
+              } else if (wallSide === 1) { // Right
+                rx = room.x + room.w - wTiles;
+                ry = room.y + 1 + Math.random() * Math.max(0, room.h - 2 - hTiles);
+              } else if (wallSide === 2) { // Bottom
+                rx = room.x + 1 + Math.random() * Math.max(0, room.w - 2 - wTiles);
+                ry = room.y + room.h - hTiles;
+              } else { // Left
+                rx = room.x;
+                ry = room.y + 1 + Math.random() * Math.max(0, room.h - 2 - hTiles);
+              }
+
+              const cabMinX = rx;
+              const cabMaxX = rx + wTiles;
+              const cabMinY = ry;
+              const cabMaxY = ry + hTiles;
+              const eps = 1e-6;
+
+              // Cabinets should never spawn in front of doors (both small and large)
+              let overlapsDoor = false;
+              for (const seg of doorSegments) {
+                const sMinX = Math.min(seg.x1, seg.x2);
+                const sMaxX = Math.max(seg.x1, seg.x2);
+                const sMinY = Math.min(seg.y1, seg.y2);
+                const sMaxY = Math.max(seg.y1, seg.y2);
+
+                if (seg.x1 === seg.x2) { // Vertical segment
+                  if (cabMinX <= seg.x1 + eps && cabMaxX >= seg.x1 - eps) {
+                    if (Math.max(cabMinY, sMinY) < Math.min(cabMaxY, sMaxY) - eps) {
+                      overlapsDoor = true;
+                      break;
+                    }
+                  }
+                } else if (seg.y1 === seg.y2) { // Horizontal segment
+                  if (cabMinY <= seg.y1 + eps && cabMaxY >= seg.y1 - eps) {
+                    if (Math.max(cabMinX, sMinX) < Math.min(cabMaxX, sMaxX) - eps) {
+                      overlapsDoor = true;
+                      break;
+                    }
+                  }
+                }
+              }
+              if (overlapsDoor) continue;
+
+              // Tall cabinets (Large cabinets) should never spawn in front of windows
+              if (isLarge) {
+                let overlapsWindow = false;
+                for (const seg of windowSegments) {
+                  const sMinX = Math.min(seg.x1, seg.x2);
+                  const sMaxX = Math.max(seg.x1, seg.x2);
+                  const sMinY = Math.min(seg.y1, seg.y2);
+                  const sMaxY = Math.max(seg.y1, seg.y2);
+
+                  if (seg.x1 === seg.x2) { // Vertical segment
+                    if (cabMinX <= seg.x1 + eps && cabMaxX >= seg.x1 - eps) {
+                      if (Math.max(cabMinY, sMinY) < Math.min(cabMaxY, sMaxY) - eps) {
+                        overlapsWindow = true;
+                        break;
+                      }
+                    }
+                  } else if (seg.y1 === seg.y2) { // Horizontal segment
+                    if (cabMinY <= seg.y1 + eps && cabMaxY >= seg.y1 - eps) {
+                      if (Math.max(cabMinX, sMinX) < Math.min(cabMaxX, sMaxX) - eps) {
+                        overlapsWindow = true;
+                        break;
+                      }
+                    }
+                  }
+                }
+                if (overlapsWindow) continue;
+              }
+
+              // Prevent spawning on top of existing cabinets in the room
+              let overlapsExistingCabinet = false;
+              for (const existing of [...smallCabinets, ...largeCabinets]) {
+                const exMinX = existing.x / tileSize;
+                const exMaxX = (existing.x + existing.w) / tileSize;
+                const exMinY = existing.y / tileSize;
+                const exMaxY = (existing.y + existing.h) / tileSize;
+
+                if (Math.max(cabMinX, exMinX) < Math.min(cabMaxX, exMaxX) - eps &&
+                    Math.max(cabMinY, exMinY) < Math.min(cabMaxY, exMaxY) - eps) {
+                  overlapsExistingCabinet = true;
+                  break;
+                }
+              }
+              if (overlapsExistingCabinet) continue;
+
+              if (isLarge) {
+                largeCabinets.push({
+                  x: rx * tileSize,
+                  y: ry * tileSize,
+                  w: wTiles * tileSize,
+                  h: hTiles * tileSize,
+                  wallSide: wallSide
+                });
+              } else {
+                smallCabinets.push({
+                  x: rx * tileSize,
+                  y: ry * tileSize,
+                  w: wTiles * tileSize,
+                  h: hTiles * tileSize,
+                  wallSide: wallSide
+                });
+              }
+              break;
             }
           } else {
             // Wall cover attached to edges
+            const wallSide = Math.floor(Math.random() * 4);
             if (wallSide === 0) {
               // Top wall, extend down
               const rx = room.x + 1 + Math.floor(Math.random() * (room.w - 2));
@@ -308,3 +402,4 @@ export class MapGenerator {
     return { segments, width, height, rooms: finalRooms, smallCabinets, largeCabinets };
   }
 }
+

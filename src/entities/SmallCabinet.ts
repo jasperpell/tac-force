@@ -91,7 +91,12 @@ export class SmallCabinet {
     }
   }
 
-  draw(ctx: CanvasRenderingContext2D, isDim: boolean = false) {
+  get name(): string {
+    const is2x1 = Math.max(this.w, this.h) > 30;
+    return is2x1 ? "Low Cabinet (2x1)" : "Small Cabinet (1x1)";
+  }
+
+  draw(ctx: CanvasRenderingContext2D, isDim: boolean = false, isDevMode: boolean = false) {
     ctx.fillStyle = isDim ? '#78746a' : '#D3CDBB'; // cabinet color
     ctx.fillRect(this.pos.x - this.w / 2, this.pos.y - this.h / 2, this.w, this.h);
     
@@ -171,5 +176,28 @@ export class SmallCabinet {
     ctx.lineCap = 'butt';
     ctx.lineJoin = 'miter';
 
+    if (isDevMode) {
+      ctx.save();
+      const label = this.name;
+      ctx.font = 'bold 8px monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+
+      const metrics = ctx.measureText(label);
+      const paddingX = 3;
+      const paddingY = 2;
+      const bgW = metrics.width + paddingX * 2;
+      const bgH = 10;
+
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.8)';
+      ctx.fillRect(this.pos.x - bgW / 2, this.pos.y - bgH / 2, bgW, bgH);
+      ctx.strokeStyle = isDim ? '#007a87' : '#00e5ff';
+      ctx.lineWidth = 0.75;
+      ctx.strokeRect(this.pos.x - bgW / 2, this.pos.y - bgH / 2, bgW, bgH);
+
+      ctx.fillStyle = isDim ? '#a0a0a0' : '#ffffff';
+      ctx.fillText(label, this.pos.x, this.pos.y);
+      ctx.restore();
+    }
   }
 }

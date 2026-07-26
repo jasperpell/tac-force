@@ -53,7 +53,7 @@ export class Game {
 
   muzzleFlashTimer: number = 0;
   visualRecoil: number = 0;
-  showAccuracyCone: boolean = true;
+  devMode: boolean = true;
 
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
@@ -112,7 +112,7 @@ export class Game {
         this.triggerReload();
       }
       if (k === 'h') {
-        this.showAccuracyCone = !this.showAccuracyCone;
+        this.devMode = !this.devMode;
       }
     });
     
@@ -761,13 +761,15 @@ export class Game {
     ctx.fillRect(boundLeft, boundTop, viewWidth, viewHeight);
     
     // Grid
-    ctx.strokeStyle = '#121216';
-    ctx.lineWidth = 1;
-    for (let x = startX; x <= endX; x += gridSpacing) {
-      ctx.beginPath(); ctx.moveTo(x, startY); ctx.lineTo(x, endY); ctx.stroke();
-    }
-    for (let y = startY; y <= endY; y += gridSpacing) {
-      ctx.beginPath(); ctx.moveTo(startX, y); ctx.lineTo(endX, y); ctx.stroke();
+    if (this.devMode) {
+      ctx.strokeStyle = '#121216';
+      ctx.lineWidth = 1;
+      for (let x = startX; x <= endX; x += gridSpacing) {
+        ctx.beginPath(); ctx.moveTo(x, startY); ctx.lineTo(x, endY); ctx.stroke();
+      }
+      for (let y = startY; y <= endY; y += gridSpacing) {
+        ctx.beginPath(); ctx.moveTo(startX, y); ctx.lineTo(endX, y); ctx.stroke();
+      }
     }
     
     // Walls
@@ -871,13 +873,15 @@ export class Game {
       ctx.fillRect(boundLeft, boundTop, viewWidth, viewHeight);
       
       // Draw revealed grid
-      ctx.strokeStyle = '#1a1a20';
-      ctx.lineWidth = 1;
-      for (let x = startX; x <= endX; x += gridSpacing) {
-        ctx.beginPath(); ctx.moveTo(x, startY); ctx.lineTo(x, endY); ctx.stroke();
-      }
-      for (let y = startY; y <= endY; y += gridSpacing) {
-        ctx.beginPath(); ctx.moveTo(startX, y); ctx.lineTo(endX, y); ctx.stroke();
+      if (this.devMode) {
+        ctx.strokeStyle = '#1a1a20';
+        ctx.lineWidth = 1;
+        for (let x = startX; x <= endX; x += gridSpacing) {
+          ctx.beginPath(); ctx.moveTo(x, startY); ctx.lineTo(x, endY); ctx.stroke();
+        }
+        for (let y = startY; y <= endY; y += gridSpacing) {
+          ctx.beginPath(); ctx.moveTo(startX, y); ctx.lineTo(endX, y); ctx.stroke();
+        }
       }
       
       // Draw revealed walls
@@ -994,7 +998,7 @@ export class Game {
     const gunTipX = recoiledGunWorldX + Math.cos(gunAngle) * gunLength;
     const gunTipY = recoiledGunWorldY + Math.sin(gunAngle) * gunLength;
 
-    if (this.showAccuracyCone) {
+    if (this.devMode) {
       // Draw cone of accuracy
       ctx.save();
       
