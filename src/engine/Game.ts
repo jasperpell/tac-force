@@ -1,3 +1,4 @@
+import { ThreeRenderer } from './ThreeRenderer';
 import { Player } from '../entities/Player';
 import { Bullet } from '../entities/Bullet';
 import { Debris } from '../entities/Debris';
@@ -29,6 +30,8 @@ export class Game {
   
   canvas: HTMLCanvasElement;
   ctx: CanvasRenderingContext2D;
+  threeRenderer?: ThreeRenderer;
+
   m4Image: HTMLImageElement;
   m4MagImage: HTMLImageElement;
   m4MagLoadedImage: HTMLImageElement;
@@ -55,9 +58,13 @@ export class Game {
   visualRecoil: number = 0;
   showAccuracyCone: boolean = true;
 
-  constructor(canvas: HTMLCanvasElement) {
+  constructor(canvas: HTMLCanvasElement, canvas3d?: HTMLCanvasElement) {
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d')!;
+    
+    if (canvas3d) {
+      this.threeRenderer = new ThreeRenderer(canvas3d);
+    }
     
     this.map = new Map(32, 32);
     
@@ -88,6 +95,8 @@ export class Game {
     
     // Init walls and cabinets
     this.walls = this.map.getSegments();
+    if (this.threeRenderer) this.threeRenderer.updateWalls(this.walls);
+    
     this.smallCabinets = this.map.smallCabinetsData.map(c => new SmallCabinet(c.x, c.y, c.w, c.h, c.wallSide));
     this.largeCabinets = this.map.largeCabinetsData.map(c => new LargeCabinet(c.x, c.y, c.w, c.h, c.wallSide));
     
@@ -243,10 +252,22 @@ export class Game {
         const hw = cab.w / 2;
         const hh = cab.h / 2;
         bulletCollisionWalls.push(
-          { p1: new Vector2(cx - hw, cy - hh), p2: new Vector2(cx + hw, cy - hh), isLargeCabinet: true },
-          { p1: new Vector2(cx + hw, cy - hh), p2: new Vector2(cx + hw, cy + hh), isLargeCabinet: true },
-          { p1: new Vector2(cx + hw, cy + hh), p2: new Vector2(cx - hw, cy + hh), isLargeCabinet: true },
-          { p1: new Vector2(cx - hw, cy + hh), p2: new Vector2(cx - hw, cy - hh), isLargeCabinet: true }
+          { p1: new Vector2(cx - hw, cy - hh), p2: new Vector2(cx + hw, cy - hh), isLargeCabinet: true, cabinetRef: cab },
+          { p1: new Vector2(cx + hw, cy - hh), p2: new Vector2(cx + hw, cy + hh), isLargeCabinet: true, cabinetRef: cab },
+          { p1: new Vector2(cx + hw, cy + hh), p2: new Vector2(cx - hw, cy + hh), isLargeCabinet: true, cabinetRef: cab },
+          { p1: new Vector2(cx - hw, cy + hh), p2: new Vector2(cx - hw, cy - hh), isLargeCabinet: true, cabinetRef: cab }
+        );
+      }
+      for (const cab of this.smallCabinets) {
+        const cx = cab.pos.x;
+        const cy = cab.pos.y;
+        const hw = cab.w / 2;
+        const hh = cab.h / 2;
+        bulletCollisionWalls.push(
+          { p1: new Vector2(cx - hw, cy - hh), p2: new Vector2(cx + hw, cy - hh), isCabinet: true, cabinetRef: cab },
+          { p1: new Vector2(cx + hw, cy - hh), p2: new Vector2(cx + hw, cy + hh), isCabinet: true, cabinetRef: cab },
+          { p1: new Vector2(cx + hw, cy + hh), p2: new Vector2(cx - hw, cy + hh), isCabinet: true, cabinetRef: cab },
+          { p1: new Vector2(cx - hw, cy + hh), p2: new Vector2(cx - hw, cy - hh), isCabinet: true, cabinetRef: cab }
         );
       }
 
@@ -353,13 +374,21 @@ export class Game {
               const isDoorChunk = chunk.isDoor;
               const customVertices = isDoorChunk ? [v1, v2, v3, v4] : undefined;
               const debris = new Debris(center, chunkVel, len/2, debrisColor, customVertices, chunk.hasHandle);
-              debris.rotation = Math.atan2(dir.y, dir.x);
+              debris.rotationZ = Math.atan2(dir.y, dir.x);
               
               this.debrisList.push(debris);
             }
           }
         } else if (!closestWall.isDoor) {
           this.map.dentWallChunk(closestWall, hitPos, bulletDir, 1, 1); // minimal radius (1) and depth (1)
+        }
+
+        // Apply tipping physics if a cabinet was shot
+        if ((closestWall as any).cabinetRef) {
+          const cab = (closestWall as any).cabinetRef;
+          // Determine if hit came from front or back relative to wallSide
+          // For simplicity, just tip it backwards by imparting positive pitchVelocity
+          cab.pitchVelocity += 8.0; // Strong kick
         }
       }
 
@@ -456,6 +485,10 @@ export class Game {
   update(dt: number) {
     this.map.update(dt, this.player.pos);
     this.walls = this.map.getSegments();
+    if (this.threeRenderer) {
+      this.threeRenderer.updateWalls(this.walls);
+    }
+    
     this.currentBaseAccuracy += (this.getTargetBaseAccuracy() - this.currentBaseAccuracy) * 10 * dt;
 
     if (this.muzzleFlashTimer > 0) {
@@ -471,9 +504,14 @@ export class Game {
     const cy = this.canvas.height / 2;
     
     // Convert screen space to world space using current camera and zoom
-    const worldX = (this.screenMousePos.x - cx) / this.cameraZoom + cx + this.cameraPos.x;
-    const worldY = (this.screenMousePos.y - cy) / this.cameraZoom + cy + this.cameraPos.y;
-    this.mousePos = new Vector2(worldX, worldY);
+    if (this.threeRenderer) {
+      const world3D = this.threeRenderer.screenToWorld(this.screenMousePos.x, this.screenMousePos.y);
+      this.mousePos = new Vector2(world3D.x, world3D.y);
+    } else {
+      const worldX = (this.screenMousePos.x - cx) / this.cameraZoom + cx + this.cameraPos.x;
+      const worldY = (this.screenMousePos.y - cy) / this.cameraZoom + cy + this.cameraPos.y;
+      this.mousePos = new Vector2(worldX, worldY);
+    }
 
     this.player.update(dt, this.input, this.mousePos, this.walls, this.getAccuracyAngle(), this.map);
 
@@ -520,7 +558,7 @@ export class Game {
             debris.vel = debris.vel.normalize().mul(60);
           }
           debris.isLanded = false;
-          debris.rotationSpeed += (Math.random() - 0.5) * 4;
+          debris.rotSpeedZ += (Math.random() - 0.5) * 4;
         }
       }
     }
@@ -552,7 +590,7 @@ export class Game {
           casing.vel = casing.vel.normalize().mul(400);
         }
         casing.isLanded = false;
-        casing.rotationSpeed += (Math.random() - 0.5) * 30;
+        casing.rotSpeedZ += (Math.random() - 0.5) * 30;
       }
     }
     
@@ -581,7 +619,7 @@ export class Game {
         mag.vel = mag.vel.add(pushDir.mul(pushSpeed));
         if (mag.vel.mag() > 400) mag.vel = mag.vel.normalize().mul(400);
         mag.isLanded = false;
-        mag.rotationSpeed += (Math.random() - 0.5) * 15;
+        mag.rotSpeedZ += (Math.random() - 0.5) * 15;
       }
     }
 
@@ -629,8 +667,8 @@ export class Game {
             a.isLanded = false;
             b.isLanded = false;
             
-            a.rotationSpeed += (Math.random() - 0.5) * 5;
-            b.rotationSpeed += (Math.random() - 0.5) * 5;
+            a.rotSpeedZ += (Math.random() - 0.5) * 5;
+            b.rotSpeedZ += (Math.random() - 0.5) * 5;
           }
         }
       }
@@ -641,6 +679,17 @@ export class Game {
     const lookAhead = this.mousePos.sub(this.player.pos).mul(0.2);
     const targetCamPos = this.player.pos.add(lookAhead).sub(new Vector2(cx, cy));
     this.cameraPos = this.cameraPos.add(targetCamPos.sub(this.cameraPos).mul(5 * dt)); // Lerp
+
+    if (this.threeRenderer) {
+      const lerpedWorldX = this.cameraPos.x + cx;
+      const lerpedWorldY = this.cameraPos.y + cy;
+      this.threeRenderer.updateCamera(lerpedWorldX, lerpedWorldY, this.cameraZoom);
+      this.threeRenderer.updateCabinets(this.smallCabinets, this.largeCabinets);
+      this.threeRenderer.updateParticles(this.debrisList, this.casings, this.magazines);
+      const muzzleFlashIntensity = Math.max(0, this.muzzleFlashTimer / 0.05);
+      this.threeRenderer.updatePlayer(this.player, this.visualRecoil, muzzleFlashIntensity);
+      this.threeRenderer.updateBullets(this.bullets);
+    }
   }
 
   drawDoorHandle(ctx: CanvasRenderingContext2D, wall: LineSegment, isDim: boolean) {
@@ -696,9 +745,14 @@ export class Game {
       this.darknessCanvas.height = this.canvas.height;
     }
     
-    // Clear background (unrevealed floor/blind spots)
-    ctx.fillStyle = '#0a0a0c'; 
-    ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
+    if (this.threeRenderer) {
+      this.threeRenderer.render();
+      ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
+    } else {
+      // Clear background (unrevealed floor/blind spots)
+      ctx.fillStyle = '#0a0a0c'; 
+      ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
+    }
     
     const eyePos = this.player.pos.add(this.player.dir.mul(this.player.radius * 0.5));
     const visionWalls = this.walls.filter(w => !w.isWindow);
@@ -730,6 +784,11 @@ export class Game {
       this.fowMaskCtx.fillStyle = '#ffffff';
       this.fowMaskCtx.fill();
       
+      // Also reveal a small 50px radius circle around the player so they are never in pitch darkness
+      this.fowMaskCtx.beginPath();
+      this.fowMaskCtx.arc(this.player.pos.x, this.player.pos.y, 50, 0, Math.PI * 2);
+      this.fowMaskCtx.fill();
+      
       this.fowMaskCtx.restore();
     }
     
@@ -757,60 +816,69 @@ export class Game {
 
     // --- 2. Draw Grayed Out Map (Global) ---
     // Floor
-    ctx.fillStyle = '#0a0a0c'; // Keep floor same as bg color
-    ctx.fillRect(boundLeft, boundTop, viewWidth, viewHeight);
-    
-    // Grid
-    ctx.strokeStyle = '#121216';
-    ctx.lineWidth = 1;
-    for (let x = startX; x <= endX; x += gridSpacing) {
-      ctx.beginPath(); ctx.moveTo(x, startY); ctx.lineTo(x, endY); ctx.stroke();
-    }
-    for (let y = startY; y <= endY; y += gridSpacing) {
-      ctx.beginPath(); ctx.moveTo(startX, y); ctx.lineTo(endX, y); ctx.stroke();
+    if (!this.threeRenderer) {
+      ctx.fillStyle = '#0a0a0c'; // Keep floor same as bg color
+      ctx.fillRect(boundLeft, boundTop, viewWidth, viewHeight);
+    } else {
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.6)'; // Dim memory area in 3D
+      ctx.fillRect(boundLeft, boundTop, viewWidth, viewHeight);
     }
     
-    // Walls
-    for (const wall of this.walls) {
-      if (wall.isDoor || wall.isBrokenDoor) {
-        ctx.strokeStyle = '#4a2311'; // Dark brown
-        ctx.lineWidth = 4;
-      } else if (wall.isWindow) {
-        ctx.strokeStyle = '#4a708b'; // Dim blue for FOW
-        ctx.lineWidth = 2;
-      } else {
-        ctx.strokeStyle = '#333333'; // Dark gray
-        ctx.lineWidth = 2;
+    if (!this.threeRenderer) {
+      // Grid
+      ctx.strokeStyle = '#121216';
+      ctx.lineWidth = 1;
+      for (let x = startX; x <= endX; x += gridSpacing) {
+        ctx.beginPath(); ctx.moveTo(x, startY); ctx.lineTo(x, endY); ctx.stroke();
       }
-      ctx.beginPath();
-      ctx.moveTo(wall.p1.x, wall.p1.y);
-      ctx.lineTo(wall.p2.x, wall.p2.y);
-      ctx.stroke();
-      if (wall.hasHandle) {
-        this.drawDoorHandle(ctx, wall, true);
+      for (let y = startY; y <= endY; y += gridSpacing) {
+        ctx.beginPath(); ctx.moveTo(startX, y); ctx.lineTo(endX, y); ctx.stroke();
+      }
+      
+      // Walls
+      for (const wall of this.walls) {
+        if (wall.isDoor || wall.isBrokenDoor) {
+          ctx.strokeStyle = '#4a2311'; // Dark brown
+          ctx.lineWidth = 4;
+        } else if (wall.isWindow) {
+          ctx.strokeStyle = '#4a708b'; // Dim blue for FOW
+          ctx.lineWidth = 2;
+        } else {
+          ctx.strokeStyle = '#333333'; // Dark gray
+          ctx.lineWidth = 2;
+        }
+        ctx.beginPath();
+        ctx.moveTo(wall.p1.x, wall.p1.y);
+        ctx.lineTo(wall.p2.x, wall.p2.y);
+        ctx.stroke();
+        if (wall.hasHandle) {
+          this.drawDoorHandle(ctx, wall, true);
+        }
       }
     }
 
-    // Cabinets on explored floor (dimmed, full opacity)
-    for (const cab of this.largeCabinets) {
-      cab.draw(ctx, true);
-    }
-    for (const cab of this.smallCabinets) {
-      cab.draw(ctx, true);
-    }
+    if (!this.threeRenderer) {
+      // Cabinets on explored floor (dimmed, full opacity)
+      for (const cab of this.largeCabinets) {
+        cab.draw(ctx, true);
+      }
+      for (const cab of this.smallCabinets) {
+        cab.draw(ctx, true);
+      }
 
-    // Debris, casings, magazines on explored floor (dimmed with alpha)
-    ctx.globalAlpha = 0.4;
-    for (const debris of this.debrisList) {
-      debris.draw(ctx, true);
+      // Debris, casings, magazines on explored floor (dimmed with alpha)
+      ctx.globalAlpha = 0.4;
+      for (const debris of this.debrisList) {
+        debris.draw(ctx, true);
+      }
+      for (const casing of this.casings) {
+        casing.draw(ctx);
+      }
+      for (const mag of this.magazines) {
+        mag.draw(ctx);
+      }
+      ctx.globalAlpha = 1.0;
     }
-    for (const casing of this.casings) {
-      casing.draw(ctx);
-    }
-    for (const mag of this.magazines) {
-      mag.draw(ctx);
-    }
-    ctx.globalAlpha = 1.0;
 
 
     
@@ -857,65 +925,77 @@ export class Game {
       ctx.closePath();
       ctx.clip();
       
-      // Clip to 160 degree cone
+      // Clip to 160 degree cone AND a 50px circle around the player
       ctx.beginPath();
       ctx.moveTo(eyePos.x, eyePos.y);
       const angle = Math.atan2(this.player.dir.y, this.player.dir.x);
       const fovHalfAngle = 80 * Math.PI / 180;
       ctx.arc(eyePos.x, eyePos.y, 3000, angle - fovHalfAngle, angle + fovHalfAngle);
       ctx.closePath();
+      
+      // Add the circle to the same path before clipping
+      ctx.arc(this.player.pos.x, this.player.pos.y, 50, 0, Math.PI * 2);
       ctx.clip();
       
       // Draw revealed floor
-      ctx.fillStyle = '#111111';
-      ctx.fillRect(boundLeft, boundTop, viewWidth, viewHeight);
-      
-      // Draw revealed grid
-      ctx.strokeStyle = '#1a1a20';
-      ctx.lineWidth = 1;
-      for (let x = startX; x <= endX; x += gridSpacing) {
-        ctx.beginPath(); ctx.moveTo(x, startY); ctx.lineTo(x, endY); ctx.stroke();
-      }
-      for (let y = startY; y <= endY; y += gridSpacing) {
-        ctx.beginPath(); ctx.moveTo(startX, y); ctx.lineTo(endX, y); ctx.stroke();
+      if (!this.threeRenderer) {
+        ctx.fillStyle = '#111111';
+        ctx.fillRect(boundLeft, boundTop, viewWidth, viewHeight);
+      } else {
+        // Clear the 2D dimming overlay inside the active FOV cone to reveal bright 3D scene
+        ctx.clearRect(boundLeft, boundTop, viewWidth, viewHeight);
       }
       
-      // Draw revealed walls
-      for (const wall of this.walls) {
-        if (wall.isDoor || wall.isBrokenDoor) {
-          ctx.strokeStyle = '#8b4513'; // Brown
-          ctx.lineWidth = 4;
-        } else if (wall.isWindow) {
-          ctx.strokeStyle = '#add8e6'; // Light blue for revealed window
-          ctx.lineWidth = 2;
-        } else {
-          ctx.strokeStyle = '#ffffff'; // White
-          ctx.lineWidth = 2;
+      if (!this.threeRenderer) {
+        // Draw revealed grid
+        ctx.strokeStyle = '#1a1a20';
+        ctx.lineWidth = 1;
+        for (let x = startX; x <= endX; x += gridSpacing) {
+          ctx.beginPath(); ctx.moveTo(x, startY); ctx.lineTo(x, endY); ctx.stroke();
         }
-        ctx.beginPath();
-        ctx.moveTo(wall.p1.x, wall.p1.y);
-        ctx.lineTo(wall.p2.x, wall.p2.y);
-        ctx.stroke();
-        if (wall.hasHandle) {
-          this.drawDoorHandle(ctx, wall, false);
+        for (let y = startY; y <= endY; y += gridSpacing) {
+          ctx.beginPath(); ctx.moveTo(startX, y); ctx.lineTo(endX, y); ctx.stroke();
+        }
+        
+        // Draw revealed walls
+        for (const wall of this.walls) {
+          if (wall.isDoor || wall.isBrokenDoor) {
+            ctx.strokeStyle = '#8b4513'; // Brown
+            ctx.lineWidth = 4;
+          } else if (wall.isWindow) {
+            ctx.strokeStyle = '#add8e6'; // Light blue for revealed window
+            ctx.lineWidth = 2;
+          } else {
+            ctx.strokeStyle = '#ffffff'; // White
+            ctx.lineWidth = 2;
+          }
+          ctx.beginPath();
+          ctx.moveTo(wall.p1.x, wall.p1.y);
+          ctx.lineTo(wall.p2.x, wall.p2.y);
+          ctx.stroke();
+          if (wall.hasHandle) {
+            this.drawDoorHandle(ctx, wall, false);
+          }
         }
       }
 
-      // Draw revealed debris & cabinets inside active FOV
-      for (const cab of this.largeCabinets) {
-        cab.draw(ctx, false);
-      }
-      for (const cab of this.smallCabinets) {
-        cab.draw(ctx, false);
-      }
-      for (const debris of this.debrisList) {
-        debris.draw(ctx, false);
-      }
-      for (const casing of this.casings) {
-        casing.draw(ctx);
-      }
-      for (const mag of this.magazines) {
-        mag.draw(ctx);
+      if (!this.threeRenderer) {
+        // Draw revealed debris & cabinets inside active FOV
+        for (const cab of this.largeCabinets) {
+          cab.draw(ctx, false);
+        }
+        for (const cab of this.smallCabinets) {
+          cab.draw(ctx, false);
+        }
+        for (const debris of this.debrisList) {
+          debris.draw(ctx, false);
+        }
+        for (const casing of this.casings) {
+          casing.draw(ctx);
+        }
+        for (const mag of this.magazines) {
+          mag.draw(ctx);
+        }
       }
 
       
@@ -923,15 +1003,17 @@ export class Game {
     }
     
     // Draw bullets
-    for (const bullet of this.bullets) {
-      ctx.save();
-      ctx.translate(bullet.pos.x, bullet.pos.y);
-      ctx.rotate(Math.atan2(bullet.dir.y, bullet.dir.x) + Math.PI / 2);
-      
-      const bulletScale = 0.15; // Scale down the 64x64 SVG for realistic sizing
-      ctx.drawImage(this.bulletImage, -32 * bulletScale, -32 * bulletScale, 64 * bulletScale, 64 * bulletScale);
-      
-      ctx.restore();
+    if (!this.threeRenderer) {
+      for (const bullet of this.bullets) {
+        ctx.save();
+        ctx.translate(bullet.pos.x, bullet.pos.y);
+        ctx.rotate(Math.atan2(bullet.dir.y, bullet.dir.x) + Math.PI / 2);
+        
+        const bulletScale = 0.15; // Scale down the 64x64 SVG for realistic sizing
+        ctx.drawImage(this.bulletImage, -32 * bulletScale, -32 * bulletScale, 64 * bulletScale, 64 * bulletScale);
+        
+        ctx.restore();
+      }
     }
     
     // Draw gun silhouette
@@ -968,28 +1050,32 @@ export class Game {
     const imgW = 1200 * scale * lengthScale;
     const imgH = 800 * scale;
     
-    // Draw left hand under the gun (forward on the handguard)
-    ctx.fillStyle = '#ffffff';
-    ctx.beginPath();
-    const offHandY = -1 * (1 - p) + 0 * p;
-    ctx.arc(16, offHandY, 2.5, 0, Math.PI * 2); // Reduced radius from 3.5 to 2.5 to make it smaller
-    ctx.fill();
-    
-    // Draw right hand at the grip
-    ctx.beginPath();
-    ctx.arc(6, 0, 2.5, 0, Math.PI * 2);
-    ctx.fill();
-    
-    // Set offset so the back of the model (x=20 in SVG) is at the pivot
-    ctx.drawImage(this.m4Image, -20 * scale * lengthScale, -420 * scale, imgW, imgH);
+    if (!this.threeRenderer) {
+      // Draw left hand under the gun (forward on the handguard)
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      const offHandY = -1 * (1 - p) + 0 * p;
+      ctx.arc(16, offHandY, 2.5, 0, Math.PI * 2); // Reduced radius from 3.5 to 2.5 to make it smaller
+      ctx.fill();
+      
+      // Draw right hand at the grip
+      ctx.beginPath();
+      ctx.arc(6, 0, 2.5, 0, Math.PI * 2);
+      ctx.fill();
+      
+      // Set offset so the back of the model (x=20 in SVG) is at the pivot
+      ctx.drawImage(this.m4Image, -20 * scale * lengthScale, -420 * scale, imgW, imgH);
+    }
     
     ctx.restore();
     
-    // Draw player
-    ctx.fillStyle = '#ffffff';
-    ctx.beginPath();
-    ctx.arc(this.player.pos.x, this.player.pos.y, this.player.radius, 0, Math.PI * 2);
-    ctx.fill();
+    if (!this.threeRenderer) {
+      // Draw player
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(this.player.pos.x, this.player.pos.y, this.player.radius, 0, Math.PI * 2);
+      ctx.fill();
+    }
     
     const gunTipX = recoiledGunWorldX + Math.cos(gunAngle) * gunLength;
     const gunTipY = recoiledGunWorldY + Math.sin(gunAngle) * gunLength;
@@ -1045,7 +1131,7 @@ export class Game {
     }
     
     // --- Muzzle Flash ---
-    if (this.muzzleFlashTimer > 0) {
+    if (this.muzzleFlashTimer > 0 && !this.threeRenderer) {
       ctx.save();
       const flashIntensity = Math.max(0, this.muzzleFlashTimer / 0.05);
       

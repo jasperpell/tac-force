@@ -8,6 +8,8 @@ export class SmallCabinet {
   w: number;
   h: number;
   wallSide: number;
+  pitch: number = 0; // Rotation around local X axis (tipping backwards)
+  pitchVelocity: number = 0;
 
   constructor(x: number, y: number, w: number, h: number, wallSide: number = 0) {
     this.pos = new Vector2(x + w / 2, y + h / 2); // store center
@@ -54,6 +56,39 @@ export class SmallCabinet {
       
       playerPos.x -= pushDir.x * overlap * playerPushRatio;
       playerPos.y -= pushDir.y * overlap * playerPushRatio;
+    }
+
+    // Apply Pitch Physics (Tipping over)
+    if (this.pitch > 0 || Math.abs(this.pitchVelocity) > 0) {
+      this.pitch += this.pitchVelocity * _dt;
+      
+      // Gravity pulls it down
+      if (this.pitch > 0 && this.pitch < Math.PI / 2) {
+        this.pitchVelocity -= 10.0 * _dt; // Fall back to 0
+      }
+      
+      // Hit floor (flat)
+      if (this.pitch <= 0) {
+        this.pitch = 0;
+        if (this.pitchVelocity < -2) {
+          this.pitchVelocity *= -0.3; // Bounce slightly
+        } else {
+          this.pitchVelocity = 0;
+        }
+      }
+      
+      // Hit floor (tipped completely over)
+      if (this.pitch >= Math.PI / 2) {
+        this.pitch = Math.PI / 2;
+        if (this.pitchVelocity > 2) {
+          this.pitchVelocity *= -0.3; // Bounce slightly
+        } else {
+          this.pitchVelocity = 0;
+        }
+      }
+      
+      // Add friction to pitch
+      this.pitchVelocity *= Math.max(0, 1 - 2.0 * _dt);
     }
 
     // Cabinet vs Walls (AABB vs Axis-Aligned LineSegment)

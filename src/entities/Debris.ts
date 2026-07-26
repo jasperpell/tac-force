@@ -8,13 +8,19 @@ export class Debris {
   vel: Vector2;
   size: number;
   color: string;
-  rotation: number;
-  rotationSpeed: number;
+  rotationX: number = 0;
+  rotationY: number = 0;
+  rotationZ: number = 0;
+  rotSpeedX: number = 0;
+  rotSpeedY: number = 0;
+  rotSpeedZ: number = 0;
   vertices: Vector2[];
   friction: number;
   isLanded: boolean = false;
   isDoorDebris: boolean = false;
   hasHandle: boolean = false;
+  z: number;
+  velZ: number;
 
   constructor(pos: Vector2, vel: Vector2, size: number = 2, color?: string, customVertices?: Vector2[], hasHandle?: boolean) {
     this.pos = pos;
@@ -24,8 +30,12 @@ export class Debris {
     const colors = ['#888888', '#aaaaaa', '#666666', '#555555', '#776655', '#998877', '#444444'];
     this.color = color || colors[Math.floor(Math.random() * colors.length)];
 
-    this.rotation = Math.random() * Math.PI * 2;
-    this.rotationSpeed = (Math.random() - 0.5) * 25;
+    this.rotationX = Math.random() * Math.PI * 2;
+    this.rotationY = Math.random() * Math.PI * 2;
+    this.rotationZ = Math.random() * Math.PI * 2;
+    this.rotSpeedX = (Math.random() - 0.5) * 30; // Wild tumble
+    this.rotSpeedY = (Math.random() - 0.5) * 30;
+    this.rotSpeedZ = (Math.random() - 0.5) * 30;
     this.friction = 5.0 + Math.random() * 4.0;
 
     if (customVertices) {
@@ -42,15 +52,23 @@ export class Debris {
         this.vertices.push(new Vector2(Math.cos(angle) * radius, Math.sin(angle) * radius));
       }
     }
+    
+    this.z = 20 + Math.random() * 10; // Mid-wall height
+    this.velZ = (Math.random() - 0.5) * 80; // Fly up or down
   }
 
   update(dt: number, walls: LineSegment[], playerPos?: Vector2) {
     if (this.isLanded) return;
 
     const speed = this.vel.mag();
-    if (speed < 3) {
+    if (speed < 3 && this.z <= 1 && Math.abs(this.velZ) < 5) {
       this.vel = new Vector2(0, 0);
-      this.rotationSpeed = 0;
+      this.velZ = 0;
+      this.rotSpeedX = 0;
+      this.rotSpeedY = 0;
+      this.rotSpeedZ = 0;
+      this.rotationX = Math.round(this.rotationX / Math.PI) * Math.PI;
+      this.rotationY = Math.round(this.rotationY / Math.PI) * Math.PI;
       this.isLanded = true;
       return;
     }
@@ -87,11 +105,13 @@ export class Debris {
       this.vel = this.vel.sub(hitNormal.mul(2 * dot)).mul(0.3);
       if (this.vel.mag() < 10) {
         this.vel = new Vector2(0, 0);
-        this.rotationSpeed = 0;
+        this.rotSpeedX = 0;
+        this.rotSpeedY = 0;
+        this.rotSpeedZ = 0;
         this.isLanded = true;
       }
       
-      if (impactSpeed > 20) {
+      if (impactSpeed > 20 && this.z < 15) {
         const dist = playerPos ? this.pos.dist(playerPos) : 0;
         const volumeMult = Math.min(1, impactSpeed / 200);
         if (this.color === '#add8e6') {
@@ -106,14 +126,52 @@ export class Debris {
 
     // Apply friction drag
     this.vel = this.vel.mul(Math.max(0, 1 - this.friction * dt));
-    this.rotation += this.rotationSpeed * dt;
-    this.rotationSpeed *= Math.max(0, 1 - this.friction * dt);
+    this.rotationX += this.rotSpeedX * dt;
+    this.rotationY += this.rotSpeedY * dt;
+    this.rotationZ += this.rotSpeedZ * dt;
+    const rotDrag = Math.max(0, 1 - this.friction * dt);
+    this.rotSpeedX *= rotDrag;
+    this.rotSpeedY *= rotDrag;
+    this.rotSpeedZ *= rotDrag;
+
+    // Apply Z-axis physics
+    this.velZ -= 300 * dt; // Gravity
+    this.z += this.velZ * dt;
+    
+    if (this.z <= 1) { // Hit the floor (radius ~1)
+      this.z = 1;
+      
+      if (Math.abs(this.velZ) > 20) {
+        // Bounce
+        this.velZ *= -0.4;
+        this.vel = this.vel.mul(0.6); // Lose some lateral velocity on bounce
+        
+        const dist = playerPos ? this.pos.dist(playerPos) : 0;
+        const volumeMult = Math.min(1, Math.abs(this.velZ) / 150);
+        if (this.color === '#add8e6') {
+          soundSystem.playGlassBounce(dist, volumeMult);
+        } else {
+          soundSystem.playDebrisBounce(dist, volumeMult);
+        }
+      } else {
+        // Settle
+        this.velZ = 0;
+        this.vel = this.vel.mul(0.8); // High friction when sliding on floor
+        if (this.vel.mag() < 3) {
+          this.vel = new Vector2(0, 0);
+          this.rotSpeedX = 0;
+          this.rotSpeedY = 0;
+          this.rotSpeedZ = 0;
+          this.isLanded = true;
+        }
+      }
+    }
   }
 
   draw(ctx: CanvasRenderingContext2D, isDim: boolean = false) {
     ctx.save();
     ctx.translate(this.pos.x, this.pos.y);
-    ctx.rotate(this.rotation);
+    ctx.rotate(this.rotationZ);
 
     if (this.isDoorDebris) {
       // Draw door chunk as a line

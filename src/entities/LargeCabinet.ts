@@ -8,6 +8,8 @@ export class LargeCabinet {
   w: number;
   h: number;
   wallSide: number;
+  pitch: number = 0;
+  pitchVelocity: number = 0;
 
   constructor(x: number, y: number, w: number, h: number, wallSide: number = 0) {
     this.pos = new Vector2(x + w / 2, y + h / 2); // store center
@@ -20,6 +22,23 @@ export class LargeCabinet {
   update(_dt: number, walls: LineSegment[], player: Player) {
     const playerPos = player.pos;
     const playerRadius = player.radius;
+
+    // Apply Pitch Physics (Tipping over)
+    if (this.pitch > 0 || Math.abs(this.pitchVelocity) > 0) {
+      this.pitch += this.pitchVelocity * _dt;
+      if (this.pitch > 0 && this.pitch < Math.PI / 2) {
+        this.pitchVelocity -= 10.0 * _dt; // Gravity
+      }
+      if (this.pitch <= 0) {
+        this.pitch = 0;
+        this.pitchVelocity = this.pitchVelocity < -2 ? this.pitchVelocity * -0.3 : 0;
+      }
+      if (this.pitch >= Math.PI / 2) {
+        this.pitch = Math.PI / 2;
+        this.pitchVelocity = this.pitchVelocity > 2 ? this.pitchVelocity * -0.3 : 0;
+      }
+      this.pitchVelocity *= Math.max(0, 1 - 2.0 * _dt);
+    }
 
     // Cabinet vs Walls (AABB vs Axis-Aligned LineSegment)
     const thickness = 2; // match typical wall thickness buffer

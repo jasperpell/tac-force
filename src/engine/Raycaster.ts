@@ -13,6 +13,8 @@ export type LineSegment = {
   isWindow?: boolean;
   hasHandle?: boolean;
   isLargeCabinet?: boolean;
+  isCabinet?: boolean;
+  cabinetRef?: any;
 };
 
 export type Intersection = {
