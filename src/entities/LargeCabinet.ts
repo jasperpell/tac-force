@@ -91,7 +91,11 @@ export class LargeCabinet {
     }
   }
 
-  draw(ctx: CanvasRenderingContext2D, isDim: boolean = false) {
+  get name(): string {
+    return "Tall\nCabinet";
+  }
+
+  draw(ctx: CanvasRenderingContext2D, isDim: boolean = false, isDevMode: boolean = false) {
     ctx.fillStyle = isDim ? '#78746a' : '#D3CDBB'; // cabinet color
     ctx.fillRect(this.pos.x - this.w / 2, this.pos.y - this.h / 2, this.w, this.h);
     
@@ -163,5 +167,26 @@ export class LargeCabinet {
     ctx.lineCap = 'butt';
     ctx.lineJoin = 'miter';
 
+    if (isDevMode) {
+      ctx.save();
+      const lines = this.name.split('\n');
+      ctx.font = '5px monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = isDim ? '#404040' : '#505050';
+
+      const lineHeight = 8;
+      const totalHeight = lines.length * lineHeight;
+      const startY = this.pos.y - totalHeight / 2 + lineHeight / 2;
+
+      // Add padding to constrain text within cabinet bounds
+      const padding = 4;
+      const maxWidth = this.w - padding * 2;
+
+      for (let i = 0; i < lines.length; i++) {
+        ctx.fillText(lines[i], this.pos.x, startY + i * lineHeight, maxWidth);
+      }
+      ctx.restore();
+    }
   }
 }
