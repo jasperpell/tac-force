@@ -8,6 +8,8 @@ export function HUD({ gameRef }: { gameRef: React.MutableRefObject<Game | null> 
   const [reserve, setReserve] = useState(120);
   const [isReloading, setIsReloading] = useState(false);
   const [activeWeapon, setActiveWeapon] = useState<1 | 2>(1);
+  const [health, setHealth] = useState(100);
+  const [maxHealth, setMaxHealth] = useState(100);
   
   useEffect(() => {
     const interval = setInterval(() => {
@@ -15,6 +17,8 @@ export function HUD({ gameRef }: { gameRef: React.MutableRefObject<Game | null> 
         setAmmo(gameRef.current.player.ammo);
         setReserve(gameRef.current.player.reserveAmmo);
         setIsReloading(gameRef.current.player.isReloading);
+        setHealth(gameRef.current.player.health);
+        setMaxHealth(gameRef.current.player.maxHealth);
       }
     }, 100);
     return () => clearInterval(interval);
@@ -54,6 +58,12 @@ export function HUD({ gameRef }: { gameRef: React.MutableRefObject<Game | null> 
           <span>LMB</span><span>Shoot</span>
           <span>R</span><span>Reload</span>
           <span>H</span><span>Toggle Accuracy</span>
+        </div>
+      </div>
+
+      <div className="hud-bottom-left">
+        <div className="health-bar-container">
+          <div className="health-bar-fill" style={{ width: `${Math.max(0, Math.min(100, (health / maxHealth) * 100))}%` }}></div>
         </div>
       </div>
 

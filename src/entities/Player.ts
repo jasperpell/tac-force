@@ -11,6 +11,10 @@ export class Player {
   
   speed: number = 75; // pixels per second
   
+  // Health
+  health: number = 100;
+  maxHealth: number = 100;
+  
   // Weapon stats (M4)
   ammo: number = 30;
   maxAmmo: number = 30;
