@@ -190,12 +190,12 @@ export class Player {
       this.accuracyPenalty = Math.min(Math.PI / 8, this.accuracyPenalty + Math.abs(turnDelta) * 0.6);
     }
 
-    // Apply non-repeating randomized sway (1D random walk)
-    this.swayTimer -= dt;
-    if (this.swayTimer <= 0) {
-      this.swayTarget = (Math.random() * 2 - 1);
-      this.swayTimer = 0.03 + Math.random() * 0.06; // pick new target every 30-90ms for chaotic jitter
-    }
+    // Apply smooth continuous weapon sway
+    this.swayTimer += dt;
+    const swaySpeed = 1.5;
+    const sway1 = Math.sin(this.swayTimer * swaySpeed);
+    const sway2 = Math.sin(this.swayTimer * swaySpeed * 1.33 + 1.23);
+    this.swayTarget = (sway1 + sway2) * 0.5;
     this.currentSway += (this.swayTarget - this.currentSway) * 15 * dt; // Lerp smoothly to target
     this.gunAngle = this.baseGunAngle + this.currentSway * currentAccuracyAngle;
   }
@@ -208,6 +208,10 @@ export class Player {
       this.ammo--;
       this.lastShotTime = time;
       this.accuracyPenalty = Math.min(Math.PI / 8, this.accuracyPenalty + Math.PI / 32); // max 22.5 deg penalty, +5.625 deg per shot
+      
+      // Add a strong random kick to the sway for visual and aim recoil (staying strictly within the cone)
+      this.currentSway = (Math.random() * 2 - 1); 
+
       soundSystem.playGunshot();
       return true; // Fired
     } else {

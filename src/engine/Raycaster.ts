@@ -10,6 +10,7 @@ export type LineSegment = {
   isBreakable?: boolean;
   isDoor?: boolean;
   isBrokenDoor?: boolean;
+  isWindow?: boolean;
   hasHandle?: boolean;
 };
 

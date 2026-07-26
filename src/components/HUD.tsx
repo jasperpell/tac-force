@@ -66,7 +66,6 @@ export function HUD({ gameRef }: { gameRef: React.MutableRefObject<Game | null> 
     isActive: boolean,
     currentAmmo: number,
     reserveAmmo: number,
-    isReloadingStatus: boolean,
     percent: number,
     transitionDuration: string,
     icon?: string
@@ -138,8 +137,8 @@ export function HUD({ gameRef }: { gameRef: React.MutableRefObject<Game | null> 
       </div>
 
       <div className="hud-bottom-right">
-        {renderWeaponBox('M4', 1, activeWeapon === 1, ammo, reserve, isReloading, displayPercent, transitionDuration, m4Icon)}
-        {renderWeaponBox('Pistol', 2, activeWeapon === 2, 75, 0, false, 1.0, '0.15s')}
+        {renderWeaponBox('M4', 1, activeWeapon === 1, ammo, reserve, displayPercent, transitionDuration, m4Icon)}
+        {renderWeaponBox('Pistol', 2, activeWeapon === 2, 75, 0, 1.0, '0.15s')}
       </div>
     </div>
   );

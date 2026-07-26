@@ -227,9 +227,7 @@ export class Map {
 
     if (len <= chunkSize) {
       // Too small to split, just destroy it
-      if (originalSeg.isDoor) {
-        detachedChunks.push({ p1: seg.p1, p2: seg.p2, isDoor: true, hasHandle: originalSeg.hasHandle });
-      }
+      detachedChunks.push({ p1: seg.p1, p2: seg.p2, isDoor: originalSeg.isDoor || false, hasHandle: originalSeg.hasHandle });
       return { detachedChunks };
     }
     
@@ -285,6 +283,30 @@ export class Map {
     }
 
     return { detachedChunks };
+  }
+
+  public shatterWindow(baseId: string): { p1: Vector2, p2: Vector2, isDoor: boolean, hasHandle?: boolean }[] {
+    const toShatter = this.allSegments.filter(s => s.id && s.id.startsWith(baseId) && s.isWindow);
+    const detachedChunks = [];
+    for (const seg of toShatter) {
+       const idx = this.allSegments.indexOf(seg);
+       if (idx !== -1) {
+         this.allSegments.splice(idx, 1);
+       }
+       // Break the remaining window pieces into small chunks of varying sizes for debris
+       const len = seg.p1.dist(seg.p2);
+       const dir = len > 0 ? seg.p2.sub(seg.p1).normalize() : new Vector2(1, 0);
+       let currentLen = 0;
+       
+       while (currentLen < len - 0.1) {
+         const shardLen = Math.min(len - currentLen, 0.5 + Math.random() * 5.5); // 0.5 to 6px shards
+         const p1 = seg.p1.add(dir.mul(currentLen));
+         const p2 = seg.p1.add(dir.mul(currentLen + shardLen));
+         detachedChunks.push({ p1, p2, isDoor: false, hasHandle: false });
+         currentLen += shardLen;
+       }
+    }
+    return detachedChunks;
   }
 
   public dentWallChunk(seg: LineSegment, hitPos: Vector2, bulletDir: Vector2, radius: number = 12, depth: number = 10) {
@@ -370,11 +392,17 @@ export class Map {
     let nearestDoorId: string | null = null;
     let nearestDoorSeg: LineSegment | null = null;
     
-    for (const seg of this.allSegments) {
+    for (const seg of this.getSegments()) {
       if (seg.isDoor && seg.id) {
-        const cx = (seg.p1.x + seg.p2.x) / 2;
-        const cy = (seg.p1.y + seg.p2.y) / 2;
-        const distSq = (worldX - cx) ** 2 + (worldY - cy) ** 2;
+        const px = seg.p2.x - seg.p1.x;
+        const py = seg.p2.y - seg.p1.y;
+        const l2 = px * px + py * py;
+        let u = l2 === 0 ? 0 : ((worldX - seg.p1.x) * px + (worldY - seg.p1.y) * py) / l2;
+        u = Math.max(0, Math.min(1, u));
+        
+        const closestX = seg.p1.x + u * px;
+        const closestY = seg.p1.y + u * py;
+        const distSq = (worldX - closestX) ** 2 + (worldY - closestY) ** 2;
         
         if (distSq <= radius ** 2 && distSq < nearestDistSq) {
           nearestDistSq = distSq;
@@ -385,30 +413,46 @@ export class Map {
     }
     
     if (nearestDoorId && nearestDoorSeg) {
-      const currentAngle = this.doorCurrentAngles[nearestDoorId] || 0;
-      if (Math.abs(currentAngle) < 0.05 && Math.abs(this.doorAngularVelocity[nearestDoorId] || 0) < 0.1) {
-        // Was closed, swing open ~15 degrees by giving it a velocity impulse
-        const dx = nearestDoorSeg.p2.x - nearestDoorSeg.p1.x;
-        const dy = nearestDoorSeg.p2.y - nearestDoorSeg.p1.y;
-        
-        const nx = -dy;
-        const ny = dx;
-        
-        const px = nearestDoorSeg.p1.x - worldX;
-        const py = nearestDoorSeg.p1.y - worldY;
-        
-        const dot = px * nx + py * ny;
-        const sign = dot > 0 ? 1 : -1;
-        
-        this.doorMaxSwing[nearestDoorId] = sign * (Math.PI * 0.75);
-        // An initial velocity of ~1.5 with friction 5 will coast for about 0.3 rad (17 degrees)
-        this.doorAngularVelocity[nearestDoorId] = sign * 1.5;
-        
-        soundSystem.playDoorOpen(Math.sqrt(nearestDistSq));
-      } else {
-        // Was open, give it a big velocity towards 0 to slam it closed
-        const sign = Math.sign(currentAngle) || 1;
-        this.doorAngularVelocity[nearestDoorId] = -sign * 6.0;
+      const doorsToOpen = [nearestDoorSeg];
+      
+      // Check for a double door partner (shares p2)
+      for (const seg of this.allSegments) {
+        if (seg.isDoor && seg.id !== nearestDoorId && seg.p2.distSq(nearestDoorSeg.p2) < 0.01) {
+          doorsToOpen.push(seg);
+        }
+      }
+
+      let soundPlayed = false;
+
+      for (const doorSeg of doorsToOpen) {
+        const id = doorSeg.id!;
+        const currentAngle = this.doorCurrentAngles[id] || 0;
+        if (Math.abs(currentAngle) < 0.05 && Math.abs(this.doorAngularVelocity[id] || 0) < 0.1) {
+          // Was closed, swing open ~15 degrees by giving it a velocity impulse
+          const dx = doorSeg.p2.x - doorSeg.p1.x;
+          const dy = doorSeg.p2.y - doorSeg.p1.y;
+          
+          const nx = -dy;
+          const ny = dx;
+          
+          const px = doorSeg.p1.x - worldX;
+          const py = doorSeg.p1.y - worldY;
+          
+          const dot = px * nx + py * ny;
+          const sign = dot > 0 ? 1 : -1;
+          
+          this.doorMaxSwing[id] = sign * (Math.PI * 0.75);
+          this.doorAngularVelocity[id] = sign * 1.5;
+          
+          if (!soundPlayed) {
+            soundSystem.playDoorOpen(Math.sqrt(nearestDistSq));
+            soundPlayed = true;
+          }
+        } else {
+          // Was open, push it towards closed with a fixed amount of force
+          const sign = Math.sign(currentAngle) || 1;
+          this.doorAngularVelocity[id] = (this.doorAngularVelocity[id] || 0) - sign * (Math.PI * 2.5);
+        }
       }
     }
   }

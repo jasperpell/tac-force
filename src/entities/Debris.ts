@@ -94,7 +94,11 @@ export class Debris {
       if (impactSpeed > 20) {
         const dist = playerPos ? this.pos.dist(playerPos) : 0;
         const volumeMult = Math.min(1, impactSpeed / 200);
-        soundSystem.playDebrisBounce(dist, volumeMult);
+        if (this.color === '#add8e6') {
+          soundSystem.playGlassBounce(dist, volumeMult);
+        } else {
+          soundSystem.playDebrisBounce(dist, volumeMult);
+        }
       }
     } else {
       this.pos = this.pos.add(moveStep);

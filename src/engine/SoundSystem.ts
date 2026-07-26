@@ -313,6 +313,118 @@ export class SoundSystem {
     noiseSource.stop(time + 0.05);
   }
 
+  playGlassCrack(distance: number = 0) {
+    if (!this.ctx || !this.noiseBuffer) return;
+    const distanceFactor = Math.max(0, 1 - distance / 1000);
+    const volume = 0.3 * distanceFactor;
+    if (volume <= 0) return;
+
+    const time = this.ctx.currentTime;
+    
+    // High pitched sharp tink
+    const osc = this.ctx.createOscillator();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(5000 + Math.random() * 2000, time);
+    
+    const oscEnv = this.ctx.createGain();
+    oscEnv.gain.setValueAtTime(volume, time);
+    oscEnv.gain.exponentialRampToValueAtTime(0.001, time + 0.05);
+    
+    osc.connect(oscEnv);
+    oscEnv.connect(this.ctx.destination);
+    
+    osc.start(time);
+    osc.stop(time + 0.05);
+    
+    // High-pass noise for the crackling
+    const noiseSource = this.ctx.createBufferSource();
+    noiseSource.buffer = this.noiseBuffer;
+    
+    const noiseFilter = this.ctx.createBiquadFilter();
+    noiseFilter.type = 'highpass';
+    noiseFilter.frequency.value = 4000;
+
+    const noiseEnv = this.ctx.createGain();
+    noiseEnv.gain.setValueAtTime(volume, time);
+    noiseEnv.gain.exponentialRampToValueAtTime(0.001, time + 0.08);
+
+    noiseSource.connect(noiseFilter);
+    noiseFilter.connect(noiseEnv);
+    noiseEnv.connect(this.ctx.destination);
+
+    noiseSource.start(time);
+    noiseSource.stop(time + 0.08);
+  }
+
+  playGlassShatter(distance: number = 0) {
+    if (!this.ctx || !this.noiseBuffer) return;
+    const distanceFactor = Math.max(0, 1 - distance / 1000);
+    const volume = 0.5 * distanceFactor;
+    if (volume <= 0) return;
+
+    const time = this.ctx.currentTime;
+
+    // A loud burst of high frequency noise
+    const noiseSource = this.ctx.createBufferSource();
+    noiseSource.buffer = this.noiseBuffer;
+
+    const noiseFilter = this.ctx.createBiquadFilter();
+    noiseFilter.type = 'highpass';
+    noiseFilter.frequency.value = 2000;
+
+    const noiseEnv = this.ctx.createGain();
+    noiseEnv.gain.setValueAtTime(volume, time);
+    noiseEnv.gain.exponentialRampToValueAtTime(0.001, time + 0.3);
+
+    noiseSource.connect(noiseFilter);
+    noiseFilter.connect(noiseEnv);
+    noiseEnv.connect(this.ctx.destination);
+
+    noiseSource.start(time);
+    noiseSource.stop(time + 0.3);
+
+    // Multiple overlapping tinks
+    for (let i = 0; i < 5; i++) {
+      const osc = this.ctx.createOscillator();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(4000 + Math.random() * 3000, time);
+      
+      const delay = Math.random() * 0.1;
+      const oscEnv = this.ctx.createGain();
+      oscEnv.gain.setValueAtTime(0, time);
+      oscEnv.gain.setValueAtTime(volume * 0.4, time + delay);
+      oscEnv.gain.exponentialRampToValueAtTime(0.001, time + delay + 0.1);
+      
+      osc.connect(oscEnv);
+      oscEnv.connect(this.ctx.destination);
+      
+      osc.start(time + delay);
+      osc.stop(time + delay + 0.1);
+    }
+  }
+
+  playGlassBounce(distance: number = 0, volumeMultiplier: number = 1) {
+    if (!this.ctx || !this.noiseBuffer) return;
+    const distanceFactor = Math.max(0, 1 - distance / 1000);
+    const volume = 0.05 * distanceFactor * volumeMultiplier;
+    if (volume <= 0) return;
+
+    const time = this.ctx.currentTime;
+    
+    const osc = this.ctx.createOscillator();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(6000 + Math.random() * 2000, time);
+    
+    const oscEnv = this.ctx.createGain();
+    oscEnv.gain.setValueAtTime(volume, time);
+    oscEnv.gain.exponentialRampToValueAtTime(0.001, time + 0.03);
+    
+    osc.connect(oscEnv);
+    oscEnv.connect(this.ctx.destination);
+    
+    osc.start(time);
+    osc.stop(time + 0.03);
+  }
 }
 
 export const soundSystem = new SoundSystem();

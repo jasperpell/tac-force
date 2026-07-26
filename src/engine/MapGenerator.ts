@@ -24,13 +24,14 @@ export class MapGenerator {
 
     const segments: LineSegment[] = [];
     
-    const addSegment = (x1: number, y1: number, x2: number, y2: number, isDoor = false, isBreakable = false) => {
+    const addSegment = (x1: number, y1: number, x2: number, y2: number, isDoor = false, isBreakable = false, isWindow = false, reverseHinge = false) => {
       segments.push({
-        p1: new Vector2(x1 * tileSize, y1 * tileSize),
-        p2: new Vector2(x2 * tileSize, y2 * tileSize),
+        p1: new Vector2(reverseHinge ? x2 * tileSize : x1 * tileSize, reverseHinge ? y2 * tileSize : y1 * tileSize),
+        p2: new Vector2(reverseHinge ? x1 * tileSize : x2 * tileSize, reverseHinge ? y1 * tileSize : y2 * tileSize),
         id: generateId(),
         isDoor,
         isBreakable,
+        isWindow,
         hasHandle: isDoor
       });
     };
@@ -39,20 +40,50 @@ export class MapGenerator {
       const length = end - start;
       if (length <= 0) return;
       const doorIndex = Math.floor(Math.random() * length) + start;
+      const isDoubleDoor = length >= 2 && Math.random() < 0.25 && !forceDoor;
+      
+      let doorIndex2 = -1;
+      if (isDoubleDoor) {
+         if (doorIndex < end - 1) {
+             doorIndex2 = doorIndex + 1;
+         } else if (doorIndex > start) {
+             doorIndex2 = doorIndex - 1;
+         }
+      }
+
+      let previousWasWindow = false;
       for (let i = start; i < end; i++) {
-        const isDoorway = i === doorIndex;
-        const isBreakable = true;
+        const isDoorway = i === doorIndex || i === doorIndex2;
+        let isBreakable = true;
+        let isWindow = false;
         
-        if (isDoorway && !forceDoor && Math.random() > 0.5) {
+        if (isDoorway && !forceDoor && !isDoubleDoor && Math.random() > 0.5) {
           // Doorless doorway (skip segment)
+          previousWasWindow = false;
           continue;
         }
 
+        // Randomly spawn windows instead of breakable walls
+        const windowChance = previousWasWindow ? 0.6 : 0.15;
+        if (!isDoorway && Math.random() < windowChance) {
+          isWindow = true;
+          isBreakable = false;
+        }
+
+        previousWasWindow = isWindow;
+
         const isDoor = isDoorway;
+        let reverseHinge = false;
+        if (isDoubleDoor && isDoor) {
+            if (i === Math.max(doorIndex, doorIndex2)) {
+                reverseHinge = true;
+            }
+        }
+
         if (isVertical) {
-          addSegment(fixed, i, fixed, i + 1, isDoor, isBreakable);
+          addSegment(fixed, i, fixed, i + 1, isDoor, isBreakable, isWindow, reverseHinge);
         } else {
-          addSegment(i, fixed, i + 1, fixed, isDoor, isBreakable);
+          addSegment(i, fixed, i + 1, fixed, isDoor, isBreakable, isWindow, reverseHinge);
         }
       }
     };

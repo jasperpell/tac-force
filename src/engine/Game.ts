@@ -268,9 +268,43 @@ export class Game {
         }
 
         const oppositeDir = bulletDir.mul(-1);
-        this.spawnDebris(hitPos, oppositeDir);
-        if (closestWall.isBreakable || closestWall.isDoor) {
-          const { detachedChunks } = this.map.breakWallChunk(closestWall, hitPos, 2); // minimal chunk (2 pixels)
+        let impactColor = undefined;
+        if (closestWall.isDoor || closestWall.isBrokenDoor) impactColor = '#8b5a2b';
+        else if (closestWall.isWindow) impactColor = '#add8e6';
+        
+        this.spawnDebris(hitPos, oppositeDir, impactColor);
+        if (closestWall.isBreakable || closestWall.isDoor || closestWall.isWindow) {
+          let detachedChunks: any[] = [];
+          
+          if (closestWall.isWindow && closestWall.id) {
+            const baseId = closestWall.id.split('_').slice(0, 2).join('_');
+            const windowSegments = this.map.getSegments().filter(s => s.id?.startsWith(baseId) && s.isWindow);
+            let totalLen = 0;
+            for (const s of windowSegments) {
+              totalLen += s.p1.dist(s.p2);
+            }
+            // Randomize durability between 2 and 4 shots deterministically based on baseId
+            const seed = parseInt(baseId.split('_')[1], 10) || 0;
+            const rand = Math.abs(Math.sin(seed * 12.9898)) % 1;
+            const shotsToBreak = 2 + Math.floor(rand * 3); // 2, 3, or 4
+            
+            // A full tile is 40. Each shot removes 2 pixels.
+            const lengthThreshold = 40.1 - (shotsToBreak - 1) * 2;
+            
+            const distToPlayer = Math.sqrt((hitPos.x - this.player.pos.x)**2 + (hitPos.y - this.player.pos.y)**2);
+            if (totalLen <= lengthThreshold) {
+              detachedChunks = this.map.shatterWindow(baseId);
+              soundSystem.playGlassShatter(distToPlayer);
+            } else {
+              const res = this.map.breakWallChunk(closestWall, hitPos, 2);
+              detachedChunks = res.detachedChunks;
+              soundSystem.playGlassCrack(distToPlayer);
+            }
+          } else {
+            const res = this.map.breakWallChunk(closestWall, hitPos, 2); // minimal chunk (2 pixels)
+            detachedChunks = res.detachedChunks;
+          }
+          
           if (detachedChunks && detachedChunks.length > 0) {
             for (const chunk of detachedChunks) {
               const p1 = chunk.p1;
@@ -286,7 +320,13 @@ export class Game {
               const v4 = new Vector2(-len/2, thickness/2);
               
               const chunkVel = bulletDir.mul(100).add(new Vector2((Math.random()-0.5)*50, (Math.random()-0.5)*50));
-              const debris = new Debris(center, chunkVel, len/2, chunk.isDoor ? '#8b5a2b' : undefined, [v1, v2, v3, v4], chunk.hasHandle);
+              let debrisColor = undefined;
+              if (chunk.isDoor) debrisColor = '#8b5a2b';
+              else if (closestWall.isWindow) debrisColor = '#add8e6';
+              
+              const isDoorChunk = chunk.isDoor;
+              const customVertices = isDoorChunk ? [v1, v2, v3, v4] : undefined;
+              const debris = new Debris(center, chunkVel, len/2, debrisColor, customVertices, chunk.hasHandle);
               debris.rotation = Math.atan2(dir.y, dir.x);
               
               this.debrisList.push(debris);
@@ -338,7 +378,7 @@ export class Game {
     return this.currentBaseAccuracy + this.player.accuracyPenalty;
   }
 
-  spawnDebris(pos: Vector2, normal?: Vector2) {
+  spawnDebris(pos: Vector2, normal?: Vector2, color?: string) {
     const numDebris = 2 + Math.floor(Math.random() * 3); // 2 to 4 fragments
     for (let i = 0; i < numDebris; i++) {
       let dirAngle: number;
@@ -355,7 +395,7 @@ export class Game {
       const vel = new Vector2(Math.cos(dirAngle), Math.sin(dirAngle)).mul(speed);
       const size = 1.0 + Math.random() * 2.0; // 1.0 to 3.0 px stone fragment
 
-      this.debrisList.push(new Debris(pos, vel, size));
+      this.debrisList.push(new Debris(pos, vel, size, color));
     }
 
     // Limit maximum debris count to avoid performance degradation over long sessions
@@ -628,7 +668,8 @@ export class Game {
     ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
     
     const eyePos = this.player.pos.add(this.player.dir.mul(this.player.radius * 0.5));
-    const fovPoly = Raycaster.getVisibilityPolygon(eyePos, this.walls);
+    const visionWalls = this.walls.filter(w => !w.isWindow);
+    const fovPoly = Raycaster.getVisibilityPolygon(eyePos, visionWalls);
     
     // 1. Update persistent memory mask
     if (fovPoly.length > 0) {
@@ -701,6 +742,9 @@ export class Game {
       if (wall.isDoor || wall.isBrokenDoor) {
         ctx.strokeStyle = '#4a2311'; // Dark brown
         ctx.lineWidth = 4;
+      } else if (wall.isWindow) {
+        ctx.strokeStyle = '#4a708b'; // Dim blue for FOW
+        ctx.lineWidth = 2;
       } else {
         ctx.strokeStyle = '#333333'; // Dark gray
         ctx.lineWidth = 2;
@@ -798,6 +842,9 @@ export class Game {
         if (wall.isDoor || wall.isBrokenDoor) {
           ctx.strokeStyle = '#8b4513'; // Brown
           ctx.lineWidth = 4;
+        } else if (wall.isWindow) {
+          ctx.strokeStyle = '#add8e6'; // Light blue for revealed window
+          ctx.lineWidth = 2;
         } else {
           ctx.strokeStyle = '#ffffff'; // White
           ctx.lineWidth = 2;
