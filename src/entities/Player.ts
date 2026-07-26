@@ -43,6 +43,7 @@ export class Player {
   gunTurnSpeed: number = Math.PI * 2.5; // heavy gun turning (faster than body)
   
   pushingCabinetSpeedMult: number = 1.0;
+  private footstepTimer: number = 0;
 
   private moveTowardsAngle(current: number, target: number, maxDelta: number): number {
     let diff = target - current;
@@ -96,6 +97,7 @@ export class Player {
     }
     
     // Movement
+    const movementStartPos = this.pos;
     let moveDir = new Vector2(0, 0);
     if (input.w) moveDir.y -= 1;
     if (input.s) moveDir.y += 1;
@@ -134,6 +136,18 @@ export class Player {
           map.pushDoor(wall.id, pushDir, pushDist, closestPoint);
         }
       }
+    }
+
+    // Only step when input results in real movement, so walking into a wall is silent.
+    const moved = moveDir.magSq() > 0 && this.pos.distSq(movementStartPos) > 0.01;
+    if (moved) {
+      this.footstepTimer -= dt;
+      if (this.footstepTimer <= 0) {
+        soundSystem.playFootstep();
+        this.footstepTimer = this.isADS ? 0.68 : 0.42;
+      }
+    } else {
+      this.footstepTimer = 0;
     }
 
     // Aiming

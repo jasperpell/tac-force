@@ -117,6 +117,46 @@ export class SoundSystem {
     this.createClick(time + 0.1, 600, 0.1 * distanceFactor);
   }
 
+  playFootstep() {
+    if (!this.ctx || !this.noiseBuffer) return;
+
+    const time = this.ctx.currentTime;
+    const volume = 0.09 + Math.random() * 0.025;
+
+    // A brief, filtered noise burst gives the boot a soft contact texture.
+    const noiseSource = this.ctx.createBufferSource();
+    noiseSource.buffer = this.noiseBuffer;
+
+    const noiseFilter = this.ctx.createBiquadFilter();
+    noiseFilter.type = 'lowpass';
+    noiseFilter.frequency.setValueAtTime(550 + Math.random() * 180, time);
+
+    const noiseEnvelope = this.ctx.createGain();
+    noiseEnvelope.gain.setValueAtTime(volume, time);
+    noiseEnvelope.gain.exponentialRampToValueAtTime(0.001, time + 0.075);
+
+    noiseSource.connect(noiseFilter);
+    noiseFilter.connect(noiseEnvelope);
+    noiseEnvelope.connect(this.ctx.destination);
+    noiseSource.start(time);
+    noiseSource.stop(time + 0.075);
+
+    // A low, short thump adds the weight of the footfall.
+    const osc = this.ctx.createOscillator();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(115 + Math.random() * 20, time);
+    osc.frequency.exponentialRampToValueAtTime(55, time + 0.07);
+
+    const oscEnvelope = this.ctx.createGain();
+    oscEnvelope.gain.setValueAtTime(volume * 0.6, time);
+    oscEnvelope.gain.exponentialRampToValueAtTime(0.001, time + 0.07);
+
+    osc.connect(oscEnvelope);
+    oscEnvelope.connect(this.ctx.destination);
+    osc.start(time);
+    osc.stop(time + 0.07);
+  }
+
   playMagDrop(distance: number = 0, delay: number = 0) {
     if (!this.ctx || !this.noiseBuffer) return;
     const time = this.ctx.currentTime + delay;
