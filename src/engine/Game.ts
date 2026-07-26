@@ -47,6 +47,8 @@ export class Game {
   fowMaskCtx: CanvasRenderingContext2D;
   darknessCanvas: HTMLCanvasElement;
   darknessCtx: CanvasRenderingContext2D;
+  officeCarpetPattern: CanvasPattern;
+  dimOfficeCarpetPattern: CanvasPattern;
   
   lastTime: number = 0;
   isRunning: boolean = false;
@@ -58,6 +60,8 @@ export class Game {
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d')!;
+    this.officeCarpetPattern = this.createOfficeCarpetPattern(false);
+    this.dimOfficeCarpetPattern = this.createOfficeCarpetPattern(true);
     
     this.map = new Map(32, 32);
     
@@ -643,6 +647,47 @@ export class Game {
     this.cameraPos = this.cameraPos.add(targetCamPos.sub(this.cameraPos).mul(5 * dt)); // Lerp
   }
 
+  createOfficeCarpetPattern(isDim: boolean): CanvasPattern {
+    const texture = document.createElement('canvas');
+    texture.width = 128;
+    texture.height = 128;
+    const textureCtx = texture.getContext('2d')!;
+    const palette = isDim
+      ? { base: '#12181a', light: 'rgba(119, 140, 140, 0.16)', dark: 'rgba(2, 7, 9, 0.22)' }
+      : { base: '#344348', light: 'rgba(188, 209, 205, 0.20)', dark: 'rgba(14, 27, 30, 0.22)' };
+
+    textureCtx.fillStyle = palette.base;
+    textureCtx.fillRect(0, 0, texture.width, texture.height);
+
+    // A deterministic, dense fiber field turns this small canvas into one
+    // repeatable material rather than a grid of floor tiles.
+    let seed = 0x5f3759df;
+    const random = () => {
+      seed = (seed * 1664525 + 1013904223) >>> 0;
+      return seed / 0x100000000;
+    };
+    textureCtx.lineCap = 'round';
+    for (let i = 0; i < 950; i++) {
+      const x = random() * texture.width;
+      const y = random() * texture.height;
+      const length = 1.5 + random() * 5;
+      const angle = (random() - 0.5) * 1.35;
+      textureCtx.strokeStyle = random() > 0.5 ? palette.light : palette.dark;
+      textureCtx.lineWidth = 0.35 + random() * 0.55;
+      textureCtx.beginPath();
+      textureCtx.moveTo(x, y);
+      textureCtx.lineTo(x + Math.cos(angle) * length, y + Math.sin(angle) * length);
+      textureCtx.stroke();
+    }
+
+    return textureCtx.createPattern(texture, 'repeat')!;
+  }
+
+  drawOfficeCarpet(ctx: CanvasRenderingContext2D, left: number, top: number, width: number, height: number, isDim: boolean) {
+    ctx.fillStyle = isDim ? this.dimOfficeCarpetPattern : this.officeCarpetPattern;
+    ctx.fillRect(left, top, width, height);
+  }
+
   drawDoorHandle(ctx: CanvasRenderingContext2D, wall: LineSegment, isDim: boolean) {
     const dx = wall.p2.x - wall.p1.x;
     const dy = wall.p2.y - wall.p1.y;
@@ -757,8 +802,7 @@ export class Game {
 
     // --- 2. Draw Grayed Out Map (Global) ---
     // Floor
-    ctx.fillStyle = '#0a0a0c'; // Keep floor same as bg color
-    ctx.fillRect(boundLeft, boundTop, viewWidth, viewHeight);
+    this.drawOfficeCarpet(ctx, boundLeft, boundTop, viewWidth, viewHeight, true);
     
     // Grid
     if (this.devMode) {
@@ -795,10 +839,10 @@ export class Game {
 
     // Cabinets on explored floor (dimmed, full opacity)
     for (const cab of this.largeCabinets) {
-      cab.draw(ctx, true);
+      cab.draw(ctx, true, this.devMode);
     }
     for (const cab of this.smallCabinets) {
-      cab.draw(ctx, true);
+      cab.draw(ctx, true, this.devMode);
     }
 
     // Debris, casings, magazines on explored floor (dimmed with alpha)
@@ -869,8 +913,7 @@ export class Game {
       ctx.clip();
       
       // Draw revealed floor
-      ctx.fillStyle = '#111111';
-      ctx.fillRect(boundLeft, boundTop, viewWidth, viewHeight);
+      this.drawOfficeCarpet(ctx, boundLeft, boundTop, viewWidth, viewHeight, false);
       
       // Draw revealed grid
       if (this.devMode) {
@@ -907,10 +950,10 @@ export class Game {
 
       // Draw revealed debris & cabinets inside active FOV
       for (const cab of this.largeCabinets) {
-        cab.draw(ctx, false);
+        cab.draw(ctx, false, this.devMode);
       }
       for (const cab of this.smallCabinets) {
-        cab.draw(ctx, false);
+        cab.draw(ctx, false, this.devMode);
       }
       for (const debris of this.debrisList) {
         debris.draw(ctx, false);
