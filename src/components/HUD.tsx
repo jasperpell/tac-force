@@ -5,8 +5,10 @@ import m4Icon from '../assets/m4.svg';
 
 export function HUD({ gameRef }: { gameRef: React.MutableRefObject<Game | null> }) {
   const [ammo, setAmmo] = useState(30);
+  const [maxAmmo, setMaxAmmo] = useState(30);
   const [reserve, setReserve] = useState(120);
   const [isReloading, setIsReloading] = useState(false);
+  const [reloadDuration, setReloadDuration] = useState(2);
   const [activeWeapon, setActiveWeapon] = useState<1 | 2>(1);
   const [health, setHealth] = useState(100);
   const [maxHealth, setMaxHealth] = useState(100);
@@ -15,8 +17,10 @@ export function HUD({ gameRef }: { gameRef: React.MutableRefObject<Game | null> 
     const interval = setInterval(() => {
       if (gameRef.current) {
         setAmmo(gameRef.current.player.ammo);
+        setMaxAmmo(gameRef.current.player.maxAmmo);
         setReserve(gameRef.current.player.reserveAmmo);
         setIsReloading(gameRef.current.player.isReloading);
+        setReloadDuration(gameRef.current.player.reloadDuration || 2);
         setHealth(gameRef.current.player.health);
         setMaxHealth(gameRef.current.player.maxHealth);
       }
@@ -49,6 +53,72 @@ export function HUD({ gameRef }: { gameRef: React.MutableRefObject<Game | null> 
     };
   }, []);
 
+  const currentPercent = maxAmmo > 0 ? Math.max(0, Math.min(1, ammo / maxAmmo)) : 0;
+  const targetAmmo = ammo + Math.min(maxAmmo - ammo, reserve);
+  const targetPercent = maxAmmo > 0 ? targetAmmo / maxAmmo : 0;
+  
+  const displayPercent = isReloading ? targetPercent : currentPercent;
+  const transitionDuration = isReloading ? `${reloadDuration}s` : '0.15s';
+
+  const renderWeaponBox = (
+    weaponName: string,
+    keybind: number,
+    isActive: boolean,
+    currentAmmo: number,
+    reserveAmmo: number,
+    isReloadingStatus: boolean,
+    percent: number,
+    transitionDuration: string,
+    icon?: string
+  ) => {
+    return (
+      <div className={isActive ? "weapon-primary" : "weapon-secondary"}>
+        <div className={`weapon-box ${isActive ? '' : 'small'}`} style={{ '--ammo-percent': percent, '--reload-duration': transitionDuration } as React.CSSProperties}>
+          <div className="weapon-box-border-top">
+            <div className="edge-fill"></div>
+          </div>
+          <div className="weapon-box-border-left">
+            <div className="edge-fill"></div>
+          </div>
+          <div className={`weapon-box-border-bottom ${isActive ? 'hidden' : ''}`}>
+            <div className="edge-fill"></div>
+          </div>
+
+          {icon ? (
+            <img src={icon} alt={weaponName} className="weapon-icon" />
+          ) : (
+            <span className="weapon-placeholder">{weaponName}</span>
+          )}
+          
+          <div className="weapon-box-bottom-edge">
+            <div className="edge-left">
+              <div className="edge-fill"></div>
+            </div>
+            <div className="ammo-count">
+              <span>{currentAmmo + reserveAmmo}</span>
+            </div>
+            <div className="edge-mid">
+              <div className="edge-fill"></div>
+            </div>
+            <div className="weapon-name">{weaponName}</div>
+            <div className="edge-right">
+              <div className="edge-fill"></div>
+            </div>
+          </div>
+          <div className="weapon-box-right-edge">
+            <div className="edge-top">
+              <div className="edge-fill"></div>
+            </div>
+            <div className="keybind-number">{keybind}</div>
+            <div className="edge-bottom">
+              <div className="edge-fill"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  };
+
   return (
     <div className="hud-container">
       <div className="hud-top-left">
@@ -68,55 +138,8 @@ export function HUD({ gameRef }: { gameRef: React.MutableRefObject<Game | null> 
       </div>
 
       <div className="hud-bottom-right">
-        {/* M4 */}
-        <div className={activeWeapon === 1 ? "weapon-primary" : "weapon-secondary"}>
-          <div className={`weapon-box ${activeWeapon === 1 ? '' : 'small'}`}>
-            <img src={m4Icon} alt="M4" className="weapon-icon" />
-            <div className={`weapon-box-bottom-edge ${activeWeapon === 1 ? '' : 'hidden'}`}>
-              <div className="edge-left"></div>
-              <div className={`ammo-count ${isReloading ? 'reloading' : ''}`}>
-                {isReloading ? 'RELOADING' : (
-                  <>
-                    <span>{ammo}</span>
-                    <span className="slash">/</span>
-                    <span>{reserve}</span>
-                  </>
-                )}
-              </div>
-              <div className="edge-mid"></div>
-              <div className="weapon-name">M4</div>
-              <div className="edge-right"></div>
-            </div>
-            <div className="weapon-box-right-edge">
-              <div className="edge-top"></div>
-              <div className="keybind-number">1</div>
-              <div className="edge-bottom"></div>
-            </div>
-          </div>
-        </div>
-
-        {/* Pistol */}
-        <div className={activeWeapon === 2 ? "weapon-primary" : "weapon-secondary"}>
-          <div className={`weapon-box ${activeWeapon === 2 ? '' : 'small'}`}>
-            <span className="weapon-placeholder">Pistol</span>
-            <div className={`weapon-box-bottom-edge ${activeWeapon === 2 ? '' : 'hidden'}`}>
-              <div className="edge-left"></div>
-              <div className="ammo-count">
-                <span>15</span>
-                <span className="slash">/</span>
-                <span>60</span>
-              </div>
-              <div className="edge-mid"></div>
-              <div className="weapon-name">Pistol</div>
-              <div className="edge-right"></div>
-            </div>
-            <div className="weapon-box-right-edge">
-              <div className="edge-top"></div>
-              <div className="keybind-number">2</div>
-              <div className="edge-bottom"></div>
-            </div>
-          </div>
-        </div>
+        {renderWeaponBox('M4', 1, activeWeapon === 1, ammo, reserve, isReloading, displayPercent, transitionDuration, m4Icon)}
+        {renderWeaponBox('Pistol', 2, activeWeapon === 2, 75, 0, false, 1.0, '0.15s')}
       </div>
     </div>
   );

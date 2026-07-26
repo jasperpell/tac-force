@@ -14,6 +14,12 @@
   -moz-osx-font-smoothing: grayscale;
 }
 
+@property --ammo-percent {
+  syntax: '<number>';
+  initial-value: 1;
+  inherits: true;
+}
+
 body {
   margin: 0;
   padding: 0;
@@ -90,7 +96,7 @@ canvas {
 
 .weapon-box {
   background: rgba(0, 0, 0, 0.6);
-  border: 2px solid white;
+  border: 2px solid rgba(255, 255, 255, 0.15);
   border-bottom: none;
   border-right: none;
   border-radius: 0;
@@ -103,7 +109,7 @@ canvas {
   box-sizing: border-box;
   position: relative;
   margin-bottom: 2px;
-  transition: all 0.3s ease;
+  transition: all 0.3s ease, --ammo-percent var(--reload-duration, 0.15s) linear;
 }
 
 .weapon-box-bottom-edge {
@@ -125,7 +131,7 @@ canvas {
 
 .edge-left, .edge-right, .edge-mid {
   height: 2px;
-  background: white;
+  background: rgba(255, 255, 255, 0.15);
 }
 
 .edge-left, .edge-right {
@@ -139,15 +145,50 @@ canvas {
 .weapon-box.small {
   width: 120px;
   height: 60px;
-  border: 2px solid white;
+  border: 2px solid rgba(255, 255, 255, 0.15);
+  border-bottom: none;
   border-right: none;
   padding: 0.5rem;
 }
 
+.weapon-box-border-top {
+  position: absolute;
+  top: -2px;
+  left: 0;
+  right: 0;
+  height: 2px;
+}
+
+.weapon-box-border-left {
+  position: absolute;
+  top: -2px;
+  bottom: 0;
+  left: -2px;
+  width: 2px;
+}
+
+
+
+
+.edge-fill {
+  background: white;
+  width: 100%;
+  height: 100%;
+}
+
+.edge-left .edge-fill { transform-origin: right; transform: scaleX(clamp(0, (var(--ammo-percent) * 600 - 0) / 12, 1)); }
+.weapon-box-border-left .edge-fill { transform-origin: bottom; transform: scaleY(clamp(0, (var(--ammo-percent) * 600 - 12) / 118, 1)); }
+.weapon-box-border-top .edge-fill { transform-origin: left; transform: scaleX(clamp(0, (var(--ammo-percent) * 600 - 130) / 236, 1)); }
+.edge-top .edge-fill { transform-origin: top; transform: scaleY(clamp(0, (var(--ammo-percent) * 600 - 366) / 45, 1)); }
+.edge-bottom .edge-fill { transform-origin: top; transform: scaleY(clamp(0, (var(--ammo-percent) * 600 - 411) / 45, 1)); }
+.edge-right .edge-fill { transform-origin: right; transform: scaleX(clamp(0, (var(--ammo-percent) * 600 - 456) / 12, 1)); }
+.edge-mid .edge-fill { transform-origin: right; transform: scaleX(clamp(0, (var(--ammo-percent) * 600 - 468) / 132, 1)); }
+
+
 .weapon-box-right-edge {
   position: absolute;
   top: -2px;
-  bottom: -2px;
+  bottom: 0;
   right: -2px;
   width: 2px;
   display: flex;
@@ -156,9 +197,13 @@ canvas {
   justify-content: center;
 }
 
+.weapon-box.small .weapon-box-right-edge {
+  bottom: -2px;
+}
+
 .edge-top, .edge-bottom {
   width: 2px;
-  background: white;
+  background: rgba(255, 255, 255, 0.15);
   flex-grow: 1;
 }
 
@@ -169,7 +214,9 @@ canvas {
   font-weight: 700;
   line-height: 1;
   text-shadow: 1px 1px 2px rgba(0,0,0,0.8);
+  opacity: calc(0.15 + 0.85 * clamp(0, (var(--ammo-percent) - 0.685) * 1000, 1));
 }
+
 
 .weapon-placeholder {
   color: white;
@@ -191,6 +238,10 @@ canvas {
   line-height: 1;
   text-shadow: 1px 1px 2px rgba(0,0,0,0.8);
   white-space: nowrap;
+  opacity: calc(0.15 + 0.85 * clamp(0, (var(--ammo-percent) - 0.78) * 1000, 1));
+  max-width: 120px;
+  overflow: hidden;
+  transition: max-width 0.3s ease, padding 0.3s ease, opacity 0.3s ease;
 }
 
 .ammo-count {
@@ -204,18 +255,20 @@ canvas {
   line-height: 1;
   text-shadow: 1px 1px 2px rgba(0,0,0,0.8);
   white-space: nowrap;
+  opacity: calc(0.15 + 0.85 * clamp(0, var(--ammo-percent) * 1000, 1));
+  max-width: 120px;
+  overflow: hidden;
+  transition: max-width 0.3s ease, padding 0.3s ease, opacity 0.3s ease;
 }
 
-.ammo-count.reloading {
-  font-size: 1rem;
-  color: #aaa;
-  animation: pulse 1s infinite alternate;
+.weapon-box.small .ammo-count,
+.weapon-box.small .weapon-name {
+  max-width: 0px !important;
+  padding: 0 !important;
+  opacity: 0 !important;
 }
 
-@keyframes pulse {
-  0% { opacity: 0.5; }
-  100% { opacity: 1; }
-}
+
 
 .hud-bottom-left {
   position: absolute;

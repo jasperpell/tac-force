@@ -23,6 +23,9 @@ export class Player {
   lastShotTime: number = 0;
   fireRate: number = 0.1; // seconds between shots
   
+  reloadTimer: number = 0;
+  reloadDuration: number = 2.0;
+  
   // Stealth
   isADS: boolean = false;
   adsProgress: number = 0;
@@ -71,6 +74,17 @@ export class Player {
       this.adsProgress = Math.min(1, this.adsProgress + adsSpeed * dt);
     } else {
       this.adsProgress = Math.max(0, this.adsProgress - adsSpeed * dt);
+    }
+
+    if (this.isReloading) {
+      this.reloadTimer -= dt;
+      if (this.reloadTimer <= 0) {
+        const needed = this.maxAmmo - this.ammo;
+        const amountToReload = Math.min(needed, this.reserveAmmo);
+        this.ammo += amountToReload;
+        this.reserveAmmo -= amountToReload;
+        this.isReloading = false;
+      }
     }
     
     if (this.isADS && !wasADS) {
@@ -209,13 +223,7 @@ export class Player {
     if (this.isReloading || this.ammo === this.maxAmmo || this.reserveAmmo <= 0) return false;
     
     this.isReloading = true;
-    setTimeout(() => {
-      const needed = this.maxAmmo - this.ammo;
-      const amountToReload = Math.min(needed, this.reserveAmmo);
-      this.ammo += amountToReload;
-      this.reserveAmmo -= amountToReload;
-      this.isReloading = false;
-    }, 2000); // 2 second reload
+    this.reloadTimer = this.reloadDuration;
     return true;
   }
 }
