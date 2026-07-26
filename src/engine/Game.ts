@@ -5,7 +5,7 @@ import { Casing } from '../entities/Casing';
 import { Vector2 } from './Vector2';
 import { Raycaster } from './Raycaster';
 import type { LineSegment } from './Raycaster';
-import m4SvgUrl from '../assets/m4.svg';
+import m4SvgUrl from '../assets/m4_above.svg';
 import m4MagSvgUrl from '../assets/m4_magazine.svg';
 import m4MagLoadedSvgUrl from '../assets/m4_magazine_loaded.svg';
 import bulletNoCasingSvgUrl from '../assets/bullet_no_casing.svg';
