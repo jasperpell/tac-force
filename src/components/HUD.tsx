@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Game } from '../engine/Game';
+import { eventBus } from '../engine/EventBus';
 import { soundSystem } from '../engine/SoundSystem';
 import m4Icon from '../assets/m4.svg';
 
@@ -12,22 +13,47 @@ export function HUD({ gameRef }: { gameRef: React.MutableRefObject<Game | null> 
   const [activeWeapon, setActiveWeapon] = useState<1 | 2>(1);
   const [health, setHealth] = useState(100);
   const [maxHealth, setMaxHealth] = useState(100);
-  
+
+  // Sync initial state if game instance is ready
   useEffect(() => {
-    const interval = setInterval(() => {
-      if (gameRef.current) {
-        setAmmo(gameRef.current.player.ammo);
-        setMaxAmmo(gameRef.current.player.maxAmmo);
-        setReserve(gameRef.current.player.reserveAmmo);
-        setIsReloading(gameRef.current.player.isReloading);
-        setReloadDuration(gameRef.current.player.reloadDuration || 2);
-        setHealth(gameRef.current.player.health);
-        setMaxHealth(gameRef.current.player.maxHealth);
-      }
-    }, 100);
-    return () => clearInterval(interval);
+    if (gameRef.current) {
+      setAmmo(gameRef.current.player.ammo);
+      setMaxAmmo(gameRef.current.player.maxAmmo);
+      setReserve(gameRef.current.player.reserveAmmo);
+      setIsReloading(gameRef.current.player.isReloading);
+      setReloadDuration(gameRef.current.player.reloadDuration || 2);
+      setHealth(gameRef.current.player.health);
+      setMaxHealth(gameRef.current.player.maxHealth);
+    }
   }, [gameRef]);
 
+  // Event-driven reactive updates via EventBus (no setInterval polling!)
+  useEffect(() => {
+    const unbindAmmo = eventBus.on('weapon:ammoChanged', (data) => {
+      setAmmo(data.ammo);
+      setMaxAmmo(data.maxAmmo);
+      setReserve(data.reserveAmmo);
+      setIsReloading(data.isReloading);
+      setReloadDuration(data.reloadDuration);
+    });
+
+    const unbindHealth = eventBus.on('player:healthChanged', (data) => {
+      setHealth(data.health);
+      setMaxHealth(data.maxHealth);
+    });
+
+    const unbindWeaponSwitch = eventBus.on('weapon:switched', (data) => {
+      setActiveWeapon(data.activeWeapon);
+    });
+
+    return () => {
+      unbindAmmo();
+      unbindHealth();
+      unbindWeaponSwitch();
+    };
+  }, []);
+
+  // Keyboard weapon selection fallback listener
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === '1') setActiveWeapon(1);
@@ -56,7 +82,7 @@ export function HUD({ gameRef }: { gameRef: React.MutableRefObject<Game | null> 
   const currentPercent = maxAmmo > 0 ? Math.max(0, Math.min(1, ammo / maxAmmo)) : 0;
   const targetAmmo = ammo + Math.min(maxAmmo - ammo, reserve);
   const targetPercent = maxAmmo > 0 ? targetAmmo / maxAmmo : 0;
-  
+
   const displayPercent = isReloading ? targetPercent : currentPercent;
   const transitionDuration = isReloading ? `${reloadDuration}s` : '0.15s';
 
@@ -67,12 +93,20 @@ export function HUD({ gameRef }: { gameRef: React.MutableRefObject<Game | null> 
     currentAmmo: number,
     reserveAmmo: number,
     percent: number,
-    transitionDuration: string,
+    transitionDurationStr: string,
     icon?: string
   ) => {
     return (
-      <div className={isActive ? "weapon-primary" : "weapon-secondary"}>
-        <div className={`weapon-box ${isActive ? '' : 'small'}`} style={{ '--ammo-percent': percent, '--reload-duration': transitionDuration } as React.CSSProperties}>
+      <div className={isActive ? 'weapon-primary' : 'weapon-secondary'}>
+        <div
+          className={`weapon-box ${isActive ? '' : 'small'}`}
+          style={
+            {
+              '--ammo-percent': percent,
+              '--reload-duration': transitionDurationStr,
+            } as React.CSSProperties
+          }
+        >
           <div className="weapon-box-border-top">
             <div className="edge-fill"></div>
           </div>
@@ -88,7 +122,7 @@ export function HUD({ gameRef }: { gameRef: React.MutableRefObject<Game | null> 
           ) : (
             <span className="weapon-placeholder">{weaponName}</span>
           )}
-          
+
           <div className="weapon-box-bottom-edge">
             <div className="edge-left">
               <div className="edge-fill"></div>
@@ -122,17 +156,25 @@ export function HUD({ gameRef }: { gameRef: React.MutableRefObject<Game | null> 
     <div className="hud-container">
       <div className="hud-top-left">
         <div className="controls">
-          <span>WASD</span><span>Move</span>
-          <span>RMB</span><span>Aim</span>
-          <span>LMB</span><span>Shoot</span>
-          <span>R</span><span>Reload</span>
-          <span>H</span><span>Dev Mode</span>
+          <span>WASD</span>
+          <span>Move</span>
+          <span>RMB</span>
+          <span>Aim</span>
+          <span>LMB</span>
+          <span>Shoot</span>
+          <span>R</span>
+          <span>Reload</span>
+          <span>H</span>
+          <span>Dev Mode</span>
         </div>
       </div>
 
       <div className="hud-bottom-left">
         <div className="health-bar-container">
-          <div className="health-bar-fill" style={{ width: `${Math.max(0, Math.min(100, (health / maxHealth) * 100))}%` }}></div>
+          <div
+            className="health-bar-fill"
+            style={{ width: `${Math.max(0, Math.min(100, (health / maxHealth) * 100))}%` }}
+          ></div>
         </div>
       </div>
 
@@ -143,4 +185,3 @@ export function HUD({ gameRef }: { gameRef: React.MutableRefObject<Game | null> 
     </div>
   );
 }
-

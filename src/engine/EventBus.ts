@@ -1,0 +1,62 @@
+import { Vector2 } from './Vector2';
+
+export type GameEventMap = {
+  'bullet:fired': { position: Vector2; direction: Vector2; speed: number };
+  'player:damaged': { health: number; maxHealth: number; amount: number };
+  'player:healthChanged': { health: number; maxHealth: number };
+  'weapon:reloaded': { ammo: number; reserveAmmo: number };
+  'weapon:ammoChanged': {
+    ammo: number;
+    maxAmmo: number;
+    reserveAmmo: number;
+    isReloading: boolean;
+    reloadDuration: number;
+  };
+  'weapon:switched': { activeWeapon: 1 | 2 };
+  'game:devModeToggled': { devMode: boolean };
+  'game:interact': { position: Vector2 };
+};
+
+type EventKey = keyof GameEventMap;
+type EventCallback<K extends EventKey> = (data: GameEventMap[K]) => void;
+
+export class EventBus {
+  private listeners: { [K in EventKey]?: Array<EventCallback<K>> } = {};
+
+  on<K extends EventKey>(event: K, callback: EventCallback<K>): () => void {
+    if (!this.listeners[event]) {
+      this.listeners[event] = [];
+    }
+    (this.listeners[event] as Array<EventCallback<K>>).push(callback);
+
+    // Return unbind function for convenience
+    return () => this.off(event, callback);
+  }
+
+  off<K extends EventKey>(event: K, callback: EventCallback<K>): void {
+    const callbacks = this.listeners[event];
+    if (callbacks) {
+      this.listeners[event] = (callbacks as Array<EventCallback<K>>).filter(cb => cb !== callback) as any;
+    }
+  }
+
+  emit<K extends EventKey>(event: K, data: GameEventMap[K]): void {
+    const callbacks = this.listeners[event];
+    if (callbacks) {
+      callbacks.forEach(callback => callback(data));
+    }
+  }
+
+  once<K extends EventKey>(event: K, callback: EventCallback<K>): void {
+    const unbind = this.on(event, (data) => {
+      unbind();
+      callback(data);
+    });
+  }
+
+  clear(): void {
+    this.listeners = {};
+  }
+}
+
+export const eventBus = new EventBus();
