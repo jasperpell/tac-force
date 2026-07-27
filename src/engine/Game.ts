@@ -296,6 +296,9 @@ export class Game {
         }
 
         if (closestWall.isBreakable || closestWall.isDoor || closestWall.isWindow) {
+          if (closestWall.isDoor || closestWall.isBrokenDoor) {
+            this.map.applyBulletForceToDoor(closestWall, hitPos, bulletDir);
+          }
           let detachedChunks: any[] = [];
           
           if (closestWall.isWindow && closestWall.id) {

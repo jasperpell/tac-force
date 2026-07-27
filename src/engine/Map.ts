@@ -211,6 +211,39 @@ export class Map {
     }
   }
 
+  public applyBulletForceToDoor(seg: LineSegment, hitPos: Vector2, bulletDir: Vector2) {
+    const id = seg.id;
+    if (!id) return;
+
+    // Vector from hinge (p1) to hit point
+    const rx = hitPos.x - seg.p1.x;
+    const ry = hitPos.y - seg.p1.y;
+
+    // Force vector of bullet in direction of movement
+    const fx = bulletDir.x;
+    const fy = bulletDir.y;
+
+    // Torque = r x F
+    const torque = rx * fy - ry * fx;
+
+    // Scale factor for torque: bullet impulse force based on distance from hinge
+    const impulse = torque * 0.1;
+
+    this.doorAngularVelocity[id] = (this.doorAngularVelocity[id] || 0) + impulse;
+
+    // Ensure the door max swing allows swinging in the direction of impulse if closed or uninitialized
+    const currentAngle = this.doorCurrentAngles[id] || 0;
+    const sign = impulse >= 0 ? 1 : -1;
+
+    if (!this.doorMaxSwing[id] || Math.abs(currentAngle) < 0.05) {
+      this.doorMaxSwing[id] = sign * (Math.PI * 0.75);
+    } else if ((this.doorMaxSwing[id] > 0 && sign < 0) || (this.doorMaxSwing[id] < 0 && sign > 0)) {
+      if (Math.abs(currentAngle) < 0.2) {
+        this.doorMaxSwing[id] = sign * (Math.PI * 0.75);
+      }
+    }
+  }
+
   public damageWall(id: string, damage: number) {
     if (this.breakableHealth[id] !== undefined) {
       this.breakableHealth[id] -= damage;
