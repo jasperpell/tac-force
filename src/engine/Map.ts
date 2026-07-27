@@ -1,5 +1,5 @@
 import type { LineSegment } from './Raycaster';
-import { Raycaster } from './Raycaster';
+import { Raycaster, dentSegmentList } from './Raycaster';
 import type { SmallCabinetData, LargeCabinetData } from './MapGenerator';
 import { MapGenerator } from './MapGenerator';
 import { Vector2 } from './Vector2';
@@ -315,81 +315,7 @@ export class Map {
   }
 
   public dentWallChunk(seg: LineSegment, hitPos: Vector2, bulletDir: Vector2, radius: number = 12, depth: number = 10) {
-    const idx = this.allSegments.findIndex(s => s === seg);
-    if (idx === -1) return;
-
-    const isAnchor = (v: Vector2) => {
-      for (const s of this.allSegments) {
-        if (s.p1.distSq(v) < 0.01 || s.p2.distSq(v) < 0.01) {
-          if (s.p1.dist(s.p2) > 25) return true;
-        }
-      }
-      return false;
-    };
-
-    const len = seg.p1.dist(seg.p2);
-    
-    if (len > 25) {
-      // It's a long segment (original wall). Carve a localized chunk out of it.
-      this.allSegments.splice(idx, 1);
-      
-      const dir = seg.p2.sub(seg.p1).normalize();
-      const distHit = hitPos.dist(seg.p1);
-      
-      const split1EndDist = distHit - radius;
-      const split2StartDist = distHit + radius;
-      
-      let p1End = seg.p1;
-      let p2Start = seg.p2;
-      
-      if (split1EndDist > 2) {
-        p1End = seg.p1.add(dir.mul(split1EndDist));
-        this.allSegments.push({ ...seg, p1: seg.p1, p2: p1End, id: seg.id ? seg.id + '_a' : undefined });
-      }
-      if (split2StartDist < len - 2) {
-        p2Start = seg.p1.add(dir.mul(split2StartDist));
-        this.allSegments.push({ ...seg, p1: p2Start, p2: seg.p2, id: seg.id ? seg.id + '_b' : undefined });
-      }
-      
-      const dCenter = hitPos.add(bulletDir.mul(depth));
-      this.allSegments.push({ ...seg, p1: p1End, p2: dCenter, id: seg.id ? seg.id + '_c' : undefined });
-      this.allSegments.push({ ...seg, p1: dCenter, p2: p2Start, id: seg.id ? seg.id + '_d' : undefined });
-      return;
-    }
-    
-    // It's a short segment (already part of a dent). Push its closest non-anchor vertex.
-    const dist1 = seg.p1.dist(hitPos);
-    const dist2 = seg.p2.dist(hitPos);
-    
-    const candidates = [
-      { v: seg.p1, d: dist1 },
-      { v: seg.p2, d: dist2 }
-    ].sort((a, b) => a.d - b.d);
-    
-    let moved = false;
-    for (const cand of candidates) {
-      if (cand.d < radius && !isAnchor(cand.v)) {
-        const targetVertex = cand.v;
-        const newPos = targetVertex.add(bulletDir.mul(depth));
-        
-        for (const s of this.allSegments) {
-          if (s.p1.distSq(targetVertex) < 0.01) s.p1 = newPos;
-          if (s.p2.distSq(targetVertex) < 0.01) s.p2 = newPos;
-        }
-        moved = true;
-        break;
-      }
-    }
-    
-    if (!moved) {
-      // Both are anchors (or too far). Split it.
-      this.allSegments.splice(idx, 1);
-      const newVertex = hitPos.clone();
-      const newPos = newVertex.add(bulletDir.mul(depth));
-      
-      this.allSegments.push({ ...seg, p1: seg.p1, p2: newPos, id: seg.id ? seg.id + '_dent1' : undefined });
-      this.allSegments.push({ ...seg, p1: newPos, p2: seg.p2, id: seg.id ? seg.id + '_dent2' : undefined });
-    }
+    dentSegmentList(this.allSegments, seg, hitPos, bulletDir, radius, depth);
   }
   
   public interact(worldX: number, worldY: number, radius: number = 150) {

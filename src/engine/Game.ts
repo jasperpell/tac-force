@@ -242,16 +242,7 @@ export class Game {
       const gunTipDist = gunTipVec.mag();
       const bulletCollisionWalls = [...this.walls];
       for (const cab of this.largeCabinets) {
-        const cx = cab.pos.x;
-        const cy = cab.pos.y;
-        const hw = cab.w / 2;
-        const hh = cab.h / 2;
-        bulletCollisionWalls.push(
-          { p1: new Vector2(cx - hw, cy - hh), p2: new Vector2(cx + hw, cy - hh), isLargeCabinet: true },
-          { p1: new Vector2(cx + hw, cy - hh), p2: new Vector2(cx + hw, cy + hh), isLargeCabinet: true },
-          { p1: new Vector2(cx + hw, cy + hh), p2: new Vector2(cx - hw, cy + hh), isLargeCabinet: true },
-          { p1: new Vector2(cx - hw, cy + hh), p2: new Vector2(cx - hw, cy - hh), isLargeCabinet: true }
-        );
+        bulletCollisionWalls.push(...cab.getSegments());
       }
 
       if (gunTipDist > 0) {
@@ -361,6 +352,12 @@ export class Game {
               
               this.debrisList.push(debris);
             }
+          }
+        } else if (closestWall.isLargeCabinet && closestWall.cabinet) {
+          const cab = closestWall.cabinet as LargeCabinet;
+          const localSeg = closestWall.localSeg;
+          if (cab && localSeg) {
+            cab.dent(localSeg, hitPos, bulletDir, 1, 1);
           }
         } else if (!closestWall.isDoor) {
           this.map.dentWallChunk(closestWall, hitPos, bulletDir, 1, 1); // minimal radius (1) and depth (1)
@@ -746,7 +743,10 @@ export class Game {
     ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
     
     const eyePos = this.player.pos.add(this.player.dir.mul(this.player.radius * 0.5));
-    const visionWalls = this.walls.filter(w => !w.isWindow);
+    const visionWalls = [...this.walls.filter(w => !w.isWindow)];
+    for (const cab of this.largeCabinets) {
+      visionWalls.push(...cab.getVisionSegments(eyePos));
+    }
     const fovPoly = Raycaster.getVisibilityPolygon(eyePos, visionWalls);
     
     // 1. Update persistent memory mask
@@ -1115,7 +1115,12 @@ export class Game {
       ctx.closePath();
       ctx.clip();
       
-      const flashPoly = Raycaster.getVisibilityPolygon(new Vector2(gunTipX, gunTipY), this.walls);
+      const gunTipVec2 = new Vector2(gunTipX, gunTipY);
+      const flashWalls = [...this.walls];
+      for (const cab of this.largeCabinets) {
+        flashWalls.push(...cab.getVisionSegments(gunTipVec2));
+      }
+      const flashPoly = Raycaster.getVisibilityPolygon(gunTipVec2, flashWalls);
       
       if (flashPoly.length > 0) {
         ctx.beginPath();

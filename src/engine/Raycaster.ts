@@ -13,7 +13,140 @@ export type LineSegment = {
   isWindow?: boolean;
   hasHandle?: boolean;
   isLargeCabinet?: boolean;
+  cabinet?: any;
+  localSeg?: LineSegment;
+  sideTag?: 'top' | 'right' | 'bottom' | 'left';
 };
+
+export function clampVertexBySide(
+  v: Vector2,
+  sideTag: 'top' | 'right' | 'bottom' | 'left' | undefined,
+  hw?: number,
+  hh?: number,
+  maxDepth?: number
+): Vector2 {
+  if (!sideTag || hw === undefined || hh === undefined || maxDepth === undefined) return v;
+  let x = v.x;
+  let y = v.y;
+
+  if (sideTag === 'top') {
+    y = Math.max(-hh, Math.min(-hh + maxDepth, y));
+    x = Math.max(-hw, Math.min(hw, x));
+  } else if (sideTag === 'bottom') {
+    y = Math.min(hh, Math.max(hh - maxDepth, y));
+    x = Math.max(-hw, Math.min(hw, x));
+  } else if (sideTag === 'left') {
+    x = Math.max(-hw, Math.min(-hw + maxDepth, x));
+    y = Math.max(-hh, Math.min(hh, y));
+  } else if (sideTag === 'right') {
+    x = Math.min(hw, Math.max(hw - maxDepth, x));
+    y = Math.max(-hh, Math.min(hh, y));
+  }
+
+  return new Vector2(x, y);
+}
+
+export function dentSegmentList(
+  segments: LineSegment[],
+  seg: LineSegment,
+  hitPos: Vector2,
+  bulletDir: Vector2,
+  radius: number = 12,
+  depth: number = 10,
+  hw?: number,
+  hh?: number,
+  maxDepth?: number
+): boolean {
+  const idx = segments.findIndex(s => s === seg || (s.id && seg.id && s.id === seg.id));
+  if (idx === -1) return false;
+
+  const isAnchor = (v: Vector2) => {
+    for (const s of segments) {
+      if (s.p1.distSq(v) < 0.01 || s.p2.distSq(v) < 0.01) {
+        if (s.p1.dist(s.p2) > 15) return true;
+      }
+    }
+    return false;
+  };
+
+  const len = seg.p1.dist(seg.p2);
+  
+  if (len > 15) {
+    const originalSeg = segments[idx];
+    segments.splice(idx, 1);
+    
+    const dir = seg.p2.sub(seg.p1).normalize();
+    const distHit = hitPos.dist(seg.p1);
+    
+    const split1EndDist = distHit - radius;
+    const split2StartDist = distHit + radius;
+    
+    let p1End = seg.p1;
+    let p2Start = seg.p2;
+    
+    const newSegs: LineSegment[] = [];
+
+    if (split1EndDist > 1) {
+      p1End = seg.p1.add(dir.mul(split1EndDist));
+      newSegs.push({ ...originalSeg, p1: seg.p1, p2: p1End, id: originalSeg.id ? originalSeg.id + '_a' : undefined });
+    }
+    if (split2StartDist < len - 1) {
+      p2Start = seg.p1.add(dir.mul(split2StartDist));
+    }
+    
+    let dCenter = hitPos.add(bulletDir.mul(depth));
+    dCenter = clampVertexBySide(dCenter, originalSeg.sideTag, hw, hh, maxDepth);
+
+    newSegs.push({ ...originalSeg, p1: p1End, p2: dCenter, id: originalSeg.id ? originalSeg.id + '_c' : undefined });
+    newSegs.push({ ...originalSeg, p1: dCenter, p2: p2Start, id: originalSeg.id ? originalSeg.id + '_d' : undefined });
+    
+    if (split2StartDist < len - 1) {
+      newSegs.push({ ...originalSeg, p1: p2Start, p2: seg.p2, id: originalSeg.id ? originalSeg.id + '_b' : undefined });
+    }
+    
+    segments.splice(idx, 0, ...newSegs);
+    return true;
+  }
+  
+  // Short segment (already part of a dent). Push closest non-anchor vertex.
+  const dist1 = seg.p1.dist(hitPos);
+  const dist2 = seg.p2.dist(hitPos);
+  
+  const candidates = [
+    { v: seg.p1, d: dist1 },
+    { v: seg.p2, d: dist2 }
+  ].sort((a, b) => a.d - b.d);
+  
+  let moved = false;
+  for (const cand of candidates) {
+    if (cand.d < radius + 2 && !isAnchor(cand.v)) {
+      const targetVertex = cand.v;
+      let newPos = targetVertex.add(bulletDir.mul(depth));
+      newPos = clampVertexBySide(newPos, seg.sideTag, hw, hh, maxDepth);
+      
+      for (const s of segments) {
+        if (s.p1.distSq(targetVertex) < 0.01) s.p1 = newPos;
+        if (s.p2.distSq(targetVertex) < 0.01) s.p2 = newPos;
+      }
+      moved = true;
+      break;
+    }
+  }
+  
+  if (!moved && len >= 3) {
+    // Both are anchors (or too far). Split it if length >= 3.
+    const originalSeg = segments[idx];
+    segments.splice(idx, 1);
+    let newPos = hitPos.add(bulletDir.mul(depth));
+    newPos = clampVertexBySide(newPos, originalSeg.sideTag, hw, hh, maxDepth);
+    
+    segments.splice(idx, 0,
+      { ...originalSeg, p1: seg.p1, p2: newPos, id: originalSeg.id ? originalSeg.id + '_dent1' : undefined },
+      { ...originalSeg, p1: newPos, p2: seg.p2, id: originalSeg.id ? originalSeg.id + '_dent2' : undefined }
+    );
+  }
+  return true;
+}
 
 export type Intersection = {
   x: number;

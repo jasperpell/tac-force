@@ -1,5 +1,6 @@
 import { Vector2 } from '../engine/Vector2';
 import type { LineSegment } from '../engine/Raycaster';
+import { dentSegmentList } from '../engine/Raycaster';
 import type { Player } from './Player';
 
 export class LargeCabinet {
@@ -8,6 +9,7 @@ export class LargeCabinet {
   w: number;
   h: number;
   wallSide: number;
+  localSegments: LineSegment[];
 
   constructor(x: number, y: number, w: number, h: number, wallSide: number = 0) {
     this.pos = new Vector2(x + w / 2, y + h / 2); // store center
@@ -15,6 +17,43 @@ export class LargeCabinet {
     this.w = w;
     this.h = h;
     this.wallSide = wallSide;
+
+    const hw = w / 2;
+    const hh = h / 2;
+    this.localSegments = [
+      { p1: new Vector2(-hw, -hh), p2: new Vector2(hw, -hh), isLargeCabinet: true, sideTag: 'top' },
+      { p1: new Vector2(hw, -hh), p2: new Vector2(hw, hh), isLargeCabinet: true, sideTag: 'right' },
+      { p1: new Vector2(hw, hh), p2: new Vector2(-hw, hh), isLargeCabinet: true, sideTag: 'bottom' },
+      { p1: new Vector2(-hw, hh), p2: new Vector2(-hw, -hh), isLargeCabinet: true, sideTag: 'left' }
+    ];
+  }
+
+  getSegments(): LineSegment[] {
+    return this.localSegments.map(s => ({
+      p1: s.p1.add(this.pos),
+      p2: s.p2.add(this.pos),
+      isLargeCabinet: true,
+      cabinet: this,
+      localSeg: s,
+      sideTag: s.sideTag
+    }));
+  }
+
+  getVisionSegments(eyePos: Vector2): LineSegment[] {
+    const dirFromEye = eyePos.sub(this.pos);
+    return this.getSegments().filter(s => {
+      const mid = s.p1.add(s.p2).mul(0.5);
+      const dirFromCenter = mid.sub(this.pos);
+      return dirFromCenter.dot(dirFromEye) <= 0;
+    });
+  }
+
+  dent(localSeg: LineSegment, hitPos: Vector2, bulletDir: Vector2, radius: number = 1, depth: number = 1) {
+    const localHitPos = hitPos.sub(this.pos);
+    const hw = this.w / 2;
+    const hh = this.h / 2;
+    const maxDepth = Math.min(4, Math.min(hw, hh) * 0.25);
+    dentSegmentList(this.localSegments, localSeg, localHitPos, bulletDir, radius, depth, hw, hh, maxDepth);
   }
 
   update(_dt: number, walls: LineSegment[], player: Player) {
@@ -100,12 +139,22 @@ export class LargeCabinet {
 
   draw(ctx: CanvasRenderingContext2D, isDim: boolean = false, isDevMode: boolean = false) {
     ctx.fillStyle = isDim ? '#78746a' : '#D3CDBB'; // cabinet color
-    ctx.fillRect(this.pos.x - this.w / 2, this.pos.y - this.h / 2, this.w, this.h);
-    
-    // Draw some cabinet details (like a handle or drawer lines)
     ctx.strokeStyle = isDim ? '#504d46' : '#a09b8c';
     ctx.lineWidth = 1;
-    ctx.strokeRect(this.pos.x - this.w / 2, this.pos.y - this.h / 2, this.w, this.h);
+
+    ctx.beginPath();
+    if (this.localSegments.length > 0) {
+      ctx.moveTo(this.pos.x + this.localSegments[0].p1.x, this.pos.y + this.localSegments[0].p1.y);
+      for (let i = 0; i < this.localSegments.length; i++) {
+        const p2 = this.localSegments[i].p2;
+        ctx.lineTo(this.pos.x + p2.x, this.pos.y + p2.y);
+      }
+    } else {
+      ctx.rect(this.pos.x - this.w / 2, this.pos.y - this.h / 2, this.w, this.h);
+    }
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
     
     // Draw I-shaped handles on the FRONT edge (facing away from the wall into the room)
     const handleColor = isDim ? '#606060' : '#d0d0d0';
@@ -173,17 +222,17 @@ export class LargeCabinet {
     if (isDevMode) {
       ctx.save();
       const lines = this.name.split('\n');
-      ctx.font = '5px monospace';
+      ctx.font = '4.5px sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillStyle = isDim ? '#404040' : '#505050';
 
-      const lineHeight = 8;
+      const lineHeight = 7;
       const totalHeight = lines.length * lineHeight;
       const startY = this.pos.y - totalHeight / 2 + lineHeight / 2;
 
       // Add padding to constrain text within cabinet bounds
-      const padding = 4;
+      const padding = 1.5;
       const maxWidth = this.w - padding * 2;
 
       for (let i = 0; i < lines.length; i++) {

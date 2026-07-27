@@ -93,7 +93,7 @@ export class SmallCabinet {
 
   get name(): string {
     const is2x1 = Math.max(this.w, this.h) > 30;
-    return is2x1 ? "Low\nCabinet 2" : "Low\nCabinet 1";
+    return is2x1 ? "Low\nCabinet\n2" : "Low\nCabinet\n1";
   }
 
   draw(ctx: CanvasRenderingContext2D, isDim: boolean = false, isDevMode: boolean = false) {
@@ -179,17 +179,17 @@ export class SmallCabinet {
     if (isDevMode) {
       ctx.save();
       const lines = this.name.split('\n');
-      ctx.font = '5px monospace';
+      ctx.font = '4.5px sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillStyle = isDim ? '#404040' : '#505050';
 
-      const lineHeight = 8;
+      const lineHeight = 5;
       const totalHeight = lines.length * lineHeight;
       const startY = this.pos.y - totalHeight / 2 + lineHeight / 2;
 
       // Add padding to constrain text within cabinet bounds
-      const padding = 4;
+      const padding = 1.5;
       const maxWidth = this.w - padding * 2;
 
       for (let i = 0; i < lines.length; i++) {
