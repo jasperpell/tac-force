@@ -382,13 +382,10 @@ export class RenderSystem {
       if (state.pickupAnimations) {
         for (const anim of state.pickupAnimations) {
           ctx.save();
-          if (anim.elapsedTime > anim.phase1Duration) {
-            const t = (anim.elapsedTime - anim.phase1Duration) / anim.phase2Duration;
-            const scale = 1.0 - t * 0.6;
-            const alpha = 1.0 - t;
-            ctx.globalAlpha = alpha;
+          if (anim.alpha < 1.0 || anim.scale < 1.0) {
+            ctx.globalAlpha = anim.alpha;
             ctx.translate(anim.handPos.x, anim.handPos.y);
-            ctx.scale(scale, scale);
+            ctx.scale(anim.scale, anim.scale);
             ctx.translate(-anim.handPos.x, -anim.handPos.y);
           }
           anim.cash.draw(ctx);
