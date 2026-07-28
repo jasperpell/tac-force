@@ -16,6 +16,15 @@ export class Debris {
   isDoorDebris: boolean = false;
   hasHandle: boolean = false;
 
+  static dimColor(hex: string): string {
+    const r = parseInt(hex.slice(1, 3), 16);
+    const g = parseInt(hex.slice(3, 5), 16);
+    const b = parseInt(hex.slice(5, 7), 16);
+    const f = 0.45;
+    const toHex = (v: number) => Math.round(v * f).toString(16).padStart(2, '0');
+    return `#${toHex(r)}${toHex(g)}${toHex(b)}`;
+  }
+
   constructor(pos: Vector2, vel: Vector2, size: number = 2, color?: string, customVertices?: Vector2[], hasHandle?: boolean) {
     this.pos = pos;
     this.vel = vel;
@@ -175,8 +184,8 @@ export class Debris {
         }
       }
     } else {
-      ctx.fillStyle = this.color;
-      ctx.strokeStyle = '#1b1b1b';
+      ctx.fillStyle = isDim ? Debris.dimColor(this.color) : this.color;
+      ctx.strokeStyle = isDim ? '#0e0e0e' : '#1b1b1b';
       ctx.lineWidth = 0.5;
 
       ctx.beginPath();

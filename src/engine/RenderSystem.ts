@@ -502,18 +502,17 @@ export class RenderSystem {
       cab.draw(ctx, true, state.devMode);
     }
 
-    ctx.globalAlpha = 0.4;
     for (const debris of state.debrisList) {
       debris.draw(ctx, true);
     }
     for (const casing of state.casings) {
-      casing.draw(ctx);
+      casing.draw(ctx, true);
     }
     for (const mag of state.magazines) {
-      mag.draw(ctx);
+      mag.draw(ctx, true);
     }
     for (const cash of state.cashes) {
-      cash.draw(ctx);
+      cash.draw(ctx, true);
     }
     // Only the last position the player actually saw an enemy at is remembered in
     // the fog of war - never its true live position while out of sight.
@@ -521,7 +520,6 @@ export class RenderSystem {
       if (!enemy.lastSeenPos) continue;
       this.drawCharacter(ctx, enemy.lastSeenPos, enemy.lastSeenAngle, 0, 0, 0, 'memory', 0, null, true);
     }
-    ctx.globalAlpha = 1.0;
 
     ctx.restore();
 

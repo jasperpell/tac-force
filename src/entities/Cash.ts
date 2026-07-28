@@ -121,39 +121,39 @@ export class Cash {
     }
   }
 
-  private drawSingleBill(ctx: CanvasRenderingContext2D, width: number, height: number) {
+  private drawSingleBill(ctx: CanvasRenderingContext2D, width: number, height: number, isDim: boolean = false) {
     // Drop shadow
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.35)';
+    ctx.fillStyle = isDim ? 'rgba(0, 0, 0, 0.5)' : 'rgba(0, 0, 0, 0.35)';
     ctx.fillRect(-width / 2 + 0.6, -height / 2 + 0.6, width, height);
 
     // Outer dark green bill border
-    ctx.fillStyle = '#1c3b17';
+    ctx.fillStyle = isDim ? '#0e1e0b' : '#1c3b17';
     ctx.fillRect(-width / 2, -height / 2, width, height);
 
     // Main bill body - US dollar bill green
     const pad = 0.6;
-    ctx.fillStyle = '#6b9e58';
+    ctx.fillStyle = isDim ? '#3a5530' : '#6b9e58';
     ctx.fillRect(-width / 2 + pad, -height / 2 + pad, width - pad * 2, height - pad * 2);
 
     // Inner fine border line
-    ctx.strokeStyle = '#2d5423';
+    ctx.strokeStyle = isDim ? '#1a2e16' : '#2d5423';
     ctx.lineWidth = 0.4;
     ctx.strokeRect(-width / 2 + pad + 0.3, -height / 2 + pad + 0.3, width - (pad + 0.3) * 2, height - (pad + 0.3) * 2);
 
     // Center oval portrait frame
-    ctx.fillStyle = '#2d5423';
+    ctx.fillStyle = isDim ? '#1a2e16' : '#2d5423';
     ctx.beginPath();
     ctx.ellipse(0, 0, width * 0.18, height * 0.32, 0, 0, Math.PI * 2);
     ctx.fill();
 
     // Center head silhouette / inner portrait
-    ctx.fillStyle = '#85ba71';
+    ctx.fillStyle = isDim ? '#4a6b3e' : '#85ba71';
     ctx.beginPath();
     ctx.ellipse(0, 0, width * 0.12, height * 0.22, 0, 0, Math.PI * 2);
     ctx.fill();
 
     // Corner dollar marks
-    ctx.fillStyle = '#1c3b17';
+    ctx.fillStyle = isDim ? '#0e1e0b' : '#1c3b17';
     const cx = width / 2 - 1.2;
     const cy = height / 2 - 1.0;
 
@@ -198,7 +198,7 @@ export class Cash {
     ctx.restore();
   }
 
-  draw(ctx: CanvasRenderingContext2D) {
+  draw(ctx: CanvasRenderingContext2D, isDim: boolean = false) {
     ctx.save();
     ctx.translate(this.pos.x, this.pos.y);
     ctx.rotate(this.rotation);
@@ -210,7 +210,7 @@ export class Cash {
       ctx.save();
       ctx.translate(bill.offset.x, bill.offset.y);
       ctx.rotate(bill.angle);
-      this.drawSingleBill(ctx, billWidth, billHeight);
+      this.drawSingleBill(ctx, billWidth, billHeight, isDim);
       ctx.restore();
     }
 

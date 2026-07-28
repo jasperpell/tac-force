@@ -75,13 +75,12 @@ export class MagazineDrop {
     this.rotationSpeed *= Math.max(0, 1 - this.friction * dt);
   }
 
-  draw(ctx: CanvasRenderingContext2D) {
+  draw(ctx: CanvasRenderingContext2D, isDim: boolean = false) {
     ctx.save();
+    if (isDim) ctx.filter = 'brightness(0.45)';
     ctx.translate(this.pos.x, this.pos.y);
     ctx.rotate(this.rotation);
-    
-    // The magazine SVGs are 100x120. Scale them down significantly
-    // e.g. width=12, height=15
+
     const drawWidth = 12;
     const drawHeight = 15;
     ctx.drawImage(this.image, -drawWidth / 2, -drawHeight / 2, drawWidth, drawHeight);
