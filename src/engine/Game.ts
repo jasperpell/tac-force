@@ -11,7 +11,7 @@ import casingSvgUrl from '../assets/casing.svg';
 import { MagazineDrop } from '../entities/MagazineDrop';
 import { SmallCabinet } from '../entities/SmallCabinet';
 import { LargeCabinet } from '../entities/LargeCabinet';
-import { Cash } from '../entities/Cash';
+import { Cash, CashPickupAnimation } from '../entities/Cash';
 import { soundSystem } from './SoundSystem';
 import { Map } from './Map';
 import { eventBus } from './EventBus';
@@ -28,6 +28,7 @@ export class Game {
   smallCabinets: SmallCabinet[] = [];
   largeCabinets: LargeCabinet[] = [];
   cashes: Cash[] = [];
+  pickupAnimations: CashPickupAnimation[] = [];
   walls: LineSegment[] = [];
   map: Map;
 
@@ -114,19 +115,12 @@ export class Game {
   }
 
   pickupCash() {
-    let pickedUpCount = 0;
-    this.cashes = this.cashes.filter((cash) => {
-      if (cash.isPlayerNearby) {
-        this.player.money += cash.getValue();
-        pickedUpCount++;
-        return false; // Despawn cash
+    const nearbyCashes = this.cashes.filter(cash => cash.isPlayerNearby);
+    if (nearbyCashes.length > 0) {
+      for (const cash of nearbyCashes) {
+        this.pickupAnimations.push(new CashPickupAnimation(cash));
       }
-      return true;
-    });
-
-    if (pickedUpCount > 0) {
-      soundSystem.playCashPickup();
-      eventBus.emit('player:moneyChanged', { money: this.player.money });
+      this.cashes = this.cashes.filter(cash => !cash.isPlayerNearby);
     }
   }
 
@@ -531,6 +525,42 @@ export class Game {
       cash.update(dt, this.player, this.walls, this.largeCabinets);
     }
 
+    // Calculate default left hand position
+    const playerAngle = this.player.playerAngle;
+    const p = this.player.adsProgress;
+    const gunPivotOffsetX = 8 * p;
+    const gunPivotOffsetY = 8.5 * (1 - p);
+
+    const cosA = Math.cos(playerAngle);
+    const sinA = Math.sin(playerAngle);
+
+    const gunWorldX = this.player.pos.x + gunPivotOffsetX * cosA - gunPivotOffsetY * sinA;
+    const gunWorldY = this.player.pos.y + gunPivotOffsetX * sinA + gunPivotOffsetY * cosA;
+
+    const gunAngle = this.player.gunAngle;
+    const recoilKickBack = this.visualRecoil * 5;
+    const totalPushBack = this.player.gunPushBack + recoilKickBack;
+    const recoiledGunWorldX = gunWorldX + Math.cos(gunAngle) * -totalPushBack;
+    const recoiledGunWorldY = gunWorldY + Math.sin(gunAngle) * -totalPushBack;
+
+    const offHandY = -1 * (1 - p);
+    const cosG = Math.cos(gunAngle);
+    const sinG = Math.sin(gunAngle);
+    const defaultLeftHandPos = new Vector2(
+      recoiledGunWorldX + 16 * cosG - offHandY * sinG,
+      recoiledGunWorldY + 16 * sinG + offHandY * cosG
+    );
+
+    for (const anim of this.pickupAnimations) {
+      anim.update(dt, this.player.pos, defaultLeftHandPos, gunAngle);
+      if (anim.isComplete) {
+        this.player.money += anim.cash.getValue();
+        soundSystem.playCashPickup();
+        eventBus.emit('player:moneyChanged', { money: this.player.money });
+      }
+    }
+    this.pickupAnimations = this.pickupAnimations.filter(anim => !anim.isComplete);
+
     // Entity vs Entity Collisions
     const physEntities: { obj: any; radius: number; mass: number }[] = [];
     for (const d of this.debrisList) physEntities.push({ obj: d, radius: d.size, mass: d.size * d.size });
@@ -607,6 +637,7 @@ export class Game {
         visualRecoil: this.visualRecoil,
         devMode: this.devMode,
         accuracyAngle: this.getAccuracyAngle(),
+        pickupAnimations: this.pickupAnimations,
       },
       alpha
     );

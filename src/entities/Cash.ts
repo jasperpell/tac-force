@@ -208,3 +208,74 @@ export class Cash {
     }
   }
 }
+
+export class CashPickupAnimation {
+  cash: Cash;
+  elapsedTime: number = 0;
+  duration: number = 0.5; // seconds
+  phase1Duration: number = 0.25; // reaching out
+  phase2Duration: number = 0.25; // returning
+
+  handPos: Vector2;
+  isComplete: boolean = false;
+  initialCashPos: Vector2;
+  controlPoint: Vector2 | null = null;
+
+  constructor(cash: Cash) {
+    this.cash = cash;
+    this.initialCashPos = new Vector2(cash.pos.x, cash.pos.y);
+    this.handPos = new Vector2(cash.pos.x, cash.pos.y);
+    this.cash.isPlayerNearby = false; // Disable tooltip/interaction during animation
+  }
+
+  update(dt: number, playerPos: Vector2, defaultLeftHandPos: Vector2, gunAngle: number) {
+    this.elapsedTime += dt;
+    if (this.elapsedTime >= this.duration) {
+      this.elapsedTime = this.duration;
+      this.isComplete = true;
+    }
+
+    if (this.elapsedTime <= this.phase1Duration) {
+      // Phase 1: Reaching out from defaultLeftHandPos to initialCashPos
+      const t = this.elapsedTime / this.phase1Duration;
+
+      const P_start = defaultLeftHandPos;
+      const P_end = this.initialCashPos;
+
+      if (!this.controlPoint) {
+        const P_mid = P_start.add(P_end).mul(0.5);
+        const v = P_end.sub(P_start);
+        const leftDir = new Vector2(-Math.sin(gunAngle), Math.cos(gunAngle));
+        let perp = new Vector2(-v.y, v.x);
+        if (perp.magSq() > 0) {
+          perp = perp.normalize();
+          if (perp.dot(leftDir) < 0) {
+            perp = perp.mul(-1);
+          }
+        }
+        const bulgeDist = Math.min(v.mag() * 0.4, 40);
+        this.controlPoint = P_mid.add(perp.mul(bulgeDist));
+      }
+
+      // Quadratic Bezier interpolation
+      this.handPos = P_start.mul((1 - t) * (1 - t))
+        .add(this.controlPoint.mul(2 * (1 - t) * t))
+        .add(P_end.mul(t * t));
+
+      // Keep cash at original position
+      this.cash.pos = this.initialCashPos;
+    } else {
+      // Phase 2: Returning from initialCashPos to playerPos
+      const t = (this.elapsedTime - this.phase1Duration) / this.phase2Duration;
+
+      const P_start = this.initialCashPos;
+      const P_end = playerPos;
+
+      // Straight line interpolation
+      this.handPos = P_start.mul(1 - t).add(P_end.mul(t));
+
+      // Attach cash to hand
+      this.cash.pos = new Vector2(this.handPos.x, this.handPos.y);
+    }
+  }
+}

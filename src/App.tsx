@@ -23,12 +23,14 @@ function App() {
     // Start Game
     const game = new Game(canvasRef.current);
     gameRef.current = game;
+    (window as any).game = game;
     game.start();
 
     return () => {
       window.removeEventListener('resize', resize);
       game.stop();
       gameRef.current = null;
+      delete (window as any).game;
     };
   }, []);
 

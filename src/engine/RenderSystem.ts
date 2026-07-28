@@ -5,7 +5,7 @@ import { Casing } from '../entities/Casing';
 import { MagazineDrop } from '../entities/MagazineDrop';
 import { SmallCabinet } from '../entities/SmallCabinet';
 import { LargeCabinet } from '../entities/LargeCabinet';
-import { Cash } from '../entities/Cash';
+import { Cash, CashPickupAnimation } from '../entities/Cash';
 import { Vector2 } from './Vector2';
 import { Raycaster } from './Raycaster';
 import type { LineSegment } from './Raycaster';
@@ -28,6 +28,7 @@ export interface RenderState {
   visualRecoil: number;
   devMode: boolean;
   accuracyAngle: number;
+  pickupAnimations: CashPickupAnimation[];
 }
 
 export class RenderSystem {
@@ -378,6 +379,29 @@ export class RenderSystem {
         cash.draw(ctx);
       }
 
+      if (state.pickupAnimations) {
+        for (const anim of state.pickupAnimations) {
+          ctx.save();
+          if (anim.elapsedTime > anim.phase1Duration) {
+            const t = (anim.elapsedTime - anim.phase1Duration) / anim.phase2Duration;
+            const scale = 1.0 - t * 0.6;
+            const alpha = 1.0 - t;
+            ctx.globalAlpha = alpha;
+            ctx.translate(anim.handPos.x, anim.handPos.y);
+            ctx.scale(scale, scale);
+            ctx.translate(-anim.handPos.x, -anim.handPos.y);
+          }
+          anim.cash.draw(ctx);
+          ctx.restore();
+
+          // Draw the animated left hand
+          ctx.fillStyle = '#ffffff';
+          ctx.beginPath();
+          ctx.arc(anim.handPos.x, anim.handPos.y, 2.5, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+
       ctx.restore();
     }
 
@@ -423,11 +447,15 @@ export class RenderSystem {
     const imgW = 1200 * scale * lengthScale;
     const imgH = 800 * scale;
 
+    const hasPickupAnim = state.pickupAnimations && state.pickupAnimations.length > 0;
+
     ctx.fillStyle = '#ffffff';
-    ctx.beginPath();
-    const offHandY = -1 * (1 - p);
-    ctx.arc(16, offHandY, 2.5, 0, Math.PI * 2);
-    ctx.fill();
+    if (!hasPickupAnim) {
+      ctx.beginPath();
+      const offHandY = -1 * (1 - p);
+      ctx.arc(16, offHandY, 2.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
 
     ctx.beginPath();
     ctx.arc(6, 0, 2.5, 0, Math.PI * 2);
