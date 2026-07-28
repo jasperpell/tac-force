@@ -1,4 +1,5 @@
 import { Player } from '../entities/Player';
+import { Enemy } from '../entities/Enemy';
 import { Bullet } from '../entities/Bullet';
 import { Debris } from '../entities/Debris';
 import { Casing } from '../entities/Casing';
@@ -11,7 +12,7 @@ import casingSvgUrl from '../assets/casing.svg';
 import { MagazineDrop } from '../entities/MagazineDrop';
 import { SmallCabinet } from '../entities/SmallCabinet';
 import { LargeCabinet } from '../entities/LargeCabinet';
-import { Cash } from '../entities/Cash';
+import { Cash, isPointInFOV } from '../entities/Cash';
 import { soundSystem } from './SoundSystem';
 import { Map } from './Map';
 import { eventBus } from './EventBus';
@@ -21,6 +22,7 @@ import { RenderSystem } from './RenderSystem';
 
 export class Game {
   player: Player;
+  enemies: Enemy[] = [];
   bullets: Bullet[] = [];
   debrisList: Debris[] = [];
   casings: Casing[] = [];
@@ -110,6 +112,35 @@ export class Game {
       const cashX = spawnMinX + Math.random() * (spawnMaxX - spawnMinX);
       const cashY = spawnMinY + Math.random() * (spawnMaxY - spawnMinY);
       this.cashes.push(new Cash(new Vector2(cashX, cashY)));
+    }
+
+    // Spawn a handful of wandering enemies at random positions across the facility,
+    // avoiding the player's spawn room.
+    const enemyCount = 12;
+    const enemyMargin = 0.8 * this.map.tileSize;
+    const mapMinX = enemyMargin;
+    const mapMaxX = this.map.width * this.map.tileSize - enemyMargin;
+    const mapMinY = enemyMargin;
+    const mapMaxY = this.map.height * this.map.tileSize - enemyMargin;
+
+    const noSpawnMinX = this.map.spawnRoom.x * this.map.tileSize;
+    const noSpawnMaxX = (this.map.spawnRoom.x + this.map.spawnRoom.w) * this.map.tileSize;
+    const noSpawnMinY = this.map.spawnRoom.y * this.map.tileSize;
+    const noSpawnMaxY = (this.map.spawnRoom.y + this.map.spawnRoom.h) * this.map.tileSize;
+
+    for (let i = 0; i < enemyCount; i++) {
+      let ex = 0;
+      let ey = 0;
+      let attempts = 0;
+      do {
+        ex = mapMinX + Math.random() * (mapMaxX - mapMinX);
+        ey = mapMinY + Math.random() * (mapMaxY - mapMinY);
+        attempts++;
+      } while (
+        ex > noSpawnMinX && ex < noSpawnMaxX && ey > noSpawnMinY && ey < noSpawnMaxY &&
+        attempts < 50
+      );
+      this.enemies.push(new Enemy(ex, ey));
     }
 
     this.setupEvents();
@@ -386,6 +417,43 @@ export class Game {
     return this.currentBaseAccuracy + this.player.accuracyPenalty;
   }
 
+  private clampMoveByWalls(pos: Vector2, radius: number, dir: Vector2, maxDist: number): number {
+    let safeDist = maxDist;
+    for (const wall of this.walls) {
+      const hit = Raycaster.getIntersection(pos, dir, wall);
+      if (hit && hit.param > 0) {
+        const allowed = hit.param - radius - 0.1;
+        if (allowed < safeDist) {
+          safeDist = Math.max(0, allowed);
+        }
+      }
+    }
+    return safeDist;
+  }
+
+  private resolveCircleWallCollision(pos: Vector2, radius: number) {
+    for (const wall of this.walls) {
+      const ab = wall.p2.sub(wall.p1);
+      const p_a = pos.sub(wall.p1);
+      let t = p_a.dot(ab) / ab.magSq();
+      t = Math.max(0, Math.min(1, t));
+      const closestPoint = wall.p1.add(ab.mul(t));
+
+      const distSq = pos.distSq(closestPoint);
+      if (distSq < radius * radius && distSq > 0) {
+        const dist = Math.sqrt(distSq);
+        const pushDist = radius - dist;
+        const pushDir = pos.sub(closestPoint).normalize();
+        pos.x += pushDir.x * pushDist;
+        pos.y += pushDir.y * pushDist;
+
+        if (wall.isDoor && wall.id) {
+          this.map.pushDoor(wall.id, pushDir, pushDist, closestPoint);
+        }
+      }
+    }
+  }
+
   spawnDebris(pos: Vector2, normal?: Vector2, color?: string) {
     const numDebris = 2 + Math.floor(Math.random() * 3);
     for (let i = 0; i < numDebris; i++) {
@@ -433,6 +501,15 @@ export class Game {
       this.map
     );
 
+    for (const enemy of this.enemies) {
+      enemy.update(dt, this.walls);
+
+      if (isPointInFOV(this.player, enemy.pos, this.walls, this.largeCabinets)) {
+        enemy.lastSeenPos = enemy.pos.clone();
+        enemy.lastSeenAngle = enemy.playerAngle;
+      }
+    }
+
     const shouldCreditCash = this.player.updatePickupAnimation(dt);
     if (shouldCreditCash && this.pendingPickupCash) {
       this.player.money += this.pendingPickupCash.getValue();
@@ -456,6 +533,41 @@ export class Game {
     }
     for (const cab of this.largeCabinets) {
       cab.update(dt, this.walls, this.player);
+      for (const enemy of this.enemies) {
+        cab.update(dt, this.walls, enemy);
+      }
+    }
+
+    // Player vs enemy: equal weight, wall-clamped so neither can be pushed through walls.
+    for (const enemy of this.enemies) {
+      const distSq = this.player.pos.distSq(enemy.pos);
+      const minD = this.player.radius + enemy.radius;
+      if (distSq >= minD * minD || distSq <= 0.0001) continue;
+
+      const dist = Math.sqrt(distSq);
+      let overlap = minD - dist;
+      const pushDir = this.player.pos.sub(enemy.pos).normalize();
+      const enemyPushDir = pushDir.mul(-1);
+
+      let enemyPush = this.clampMoveByWalls(enemy.pos, enemy.radius, enemyPushDir, overlap * 0.5);
+      let playerPush = this.clampMoveByWalls(this.player.pos, this.player.radius, pushDir, overlap * 0.5);
+
+      overlap -= enemyPush + playerPush;
+      if (overlap > 0.001) {
+        const extraPlayer = this.clampMoveByWalls(this.player.pos, this.player.radius, pushDir, overlap);
+        playerPush += extraPlayer;
+        overlap -= extraPlayer;
+
+        if (overlap > 0.001) {
+          enemyPush += this.clampMoveByWalls(enemy.pos, enemy.radius, enemyPushDir, overlap);
+        }
+      }
+
+      enemy.pos = enemy.pos.add(enemyPushDir.mul(enemyPush));
+      this.player.pos = this.player.pos.add(pushDir.mul(playerPush));
+
+      this.resolveCircleWallCollision(this.player.pos, this.player.radius);
+      this.resolveCircleWallCollision(enemy.pos, enemy.radius);
     }
 
     for (const debris of this.debrisList) {
@@ -616,6 +728,7 @@ export class Game {
     this.renderSystem.render(
       {
         player: this.player,
+        enemies: this.enemies,
         bullets: this.bullets,
         debrisList: this.debrisList,
         casings: this.casings,

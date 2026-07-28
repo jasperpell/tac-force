@@ -1,7 +1,14 @@
 import { Vector2 } from '../engine/Vector2';
 import type { LineSegment } from '../engine/Raycaster';
 import { dentSegmentList } from '../engine/Raycaster';
-import type { Player } from './Player';
+
+// Structural type shared by anything that can bump into/push a tall cabinet
+// (Player, Enemy, ...) so this class doesn't need to depend on a concrete actor class.
+export interface CabinetCollider {
+  pos: Vector2;
+  radius: number;
+  pushingCabinetSpeedMult: number;
+}
 
 export class LargeCabinet {
   pos: Vector2;
@@ -56,7 +63,7 @@ export class LargeCabinet {
     dentSegmentList(this.localSegments, localSeg, localHitPos, bulletDir, radius, depth, hw, hh, maxDepth);
   }
 
-  update(_dt: number, walls: LineSegment[], player: Player) {
+  update(_dt: number, walls: LineSegment[], player: CabinetCollider) {
     const playerPos = player.pos;
     const playerRadius = player.radius;
 

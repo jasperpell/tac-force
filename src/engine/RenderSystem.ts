@@ -1,4 +1,5 @@
 import { Player } from '../entities/Player';
+import { Enemy } from '../entities/Enemy';
 import { Bullet } from '../entities/Bullet';
 import { Debris } from '../entities/Debris';
 import { Casing } from '../entities/Casing';
@@ -12,8 +13,39 @@ import type { LineSegment } from './Raycaster';
 import m4SvgUrl from '../assets/m4_above.svg';
 import bulletNoCasingSvgUrl from '../assets/bullet_no_casing.svg';
 
+type CharacterStyle = 'player' | 'enemy' | 'memory';
+
+interface CharacterPalette {
+  highlight: string;
+  mid: string;
+  shadow: string;
+  inner: string;
+}
+
+const CHARACTER_PALETTES: Record<CharacterStyle, CharacterPalette> = {
+  player: {
+    highlight: '#f0f4f8',
+    mid: '#c8d0d8',
+    shadow: '#889098',
+    inner: '#a8b0b8',
+  },
+  enemy: {
+    highlight: '#8a8580',
+    mid: '#6b6560',
+    shadow: '#4a4540',
+    inner: '#5a5550',
+  },
+  memory: {
+    highlight: '#6a6560',
+    mid: '#4a4540',
+    shadow: '#3a3530',
+    inner: '#454038',
+  },
+};
+
 export interface RenderState {
   player: Player;
+  enemies: Enemy[];
   bullets: Bullet[];
   debrisList: Debris[];
   casings: Casing[];
@@ -147,6 +179,217 @@ export class RenderSystem {
     ctx.lineJoin = 'miter';
   }
 
+  drawCharacterBody(
+    ctx: CanvasRenderingContext2D,
+    pos: Vector2,
+    radius: number,
+    facingAngle: number,
+    style: CharacterStyle
+  ) {
+    const palette = CHARACTER_PALETTES[style];
+    const { x, y } = pos;
+
+    const baseGrad = ctx.createRadialGradient(
+      x - radius * 0.3,
+      y - radius * 0.3,
+      radius * 0.1,
+      x,
+      y,
+      radius
+    );
+    baseGrad.addColorStop(0, palette.highlight);
+    baseGrad.addColorStop(0.55, palette.mid);
+    baseGrad.addColorStop(1, palette.shadow);
+
+    ctx.beginPath();
+    ctx.arc(x, y, radius, 0, Math.PI * 2);
+    ctx.fillStyle = baseGrad;
+    ctx.fill();
+
+    ctx.beginPath();
+    ctx.arc(x, y, radius * 0.7, 0, Math.PI * 2);
+    ctx.fillStyle = palette.inner;
+    ctx.fill();
+
+    const highlightRadius = radius * 0.35;
+    const highlightOffset = radius * 0.45;
+    const hx = x + Math.cos(facingAngle) * highlightOffset;
+    const hy = y + Math.sin(facingAngle) * highlightOffset;
+
+    const highlightGrad = ctx.createRadialGradient(hx, hy, 0, hx, hy, highlightRadius);
+    highlightGrad.addColorStop(0, palette.highlight);
+    highlightGrad.addColorStop(1, 'rgba(255, 255, 255, 0)');
+
+    ctx.beginPath();
+    ctx.arc(hx, hy, highlightRadius, 0, Math.PI * 2);
+    ctx.fillStyle = highlightGrad;
+    ctx.fill();
+
+    ctx.beginPath();
+    ctx.arc(x, y, radius, 0, Math.PI * 2);
+    ctx.strokeStyle = 'rgba(0, 0, 0, 0.35)';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+  }
+
+  drawHand(
+    ctx: CanvasRenderingContext2D,
+    x: number,
+    y: number,
+    style: CharacterStyle,
+    radius: number = 2.5
+  ) {
+    const palette = CHARACTER_PALETTES[style];
+
+    const grad = ctx.createRadialGradient(
+      x - radius * 0.3,
+      y - radius * 0.3,
+      radius * 0.05,
+      x,
+      y,
+      radius
+    );
+    grad.addColorStop(0, palette.highlight);
+    grad.addColorStop(0.6, palette.mid);
+    grad.addColorStop(1, palette.shadow);
+
+    ctx.beginPath();
+    ctx.arc(x, y, radius, 0, Math.PI * 2);
+    ctx.fillStyle = grad;
+    ctx.fill();
+
+    ctx.beginPath();
+    ctx.arc(x, y, radius, 0, Math.PI * 2);
+    ctx.strokeStyle = 'rgba(0, 0, 0, 0.35)';
+    ctx.lineWidth = 0.5;
+    ctx.stroke();
+  }
+
+  // Draws a player-shaped character (body + M4 sprite) at the given pose. Used for
+  // both the player and enemies so they share identical gun/body geometry.
+  drawCharacter(
+    ctx: CanvasRenderingContext2D,
+    pos: Vector2,
+    playerAngle: number,
+    gunAngle: number,
+    adsProgress: number,
+    gunPushBack: number,
+    style: CharacterStyle,
+    visualRecoil: number = 0,
+    pickupHandWorldPos: Vector2 | null = null,
+    restPose: boolean = false
+  ) {
+    ctx.save();
+
+    let gunPivotOffsetX: number;
+    let gunPivotOffsetY: number;
+
+    if (restPose) {
+      // Low-ready carry: hands placed in body-local space (X forward, Y left),
+      // gun pivots so the barrel runs from the trigger hand toward the off hand,
+      // perpendicular to the body's facing direction.
+      const mainHandBodyX = 8;
+      const mainHandBodyY = -7;
+      const offHandBodyX = 8;
+      const offHandBodyY = 14;
+
+      const cosA = Math.cos(playerAngle);
+      const sinA = Math.sin(playerAngle);
+
+      const toWorld = (bx: number, by: number) =>
+        new Vector2(
+          pos.x + bx * cosA - by * sinA,
+          pos.y + bx * sinA + by * cosA
+        );
+
+      const mainHandWorld = toWorld(mainHandBodyX, mainHandBodyY);
+      const offHandWorld = toWorld(offHandBodyX, offHandBodyY);
+
+      const handDx = offHandWorld.x - mainHandWorld.x;
+      const handDy = offHandWorld.y - mainHandWorld.y;
+      gunAngle = Math.atan2(handDy, handDx);
+
+      const gripLocalX = 6;
+      const gunWorldX = mainHandWorld.x - Math.cos(gunAngle) * gripLocalX;
+      const gunWorldY = mainHandWorld.y - Math.sin(gunAngle) * gripLocalX;
+
+      const recoilKickBack = visualRecoil * 5;
+      const totalPushBack = gunPushBack + recoilKickBack;
+      const recoiledGunWorldX = gunWorldX + Math.cos(gunAngle) * -totalPushBack;
+      const recoiledGunWorldY = gunWorldY + Math.sin(gunAngle) * -totalPushBack;
+
+      const offLocalX =
+        (offHandWorld.x - mainHandWorld.x) * Math.cos(gunAngle) +
+        (offHandWorld.y - mainHandWorld.y) * Math.sin(gunAngle);
+      const offLocalY =
+        -(offHandWorld.x - mainHandWorld.x) * Math.sin(gunAngle) +
+        (offHandWorld.y - mainHandWorld.y) * Math.cos(gunAngle);
+
+      ctx.translate(recoiledGunWorldX, recoiledGunWorldY);
+      ctx.rotate(gunAngle);
+
+      const scale = 0.045;
+      const lengthScale = 0.5;
+      const imgW = 1200 * scale * lengthScale;
+      const imgH = 800 * scale;
+
+      this.drawHand(ctx, offLocalX, offLocalY, style);
+      this.drawHand(ctx, gripLocalX, 0, style);
+
+      ctx.drawImage(this.m4Image, -20 * scale * lengthScale, -420 * scale, imgW, imgH);
+
+      ctx.restore();
+
+      this.drawCharacterBody(ctx, pos, 10, playerAngle, style);
+      return;
+    }
+
+    const p = adsProgress;
+    gunPivotOffsetX = 8 * p;
+    gunPivotOffsetY = 8.5 * (1 - p);
+
+    const cosA = Math.cos(playerAngle);
+    const sinA = Math.sin(playerAngle);
+
+    const gunWorldX = pos.x + gunPivotOffsetX * cosA - gunPivotOffsetY * sinA;
+    const gunWorldY = pos.y + gunPivotOffsetX * sinA + gunPivotOffsetY * cosA;
+
+    const recoilKickBack = visualRecoil * 5;
+    const totalPushBack = gunPushBack + recoilKickBack;
+    const recoiledGunWorldX = gunWorldX + Math.cos(gunAngle) * -totalPushBack;
+    const recoiledGunWorldY = gunWorldY + Math.sin(gunAngle) * -totalPushBack;
+
+    ctx.translate(recoiledGunWorldX, recoiledGunWorldY);
+    ctx.rotate(gunAngle);
+
+    const scale = 0.045;
+    const lengthScale = 0.5;
+    const imgW = 1200 * scale * lengthScale;
+    const imgH = 800 * scale;
+
+    if (pickupHandWorldPos) {
+      const dx = pickupHandWorldPos.x - recoiledGunWorldX;
+      const dy = pickupHandWorldPos.y - recoiledGunWorldY;
+      const cosG = Math.cos(gunAngle);
+      const sinG = Math.sin(gunAngle);
+      const localHandX = dx * cosG + dy * sinG;
+      const localHandY = -dx * sinG + dy * cosG;
+
+      this.drawHand(ctx, localHandX, localHandY, style);
+    } else {
+      const offHandY = -1 * (1 - adsProgress);
+      this.drawHand(ctx, 16, offHandY, style);
+    }
+
+    this.drawHand(ctx, 6, 0, style);
+
+    ctx.drawImage(this.m4Image, -20 * scale * lengthScale, -420 * scale, imgW, imgH);
+
+    ctx.restore();
+
+    this.drawCharacterBody(ctx, pos, 10, playerAngle, style);
+  }
+
   render(state: RenderState, _alpha: number = 1.0) {
     const ctx = this.ctx;
 
@@ -272,6 +515,12 @@ export class RenderSystem {
     for (const cash of state.cashes) {
       cash.draw(ctx);
     }
+    // Only the last position the player actually saw an enemy at is remembered in
+    // the fog of war - never its true live position while out of sight.
+    for (const enemy of state.enemies) {
+      if (!enemy.lastSeenPos) continue;
+      this.drawCharacter(ctx, enemy.lastSeenPos, enemy.lastSeenAngle, 0, 0, 0, 'memory', 0, null, true);
+    }
     ctx.globalAlpha = 1.0;
 
     ctx.restore();
@@ -377,6 +626,11 @@ export class RenderSystem {
       for (const cash of state.cashes) {
         cash.draw(ctx);
       }
+      // Live position, only ever drawn here since this pass is clipped to the
+      // player's current field of view / line of sight.
+      for (const enemy of state.enemies) {
+        this.drawCharacter(ctx, enemy.pos, enemy.playerAngle, 0, 0, 0, 'enemy', 0, null, true);
+      }
 
       ctx.restore();
     }
@@ -393,75 +647,36 @@ export class RenderSystem {
       ctx.restore();
     }
 
-    // Gun silhouette
-    ctx.save();
-
+    // Gun silhouette + body
     const playerAngle = state.player.playerAngle;
     const p = state.player.adsProgress;
+    const gunAngle = state.player.gunAngle;
+    const pickupHandWorldPos = state.player.getPickupHandWorldPos();
+
+    this.drawCharacter(
+      ctx,
+      state.player.pos,
+      playerAngle,
+      gunAngle,
+      p,
+      state.player.gunPushBack,
+      'player',
+      state.visualRecoil,
+      pickupHandWorldPos
+    );
+
     const gunPivotOffsetX = 8 * p;
     const gunPivotOffsetY = 8.5 * (1 - p);
-
     const cosA = Math.cos(playerAngle);
     const sinA = Math.sin(playerAngle);
-
     const gunWorldX = state.player.pos.x + gunPivotOffsetX * cosA - gunPivotOffsetY * sinA;
     const gunWorldY = state.player.pos.y + gunPivotOffsetX * sinA + gunPivotOffsetY * cosA;
-
-    const gunLength = 18;
-    const gunAngle = state.player.gunAngle;
-
     const recoilKickBack = state.visualRecoil * 5;
     const totalPushBack = state.player.gunPushBack + recoilKickBack;
     const recoiledGunWorldX = gunWorldX + Math.cos(gunAngle) * -totalPushBack;
     const recoiledGunWorldY = gunWorldY + Math.sin(gunAngle) * -totalPushBack;
 
-    ctx.translate(recoiledGunWorldX, recoiledGunWorldY);
-    ctx.rotate(gunAngle);
-
-    const scale = 0.045;
-    const lengthScale = 0.5;
-    const imgW = 1200 * scale * lengthScale;
-    const imgH = 800 * scale;
-
-    const pickupHandWorldPos = state.player.getPickupHandWorldPos();
-
-    ctx.fillStyle = '#ffffff';
-
-    // Front (off) hand rests on the gun's hand-guard, unless it's off animating a cash pick-up.
-    // When animating, draw it here (converted into the gun's local space, before the gun image)
-    // so the gun sprite renders on top of it rather than the hand floating above the gun.
-    if (pickupHandWorldPos) {
-      const dx = pickupHandWorldPos.x - recoiledGunWorldX;
-      const dy = pickupHandWorldPos.y - recoiledGunWorldY;
-      const cosG = Math.cos(gunAngle);
-      const sinG = Math.sin(gunAngle);
-      const localHandX = dx * cosG + dy * sinG;
-      const localHandY = -dx * sinG + dy * cosG;
-
-      ctx.beginPath();
-      ctx.arc(localHandX, localHandY, 2.5, 0, Math.PI * 2);
-      ctx.fill();
-    } else {
-      ctx.beginPath();
-      const offHandY = -1 * (1 - p);
-      ctx.arc(16, offHandY, 2.5, 0, Math.PI * 2);
-      ctx.fill();
-    }
-
-    ctx.beginPath();
-    ctx.arc(6, 0, 2.5, 0, Math.PI * 2);
-    ctx.fill();
-
-    ctx.drawImage(this.m4Image, -20 * scale * lengthScale, -420 * scale, imgW, imgH);
-
-    ctx.restore();
-
-    // Player
-    ctx.fillStyle = '#ffffff';
-    ctx.beginPath();
-    ctx.arc(state.player.pos.x, state.player.pos.y, state.player.radius, 0, Math.PI * 2);
-    ctx.fill();
-
+    const gunLength = 18;
     const gunTipX = recoiledGunWorldX + Math.cos(gunAngle) * gunLength;
     const gunTipY = recoiledGunWorldY + Math.sin(gunAngle) * gunLength;
 

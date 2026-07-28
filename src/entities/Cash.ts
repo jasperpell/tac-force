@@ -5,7 +5,7 @@ import { Raycaster } from '../engine/Raycaster';
 import type { LargeCabinet } from './LargeCabinet';
 import type { SmallCabinet } from './SmallCabinet';
 
-function isPointInFOV(
+export function isPointInFOV(
   player: Player,
   targetPos: Vector2,
   walls: LineSegment[],
