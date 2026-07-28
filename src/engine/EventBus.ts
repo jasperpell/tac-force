@@ -14,6 +14,7 @@ export type GameEventMap = {
   };
   'weapon:switched': { activeWeapon: 1 | 2 };
   'game:devModeToggled': { devMode: boolean };
+  'game:toggleDevMode': {};
   'game:interact': { position: Vector2 };
 };
 

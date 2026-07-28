@@ -89,8 +89,9 @@ export class Game {
       this.triggerReload();
     });
 
-    const unbindDevMode = eventBus.on('game:devModeToggled', (data) => {
-      this.devMode = data.devMode;
+    const unbindDevMode = eventBus.on('game:toggleDevMode', () => {
+      this.devMode = !this.devMode;
+      eventBus.emit('game:devModeToggled', { devMode: this.devMode });
     });
 
     this.unbindListeners.push(unbindInteract, unbindReload, unbindDevMode);
@@ -249,7 +250,7 @@ export class Game {
               soundSystem.playGlassCrack(distToPlayer);
             }
           } else {
-            const res = this.map.breakWallChunk(closestWall, hitPos, 2);
+            const res = this.map.damageWallOrDoorSpot(closestWall, hitPos, bulletDir, 15);
             detachedChunks = res.detachedChunks;
           }
 

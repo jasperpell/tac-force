@@ -3,6 +3,7 @@ import { Game } from '../engine/Game';
 import { eventBus } from '../engine/EventBus';
 import { soundSystem } from '../engine/SoundSystem';
 import m4Icon from '../assets/m4.svg';
+import { DollarSign } from 'lucide-react';
 
 export function HUD({ gameRef }: { gameRef: React.MutableRefObject<Game | null> }) {
   const [ammo, setAmmo] = useState(30);
@@ -13,6 +14,7 @@ export function HUD({ gameRef }: { gameRef: React.MutableRefObject<Game | null> 
   const [activeWeapon, setActiveWeapon] = useState<1 | 2>(1);
   const [health, setHealth] = useState(100);
   const [maxHealth, setMaxHealth] = useState(100);
+  const [money] = useState(0);
 
   // Sync initial state if game instance is ready
   useEffect(() => {
@@ -170,6 +172,12 @@ export function HUD({ gameRef }: { gameRef: React.MutableRefObject<Game | null> 
       </div>
 
       <div className="hud-bottom-left">
+        <div className="money-display">
+          <div className="money-item">
+            <DollarSign size={20} />
+            <span>{money}</span>
+          </div>
+        </div>
         <div className="health-bar-container">
           <div
             className="health-bar-fill"

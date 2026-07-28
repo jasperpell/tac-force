@@ -55,10 +55,12 @@ export class MapGenerator {
     const windowSegments: { x1: number; y1: number; x2: number; y2: number }[] = [];
 
     const addSegment = (x1: number, y1: number, x2: number, y2: number, isDoor = false, isBreakable = false, isWindow = false, reverseHinge = false) => {
+      const id = generateId();
       segments.push({
         p1: new Vector2(reverseHinge ? x2 * tileSize : x1 * tileSize, reverseHinge ? y2 * tileSize : y1 * tileSize),
         p2: new Vector2(reverseHinge ? x1 * tileSize : x2 * tileSize, reverseHinge ? y1 * tileSize : y2 * tileSize),
-        id: generateId(),
+        id,
+        doorId: isDoor ? id : undefined,
         isDoor,
         isBreakable,
         isWindow,

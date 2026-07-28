@@ -4,6 +4,7 @@ export type LineSegment = {
   p1: Vector2;
   p2: Vector2;
   id?: string;
+  doorId?: string;
   // Metadata for map interaction
   gridX?: number;
   gridY?: number;
@@ -88,7 +89,7 @@ export function dentSegmentList(
 
     if (split1EndDist > 1) {
       p1End = seg.p1.add(dir.mul(split1EndDist));
-      newSegs.push({ ...originalSeg, p1: seg.p1, p2: p1End, id: originalSeg.id ? originalSeg.id + '_a' : undefined });
+      newSegs.push({ ...originalSeg, p1: seg.p1, p2: p1End, id: originalSeg.id ? originalSeg.id + '_a' : undefined, hasHandle: false });
     }
     if (split2StartDist < len - 1) {
       p2Start = seg.p1.add(dir.mul(split2StartDist));
@@ -97,11 +98,11 @@ export function dentSegmentList(
     let dCenter = hitPos.add(bulletDir.mul(depth));
     dCenter = clampVertexBySide(dCenter, originalSeg.sideTag, hw, hh, maxDepth);
 
-    newSegs.push({ ...originalSeg, p1: p1End, p2: dCenter, id: originalSeg.id ? originalSeg.id + '_c' : undefined });
-    newSegs.push({ ...originalSeg, p1: dCenter, p2: p2Start, id: originalSeg.id ? originalSeg.id + '_d' : undefined });
+    newSegs.push({ ...originalSeg, p1: p1End, p2: dCenter, id: originalSeg.id ? originalSeg.id + '_c' : undefined, hasHandle: false });
+    newSegs.push({ ...originalSeg, p1: dCenter, p2: p2Start, id: originalSeg.id ? originalSeg.id + '_d' : undefined, hasHandle: (split2StartDist >= len - 1) ? originalSeg.hasHandle : false });
     
     if (split2StartDist < len - 1) {
-      newSegs.push({ ...originalSeg, p1: p2Start, p2: seg.p2, id: originalSeg.id ? originalSeg.id + '_b' : undefined });
+      newSegs.push({ ...originalSeg, p1: p2Start, p2: seg.p2, id: originalSeg.id ? originalSeg.id + '_b' : undefined, hasHandle: originalSeg.hasHandle });
     }
     
     segments.splice(idx, 0, ...newSegs);
@@ -141,8 +142,8 @@ export function dentSegmentList(
     newPos = clampVertexBySide(newPos, originalSeg.sideTag, hw, hh, maxDepth);
     
     segments.splice(idx, 0,
-      { ...originalSeg, p1: seg.p1, p2: newPos, id: originalSeg.id ? originalSeg.id + '_dent1' : undefined },
-      { ...originalSeg, p1: newPos, p2: seg.p2, id: originalSeg.id ? originalSeg.id + '_dent2' : undefined }
+      { ...originalSeg, p1: seg.p1, p2: newPos, id: originalSeg.id ? originalSeg.id + '_dent1' : undefined, hasHandle: false },
+      { ...originalSeg, p1: newPos, p2: seg.p2, id: originalSeg.id ? originalSeg.id + '_dent2' : undefined, hasHandle: originalSeg.hasHandle }
     );
   }
   return true;

@@ -5,6 +5,14 @@ import { MapGenerator } from './MapGenerator';
 import { Vector2 } from './Vector2';
 import { soundSystem } from './SoundSystem';
 
+export type DamagedSpot = {
+  id?: string;
+  rootId?: string;
+  pos: Vector2;
+  segDist: number;
+  damage: number;
+};
+
 export class Map {
   public tileSize = 40;
   public width: number;
@@ -20,6 +28,9 @@ export class Map {
   public doorCurrentAngles: Record<string, number> = {}; 
   public doorAngularVelocity: Record<string, number> = {};
   public doorMaxSwing: Record<string, number> = {};
+  public doorHinges: Record<string, Vector2> = {};
+  public doorIsBroken: Record<string, boolean> = {};
+  public damagedSpots: DamagedSpot[] = [];
 
   constructor(width: number, height: number) {
     const data = MapGenerator.generate(width, height, this.tileSize);
@@ -37,8 +48,11 @@ export class Map {
         this.breakableHealth[seg.id] = 100;
       }
       if (seg.isDoor) {
-        this.doorCurrentAngles[seg.id] = 0;
-        this.doorAngularVelocity[seg.id] = 0;
+        const doorId = seg.doorId || seg.id;
+        seg.doorId = doorId;
+        this.doorCurrentAngles[doorId] = 0;
+        this.doorAngularVelocity[doorId] = 0;
+        this.doorHinges[doorId] = seg.p1.clone();
       }
     }
   }
@@ -57,99 +71,111 @@ export class Map {
       
       let newCurrent = current + v * dt;
       
-      // Collision detection against walls
-      const seg = this.allSegments.find(s => s.id === id);
-      if (seg) {
-        const dx = seg.p2.x - seg.p1.x;
-        const dy = seg.p2.y - seg.p1.y;
-        const cosA = Math.cos(newCurrent);
-        const sinA = Math.sin(newCurrent);
-        const nx = dx * cosA - dy * sinA;
-        const ny = dx * sinA + dy * cosA;
-        const doorDir = new Vector2(nx, ny);
-        
-        const baseAngle = Math.atan2(dy, dx);
-        
+      const hinge = this.doorHinges[id];
+      const doorSegments = this.allSegments.filter(s => (s.doorId || s.id) === id);
+      
+      if (hinge && doorSegments.length > 0) {
         let collided = false;
+        
         for (const wall of this.allSegments) {
-          if (wall.id === id) continue;
-          
-          const isHingeP1 = wall.p1.distSq(seg.p1) < 0.1;
-          const isHingeP2 = wall.p2.distSq(seg.p1) < 0.1;
-          
-          if (isHingeP1 || isHingeP2) {
-            // Check angular collision for walls sharing the hinge
-            const wx = isHingeP1 ? wall.p2.x - wall.p1.x : wall.p1.x - wall.p2.x;
-            const wy = isHingeP1 ? wall.p2.y - wall.p1.y : wall.p1.y - wall.p2.y;
-            
-            const wallAngle = Math.atan2(wy, wx);
-            let relAngle = wallAngle - baseAngle;
-            
-            // Normalize relAngle to (-PI, PI]
-            while (relAngle > Math.PI) relAngle -= 2 * Math.PI;
-            while (relAngle <= -Math.PI) relAngle += 2 * Math.PI;
-            
-            let diff = relAngle - current;
-            while (diff > Math.PI) diff -= 2 * Math.PI;
-            while (diff <= -Math.PI) diff += 2 * Math.PI;
-            const continuousWallAngle = current + diff;
-            
-            const oldDist = Math.abs(current - continuousWallAngle);
-            const newDist = Math.abs(newCurrent - continuousWallAngle);
-            
-            const crossed = (current - continuousWallAngle) * (newCurrent - continuousWallAngle) <= 0;
-            const insideAndApproaching = newDist <= 0.15 && newDist < oldDist;
-            
-            if (crossed || insideAndApproaching) {
-              collided = true;
-              break;
-            }
-          } else {
-            // Standard raycast for walls not sharing the hinge
-            const hit = Raycaster.getIntersection(seg.p1, doorDir, wall);
-            if (hit && hit.param > 0 && hit.param <= 1.0) {
-              collided = true;
-              break;
+          if ((wall.doorId || wall.id) === id) continue;
+
+          for (const seg of doorSegments) {
+            // Check if wall shares hinge
+            const isHingeP1 = wall.p1.distSq(hinge) < 0.1;
+            const isHingeP2 = wall.p2.distSq(hinge) < 0.1;
+
+            if (isHingeP1 || isHingeP2) {
+              const dx = seg.p2.x - seg.p1.x;
+              const dy = seg.p2.y - seg.p1.y;
+              const baseAngle = Math.atan2(dy, dx);
+
+              const wx = isHingeP1 ? wall.p2.x - wall.p1.x : wall.p1.x - wall.p2.x;
+              const wy = isHingeP1 ? wall.p2.y - wall.p1.y : wall.p1.y - wall.p2.y;
+              
+              const wallAngle = Math.atan2(wy, wx);
+              let relAngle = wallAngle - baseAngle;
+              
+              while (relAngle > Math.PI) relAngle -= 2 * Math.PI;
+              while (relAngle <= -Math.PI) relAngle += 2 * Math.PI;
+              
+              let diff = relAngle - current;
+              while (diff > Math.PI) diff -= 2 * Math.PI;
+              while (diff <= -Math.PI) diff += 2 * Math.PI;
+              const continuousWallAngle = current + diff;
+              
+              const oldDist = Math.abs(current - continuousWallAngle);
+              const newDist = Math.abs(newCurrent - continuousWallAngle);
+              
+              const crossed = (current - continuousWallAngle) * (newCurrent - continuousWallAngle) <= 0;
+              const insideAndApproaching = newDist <= 0.15 && newDist < oldDist;
+              
+              if (crossed || insideAndApproaching) {
+                collided = true;
+                break;
+              }
+            } else {
+              // Standard raycast for walls not sharing hinge
+              const cosA = Math.cos(newCurrent);
+              const sinA = Math.sin(newCurrent);
+
+              const p1Rel = seg.p1.sub(hinge);
+              const p1Rot = new Vector2(
+                hinge.x + (p1Rel.x * cosA - p1Rel.y * sinA),
+                hinge.y + (p1Rel.x * sinA + p1Rel.y * cosA)
+              );
+
+              const p2Rel = seg.p2.sub(hinge);
+              const p2Rot = new Vector2(
+                hinge.x + (p2Rel.x * cosA - p2Rel.y * sinA),
+                hinge.y + (p2Rel.x * sinA + p2Rel.y * cosA)
+              );
+
+              const doorSubDir = p2Rot.sub(p1Rot);
+              const hit = Raycaster.getIntersection(p1Rot, doorSubDir, wall);
+              if (hit && hit.param > 0 && hit.param <= 1.0) {
+                collided = true;
+                break;
+              }
             }
           }
+          if (collided) break;
         }
-        
+
         if (collided) {
           newCurrent = current;
-          v *= -0.3; // bounce off the wall dynamically
+          v *= -0.3; // bounce off wall dynamically
         }
       }
       
       current = newCurrent;
       
       const maxSwing = this.doorMaxSwing[id];
+      const isBroken = this.doorIsBroken[id];
       if (maxSwing) {
         if (maxSwing > 0) {
           if (current >= maxSwing) {
             current = maxSwing;
-            v *= -0.3; // Bounce off the wall
-          } else if (current <= 0) {
+            v *= -0.3;
+          } else if (current <= 0 && !isBroken) {
             if (this.doorCurrentAngles[id] > 0.05 || Math.abs(v) > 0.1) {
-               // Only slam if it was open or moving
-               const seg = this.allSegments.find(s => s.id === id);
-               const dist = seg ? seg.p1.dist(playerPos) : 0;
+               const dist = hinge ? hinge.dist(playerPos) : 0;
                soundSystem.playDoorSlam(dist, v);
             }
             current = 0;
-            v = 0; // Lock shut when hitting frame
+            v = 0;
           }
         } else {
           if (current <= maxSwing) {
             current = maxSwing;
             v *= -0.3;
-          } else if (current >= 0) {
+          } else if (current >= 0 && !isBroken) {
             if (this.doorCurrentAngles[id] < -0.05 || Math.abs(v) > 0.1) {
-               const seg = this.allSegments.find(s => s.id === id);
-               const dist = seg ? seg.p1.dist(playerPos) : 0;
+               const dist = hinge ? hinge.dist(playerPos) : 0;
                soundSystem.playDoorSlam(dist, v);
             }
             current = 0;
-            v = 0; // Lock shut when hitting frame
+            v = 0;
           }
         }
       }
@@ -167,57 +193,69 @@ export class Map {
       }
       return true;
     }).map(seg => {
-      if (seg.isDoor && seg.id) {
-        const currentAngle = this.doorCurrentAngles[seg.id] || 0;
-        if (Math.abs(currentAngle) > 0.001) {
-          const dx = seg.p2.x - seg.p1.x;
-          const dy = seg.p2.y - seg.p1.y;
-          
-          const cosA = Math.cos(currentAngle);
-          const sinA = Math.sin(currentAngle);
-          
-          const nx = dx * cosA - dy * sinA;
-          const ny = dx * sinA + dy * cosA;
-          
-          return {
-            ...seg,
-            p2: new Vector2(seg.p1.x + nx, seg.p1.y + ny)
-          };
+      if (seg.isDoor) {
+        const doorId = seg.doorId || seg.id;
+        if (doorId && this.doorHinges[doorId]) {
+          const currentAngle = this.doorCurrentAngles[doorId] || 0;
+          if (Math.abs(currentAngle) > 0.001) {
+            const hinge = this.doorHinges[doorId];
+            const cosA = Math.cos(currentAngle);
+            const sinA = Math.sin(currentAngle);
+            
+            const rotatePoint = (p: Vector2) => {
+              const dx = p.x - hinge.x;
+              const dy = p.y - hinge.y;
+              const nx = dx * cosA - dy * sinA;
+              const ny = dx * sinA + dy * cosA;
+              return new Vector2(hinge.x + nx, hinge.y + ny);
+            };
+
+            return {
+              ...seg,
+              p1: rotatePoint(seg.p1),
+              p2: rotatePoint(seg.p2)
+            };
+          }
         }
       }
       return seg;
     });
   }
 
-  public pushDoor(id: string, pushDir: Vector2, pushDist: number, closestPoint: Vector2) {
-    const seg = this.allSegments.find(s => s.id === id);
+  public pushDoor(idOrDoorId: string, pushDir: Vector2, pushDist: number, closestPoint: Vector2) {
+    const seg = this.allSegments.find(s => s.id === idOrDoorId || s.doorId === idOrDoorId);
     if (!seg) return;
 
+    const doorId = seg.doorId || seg.id || idOrDoorId;
+    const hinge = this.doorHinges[doorId] || seg.p1;
+
     // Only pushable if it's already cracked open, or if it's a broken (permanently unlocked) door
-    if (Math.abs(this.doorCurrentAngles[id] || 0) > 0.05 || Math.abs(this.doorAngularVelocity[id] || 0) > 0.1 || seg.isBrokenDoor) {
+    if (Math.abs(this.doorCurrentAngles[doorId] || 0) > 0.05 || Math.abs(this.doorAngularVelocity[doorId] || 0) > 0.1 || seg.isBrokenDoor || this.doorIsBroken[doorId]) {
       // Force applied is opposite to the direction the player is pushed
       const fx = -pushDir.x * pushDist;
       const fy = -pushDir.y * pushDist;
       
       // Vector from hinge to the point of collision
-      const rx = closestPoint.x - seg.p1.x;
-      const ry = closestPoint.y - seg.p1.y;
+      const rx = closestPoint.x - hinge.x;
+      const ry = closestPoint.y - hinge.y;
       
       // Torque = r x F
       const torque = rx * fy - ry * fx;
       
       // Apply torque as impulse to angular velocity
-      this.doorAngularVelocity[id] = (this.doorAngularVelocity[id] || 0) + torque * 0.15;
+      this.doorAngularVelocity[doorId] = (this.doorAngularVelocity[doorId] || 0) + torque * 0.15;
     }
   }
 
   public applyBulletForceToDoor(seg: LineSegment, hitPos: Vector2, bulletDir: Vector2) {
-    const id = seg.id;
-    if (!id) return;
+    const doorId = seg.doorId || seg.id;
+    if (!doorId) return;
+
+    const hinge = this.doorHinges[doorId] || seg.p1;
 
     // Vector from hinge (p1) to hit point
-    const rx = hitPos.x - seg.p1.x;
-    const ry = hitPos.y - seg.p1.y;
+    const rx = hitPos.x - hinge.x;
+    const ry = hitPos.y - hinge.y;
 
     // Force vector of bullet in direction of movement
     const fx = bulletDir.x;
@@ -229,17 +267,17 @@ export class Map {
     // Scale factor for torque: bullet impulse force based on distance from hinge
     const impulse = torque * 0.1;
 
-    this.doorAngularVelocity[id] = (this.doorAngularVelocity[id] || 0) + impulse;
+    this.doorAngularVelocity[doorId] = (this.doorAngularVelocity[doorId] || 0) + impulse;
 
     // Ensure the door max swing allows swinging in the direction of impulse if closed or uninitialized
-    const currentAngle = this.doorCurrentAngles[id] || 0;
+    const currentAngle = this.doorCurrentAngles[doorId] || 0;
     const sign = impulse >= 0 ? 1 : -1;
 
-    if (!this.doorMaxSwing[id] || Math.abs(currentAngle) < 0.05) {
-      this.doorMaxSwing[id] = sign * (Math.PI * 0.75);
-    } else if ((this.doorMaxSwing[id] > 0 && sign < 0) || (this.doorMaxSwing[id] < 0 && sign > 0)) {
+    if (!this.doorMaxSwing[doorId] || Math.abs(currentAngle) < 0.05) {
+      this.doorMaxSwing[doorId] = sign * (Math.PI * 0.75);
+    } else if ((this.doorMaxSwing[doorId] > 0 && sign < 0) || (this.doorMaxSwing[doorId] < 0 && sign > 0)) {
       if (Math.abs(currentAngle) < 0.2) {
-        this.doorMaxSwing[id] = sign * (Math.PI * 0.75);
+        this.doorMaxSwing[doorId] = sign * (Math.PI * 0.75);
       }
     }
   }
@@ -250,7 +288,108 @@ export class Map {
     }
   }
 
+  public damageWallOrDoorSpot(
+    seg: LineSegment,
+    hitPos: Vector2,
+    bulletDir: Vector2,
+    spotRadius: number = 15
+  ): { punctured: boolean; detachedChunks: { p1: Vector2; p2: Vector2; isDoor: boolean; hasHandle?: boolean }[] } {
+    const segId = seg.id;
+    const rootId = segId ? segId.match(/^(seg_\d+)/)?.[1] || segId : undefined;
+    const segDist = hitPos.dist(seg.p1);
+
+    const spotIdx = this.damagedSpots.findIndex(spot => {
+      if (hitPos.dist(spot.pos) <= spotRadius) return true;
+      if (segId && spot.id && (segId === spot.id || (rootId && spot.rootId && rootId === spot.rootId))) {
+        if (Math.abs(segDist - spot.segDist) <= spotRadius) return true;
+      }
+      return false;
+    });
+
+    if (spotIdx !== -1) {
+      this.damagedSpots.splice(spotIdx, 1);
+      const res = this.breakWallChunk(seg, hitPos, 2);
+      if (rootId || segId) this.doorIsBroken[rootId || segId!] = true;
+      return { punctured: true, detachedChunks: res.detachedChunks };
+    } else {
+      this.damagedSpots.push({
+        id: segId,
+        rootId,
+        pos: hitPos.clone(),
+        segDist,
+        damage: 0.5
+      });
+      this.dentWallChunk(seg, hitPos, bulletDir, 1, 1);
+      return { punctured: false, detachedChunks: [] };
+    }
+  }
+
   public breakWallChunk(seg: LineSegment, hitPos: Vector2, chunkSize: number = 15): { detachedChunks: { p1: Vector2, p2: Vector2, isDoor: boolean, hasHandle?: boolean }[] } {
+    const isDoor = seg.isDoor || false;
+    const doorId = seg.doorId || seg.id;
+
+    if (isDoor && doorId && this.doorHinges[doorId]) {
+      const hinge = this.doorHinges[doorId];
+      const doorSegments = this.allSegments.filter(s => (s.doorId || s.id) === doorId);
+      
+      const distHit = hitPos.dist(hinge);
+      const split1EndDist = distHit - chunkSize / 2;
+      const split2StartDist = distHit + chunkSize / 2;
+
+      let detachedChunks: { p1: Vector2, p2: Vector2, isDoor: boolean, hasHandle?: boolean }[] = [];
+
+      for (const s of doorSegments) {
+        const idx = this.allSegments.indexOf(s);
+        if (idx !== -1) {
+          this.allSegments.splice(idx, 1);
+        }
+
+        const d1 = s.p1.dist(hinge);
+        const d2 = s.p2.dist(hinge);
+        const sMin = Math.min(d1, d2);
+        const sMax = Math.max(d1, d2);
+
+        const dir = s.p2.sub(s.p1).mag() > 0 ? s.p2.sub(s.p1).normalize() : new Vector2(1, 0);
+
+        if (sMax <= split1EndDist) {
+          // Completely before the hole (connected to hinge) -> keep on door
+          this.allSegments.push(s);
+        } else if (sMin >= split2StartDist) {
+          // Completely beyond the hole -> broken off chunk (becomes debris)
+          detachedChunks.push({ p1: s.p1, p2: s.p2, isDoor: true, hasHandle: s.hasHandle });
+        } else {
+          // Straddles the hole -> split into hinge part & broken off part
+          const cut1Dist = Math.max(0, split1EndDist - sMin);
+          const cut2Dist = Math.min(sMax - sMin, split2StartDist - sMin);
+
+          if (cut1Dist > 1) {
+            const p1End = s.p1.add(dir.mul(cut1Dist));
+            this.allSegments.push({
+              ...s,
+              p1: s.p1,
+              p2: p1End,
+              isDoor: true,
+              isBrokenDoor: true,
+              hasHandle: false
+            });
+          }
+
+          if (cut2Dist < (sMax - sMin) - 1) {
+            const p2Start = s.p1.add(dir.mul(cut2Dist));
+            detachedChunks.push({
+              p1: p2Start,
+              p2: s.p2,
+              isDoor: true,
+              hasHandle: s.hasHandle
+            });
+          }
+        }
+      }
+
+      return { detachedChunks };
+    }
+
+    // Standard wall breaking logic for non-door walls
     const idx = this.allSegments.findIndex(s => (s.id && seg.id) ? s.id === seg.id : s === seg);
     if (idx === -1) return { detachedChunks: [] };
     
@@ -265,59 +404,37 @@ export class Map {
 
     if (len <= chunkSize) {
       // Too small to split, just destroy it
-      detachedChunks.push({ p1: seg.p1, p2: seg.p2, isDoor: originalSeg.isDoor || false, hasHandle: originalSeg.hasHandle });
+      detachedChunks.push({ p1: seg.p1, p2: seg.p2, isDoor: false, hasHandle: originalSeg.hasHandle });
       return { detachedChunks };
     }
     
     const dirX = dx / len;
     const dirY = dy / len;
     
-    // hitPos is in world space (matches seg, which may be rotated if it's a door)
-    // The hinge is always originalSeg.p1 (which is equal to seg.p1)
     const distHit = Math.sqrt((hitPos.x - seg.p1.x)**2 + (hitPos.y - seg.p1.y)**2);
     
     const split1EndDist = distHit - chunkSize / 2;
     const split2StartDist = distHit + chunkSize / 2;
     
-    const isDoor = originalSeg.isDoor;
-    
     if (split1EndDist > 2) {
-      if (isDoor) {
-        this.allSegments.push({
-          ...originalSeg,
-          p1: originalSeg.p1,
-          p2: new Vector2(originalSeg.p1.x + dirX * split1EndDist, originalSeg.p1.y + dirY * split1EndDist),
-          id: originalSeg.id,
-          isDoor: true,
-          isBrokenDoor: true,
-          hasHandle: false
-        });
-      } else {
-        this.allSegments.push({
-          ...originalSeg,
-          p1: originalSeg.p1,
-          p2: new Vector2(originalSeg.p1.x + dirX * split1EndDist, originalSeg.p1.y + dirY * split1EndDist),
-          id: originalSeg.id ? originalSeg.id + '_a' : undefined,
-          isDoor: originalSeg.isDoor,
-          hasHandle: false
-        });
-      }
+      this.allSegments.push({
+        ...originalSeg,
+        p1: originalSeg.p1,
+        p2: new Vector2(originalSeg.p1.x + dirX * split1EndDist, originalSeg.p1.y + dirY * split1EndDist),
+        id: originalSeg.id ? originalSeg.id + '_a' : undefined,
+        isDoor: false,
+        hasHandle: false
+      });
     }
     
     if (split2StartDist < len - 2) {
-      if (isDoor) {
-        const rotDir = seg.p2.sub(seg.p1).normalize();
-        const startP = seg.p1.add(rotDir.mul(split2StartDist));
-        detachedChunks.push({ p1: startP, p2: seg.p2, isDoor: true, hasHandle: originalSeg.hasHandle });
-      } else {
-        this.allSegments.push({
-          ...originalSeg,
-          p1: new Vector2(originalSeg.p1.x + dirX * split2StartDist, originalSeg.p1.y + dirY * split2StartDist),
-          p2: originalSeg.p2,
-          id: originalSeg.id ? originalSeg.id + '_b' : undefined,
-          isDoor: originalSeg.isDoor
-        });
-      }
+      this.allSegments.push({
+        ...originalSeg,
+        p1: new Vector2(originalSeg.p1.x + dirX * split2StartDist, originalSeg.p1.y + dirY * split2StartDist),
+        p2: originalSeg.p2,
+        id: originalSeg.id ? originalSeg.id + '_b' : undefined,
+        isDoor: false
+      });
     }
 
     return { detachedChunks };
@@ -357,7 +474,8 @@ export class Map {
     let nearestDoorSeg: LineSegment | null = null;
     
     for (const seg of this.getSegments()) {
-      if (seg.isDoor && seg.id) {
+      if (seg.isDoor && (seg.doorId || seg.id)) {
+        const doorId = seg.doorId || seg.id!;
         const px = seg.p2.x - seg.p1.x;
         const py = seg.p2.y - seg.p1.y;
         const l2 = px * px + py * py;
@@ -370,7 +488,7 @@ export class Map {
         
         if (distSq <= radius ** 2 && distSq < nearestDistSq) {
           nearestDistSq = distSq;
-          nearestDoorId = seg.id;
+          nearestDoorId = doorId;
           nearestDoorSeg = seg;
         }
       }
@@ -381,7 +499,7 @@ export class Map {
       
       // Check for a double door partner (shares p2)
       for (const seg of this.allSegments) {
-        if (seg.isDoor && seg.id !== nearestDoorId && seg.p2.distSq(nearestDoorSeg.p2) < 0.01) {
+        if (seg.isDoor && (seg.doorId || seg.id) !== nearestDoorId && seg.p2.distSq(nearestDoorSeg.p2) < 0.01) {
           doorsToOpen.push(seg);
         }
       }
@@ -389,7 +507,7 @@ export class Map {
       let soundPlayed = false;
 
       for (const doorSeg of doorsToOpen) {
-        const id = doorSeg.id!;
+        const id = doorSeg.doorId || doorSeg.id!;
         const currentAngle = this.doorCurrentAngles[id] || 0;
         if (Math.abs(currentAngle) < 0.05 && Math.abs(this.doorAngularVelocity[id] || 0) < 0.1) {
           // Was closed, swing open ~15 degrees by giving it a velocity impulse

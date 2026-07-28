@@ -95,7 +95,7 @@ export class InputManager {
       eventBus.emit('weapon:reloaded', { ammo: 0, reserveAmmo: 0 }); // Signal reload action requested
     }
     if (k === 'h') {
-      // Toggle handled by subscriber or Game
+      eventBus.emit('game:toggleDevMode', {});
     }
   }
 
