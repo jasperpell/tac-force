@@ -432,12 +432,12 @@ export class RenderSystem {
     let cashPickupOffsetY = 0;
     if (state.player.cashPickupAnimProgress > 0) {
       const animProgress = 1 - state.player.cashPickupAnimProgress / state.player.cashPickupAnimDuration;
-      // Arc from right to left (counter-clockwise when viewed from above)
+      // Arc from left to right (counter-clockwise when viewed from above)
       // Start at normal position, swing left and slightly down, then return
       const arcAngle = animProgress * Math.PI; // 0 to PI (180 degrees)
       const arcRadius = 12; // radius of the arc
       cashPickupOffsetX = -Math.sin(arcAngle) * arcRadius; // negative = left
-      cashPickupOffsetY = Math.cos(arcAngle) * arcRadius * 0.5; // slight vertical movement
+      cashPickupOffsetY = -Math.cos(arcAngle) * arcRadius * 0.5; // slight vertical movement
     }
     
     ctx.arc(16 + cashPickupOffsetX, offHandY + cashPickupOffsetY, 2.5, 0, Math.PI * 2);
