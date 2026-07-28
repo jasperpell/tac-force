@@ -212,10 +212,7 @@ export class Cash {
 export class CashPickupAnimation {
   cash: Cash;
   elapsedTime: number = 0;
-  duration: number = 0.6; // seconds
-  phase1Duration: number = 0.2; // reaching out
-  phase2Duration: number = 0.2; // completing outward arc with cash attached
-  phase3Duration: number = 0.2; // pulling back to player
+  duration: number = 0.8; // seconds (more deliberate and fluid motion)
 
   handPos: Vector2;
   isComplete: boolean = false;
@@ -237,74 +234,50 @@ export class CashPickupAnimation {
       this.isComplete = true;
     }
 
-    const leftDir = new Vector2(-Math.sin(gunAngle), Math.cos(gunAngle));
+    const t = this.elapsedTime / this.duration;
 
-    // Compute a smooth arc bulge for Phase 1
-    const P_start = defaultLeftHandPos;
-    const P_end = this.initialCashPos;
-    const v = P_end.sub(P_start);
-    let perp = new Vector2(-v.y, v.x);
-    if (perp.magSq() > 0) {
-      perp = perp.normalize();
-      if (perp.dot(leftDir) < 0) {
-        perp = perp.mul(-1);
-      }
-    }
-    const bulgeDist = Math.min(v.mag() * 0.4, 40);
-    const C_1 = P_start.add(P_end).mul(0.5).add(perp.mul(bulgeDist));
+    // Control points for cubic Bezier:
+    // P0 = defaultLeftHandPos (P_start)
+    // P3 = playerPos (P_end)
+    // We want the curve to pass exactly through initialCashPos (P_cash) at t = 0.5
+    const P0 = defaultLeftHandPos;
+    const P3 = playerPos;
+    const P_cash = this.initialCashPos;
 
-    if (this.elapsedTime <= this.phase1Duration) {
-      // Phase 1: Reaching out from defaultLeftHandPos to initialCashPos
-      const t = this.elapsedTime / this.phase1Duration;
+    // Outward left direction relative to aiming angle
+    const leftDir = new Vector2(Math.sin(gunAngle), -Math.cos(gunAngle));
+    const dist = P0.dist(P_cash);
+    const swingWidth = Math.max(15, Math.min(dist * 0.5, 45));
 
-      // Quadratic Bezier interpolation
-      this.handPos = P_start.mul((1 - t) * (1 - t))
-        .add(C_1.mul(2 * (1 - t) * t))
-        .add(P_end.mul(t * t));
+    // C1 is the first control point, pushed wide to the left to start the arc
+    const C1 = P0.add(leftDir.mul(swingWidth));
 
+    // Solve for C2 so that B(0.5) = P_cash:
+    // P2 = (8 * P_cash - P0 - P3) / 3 - C1
+    const C2 = P_cash.mul(8).sub(P0).sub(P3).mul(1 / 3).sub(C1);
+
+    // Compute cubic Bezier point B(t)
+    const mt = 1 - t;
+    const mt2 = mt * mt;
+    const mt3 = mt2 * mt;
+    const t2 = t * t;
+    const t3 = t2 * t;
+
+    this.handPos = P0.mul(mt3)
+      .add(C1.mul(3 * mt2 * t))
+      .add(C2.mul(3 * mt * t2))
+      .add(P3.mul(t3));
+
+    if (t < 0.5) {
+      // First half of the swing: hand is reaching out to the left to approach cash
       this.scale = 1.0;
       this.alpha = 1.0;
-
-      // Keep cash at original position
-      this.cash.pos = this.initialCashPos;
-
-    } else if (this.elapsedTime <= this.phase1Duration + this.phase2Duration) {
-      // Phase 2: Continuing the outward left arc with cash attached
-      const t = (this.elapsedTime - this.phase1Duration) / this.phase2Duration;
-
-      // Tangent velocity at end of Phase 1 to ensure C1 continuity
-      const V = P_end.sub(C_1);
-      // We want the curve to continue smoothly, so C_2 is along the tangent V
-      const C_2 = P_end.add(V.mul(0.5));
-
-      // Peak swing point is shifted further to the left and slightly towards player
-      const P_peak = this.initialCashPos.add(leftDir.mul(12)).add(playerPos.sub(this.initialCashPos).mul(0.25));
-
-      // Quadratic Bezier from initialCashPos to P_peak with control point C_2
-      this.handPos = this.initialCashPos.mul((1 - t) * (1 - t))
-        .add(C_2.mul(2 * (1 - t) * t))
-        .add(P_peak.mul(t * t));
-
-      this.scale = 1.0;
-      this.alpha = 1.0;
-
-      // Attach cash to hand
-      this.cash.pos = new Vector2(this.handPos.x, this.handPos.y);
-
+      this.cash.pos = P_cash;
     } else {
-      // Phase 3: Pulling back to player center / inventory
-      const t = (this.elapsedTime - (this.phase1Duration + this.phase2Duration)) / this.phase3Duration;
-
-      const P_peak = this.initialCashPos.add(leftDir.mul(12)).add(playerPos.sub(this.initialCashPos).mul(0.25));
-
-      // Straight line from P_peak to playerPos
-      this.handPos = P_peak.mul(1 - t).add(playerPos.mul(t));
-
-      // Fade out and scale down as hand returns to inventory
-      this.scale = Math.max(0.3, 1.0 - t * 0.7);
-      this.alpha = Math.max(0.0, 1.0 - t);
-
-      // Attach cash to hand
+      // Second half of the swing: hand has passed over the cash and is carrying it back
+      const u = (t - 0.5) / 0.5; // Normalize progress from 0.5 to 1.0
+      this.scale = Math.max(0.3, 1.0 - u * 0.7);
+      this.alpha = Math.max(0.0, 1.0 - u);
       this.cash.pos = new Vector2(this.handPos.x, this.handPos.y);
     }
   }
