@@ -212,7 +212,7 @@ export class Cash {
 export class CashPickupAnimation {
   cash: Cash;
   elapsedTime: number = 0;
-  duration: number = 0.8; // seconds (more deliberate and fluid motion)
+  duration: number = 0.3; // seconds (quicker, punchier grab)
 
   handPos: Vector2;
   isComplete: boolean = false;

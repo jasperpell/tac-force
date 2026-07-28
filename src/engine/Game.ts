@@ -115,12 +115,26 @@ export class Game {
   }
 
   pickupCash() {
+    // Only allow one animation at a time
+    if (this.pickupAnimations.length > 0) return;
+
     const nearbyCashes = this.cashes.filter(cash => cash.isPlayerNearby);
     if (nearbyCashes.length > 0) {
-      for (const cash of nearbyCashes) {
-        this.pickupAnimations.push(new CashPickupAnimation(cash));
+      // Find the closest cash pile
+      let closestCash = nearbyCashes[0];
+      let minDistance = closestCash.pos.dist(this.player.pos);
+      for (let i = 1; i < nearbyCashes.length; i++) {
+        const dist = nearbyCashes[i].pos.dist(this.player.pos);
+        if (dist < minDistance) {
+          minDistance = dist;
+          closestCash = nearbyCashes[i];
+        }
       }
-      this.cashes = this.cashes.filter(cash => !cash.isPlayerNearby);
+
+      // Add pickup animation for only the closest cash pile
+      this.pickupAnimations.push(new CashPickupAnimation(closestCash));
+      // Remove only the grabbed cash from the board
+      this.cashes = this.cashes.filter(cash => cash !== closestCash);
     }
   }
 
