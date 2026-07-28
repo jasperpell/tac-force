@@ -374,8 +374,6 @@ export class Game {
 
     this.visualRecoil += (0 - this.visualRecoil) * 15 * dt;
 
-    // Smoothly interpolate zoom
-    this.cameraZoom += (this.inputManager.targetCameraZoom - this.cameraZoom) * 10 * dt;
 
     this.inputManager.updateWorldMousePos(this.cameraPos, this.cameraZoom, this.canvas.width, this.canvas.height);
 

@@ -22,13 +22,11 @@ export class InputManager {
 
   screenMousePos: Vector2 = new Vector2(0, 0);
   mousePos: Vector2 = new Vector2(0, 0);
-  targetCameraZoom: number = 3;
 
   private canvas: HTMLCanvasElement | null = null;
   private boundKeyDown: (e: KeyboardEvent) => void;
   private boundKeyUp: (e: KeyboardEvent) => void;
   private boundMouseMove: (e: MouseEvent) => void;
-  private boundWheel: (e: WheelEvent) => void;
   private boundMouseDown: (e: MouseEvent) => void;
   private boundMouseUp: (e: MouseEvent) => void;
   private boundBlur: () => void;
@@ -38,7 +36,6 @@ export class InputManager {
     this.boundKeyDown = this.handleKeyDown.bind(this);
     this.boundKeyUp = this.handleKeyUp.bind(this);
     this.boundMouseMove = this.handleMouseMove.bind(this);
-    this.boundWheel = this.handleWheel.bind(this);
     this.boundMouseDown = this.handleMouseDown.bind(this);
     this.boundMouseUp = this.handleMouseUp.bind(this);
     this.boundBlur = this.handleBlur.bind(this);
@@ -51,7 +48,6 @@ export class InputManager {
     window.addEventListener('keydown', this.boundKeyDown);
     window.addEventListener('keyup', this.boundKeyUp);
     canvas.addEventListener('mousemove', this.boundMouseMove);
-    canvas.addEventListener('wheel', this.boundWheel, { passive: false });
     window.addEventListener('mousedown', this.boundMouseDown);
     window.addEventListener('mouseup', this.boundMouseUp);
     window.addEventListener('blur', this.boundBlur);
@@ -63,7 +59,6 @@ export class InputManager {
     window.removeEventListener('keyup', this.boundKeyUp);
     if (this.canvas) {
       this.canvas.removeEventListener('mousemove', this.boundMouseMove);
-      this.canvas.removeEventListener('wheel', this.boundWheel);
     }
     window.removeEventListener('mousedown', this.boundMouseDown);
     window.removeEventListener('mouseup', this.boundMouseUp);
@@ -114,17 +109,6 @@ export class InputManager {
     if (!this.canvas) return;
     const rect = this.canvas.getBoundingClientRect();
     this.screenMousePos = new Vector2(e.clientX - rect.left, e.clientY - rect.top);
-  }
-
-  private handleWheel(e: WheelEvent) {
-    e.preventDefault();
-    const zoomFactor = 1.1;
-    if (e.deltaY < 0) {
-      this.targetCameraZoom *= zoomFactor;
-    } else if (e.deltaY > 0) {
-      this.targetCameraZoom /= zoomFactor;
-    }
-    this.targetCameraZoom = Math.max(1, Math.min(3, this.targetCameraZoom));
   }
 
   private handleMouseDown(e: MouseEvent) {
