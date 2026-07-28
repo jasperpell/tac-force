@@ -3,6 +3,7 @@ import type { Player } from './Player';
 import type { LineSegment } from '../engine/Raycaster';
 import { Raycaster } from '../engine/Raycaster';
 import type { LargeCabinet } from './LargeCabinet';
+import type { SmallCabinet } from './SmallCabinet';
 
 function isPointInFOV(
   player: Player,
@@ -64,6 +65,10 @@ export class Cash {
   billCount: number;
   bills: BillData[] = [];
 
+  // If set, cash sits on top of this cabinet and follows it when the cabinet is pushed.
+  parentCabinet: SmallCabinet | null = null;
+  cabinetOffset: Vector2 = new Vector2(0, 0);
+
   getValue(): number {
     return this.billCount * 100;
   }
@@ -87,17 +92,26 @@ export class Cash {
     }
   }
 
+  setParentCabinet(cabinet: SmallCabinet) {
+    this.parentCabinet = cabinet;
+    this.cabinetOffset = this.pos.sub(cabinet.pos);
+  }
+
   update(
     _dt: number,
     player?: Player,
     walls: LineSegment[] = [],
     largeCabinets: LargeCabinet[] = []
   ) {
+    if (this.parentCabinet) {
+      this.pos = this.parentCabinet.pos.add(this.cabinetOffset);
+    }
+
     if (player) {
       const dist = this.pos.dist(player.pos);
-      const isWithin10px = (dist - player.radius) <= 10;
+      const isWithinPickupRange = (dist - player.radius) <= 20;
 
-      if (isWithin10px) {
+      if (isWithinPickupRange) {
         this.isPlayerNearby = isPointInFOV(player, this.pos, walls, largeCabinets);
       } else {
         this.isPlayerNearby = false;
@@ -202,7 +216,7 @@ export class Cash {
 
     ctx.restore();
 
-    // Draw 'E' tooltip covering the cash when player is within 10px and in FOV
+    // Draw 'E' tooltip covering the cash when player is within pickup range and in FOV
     if (this.isPlayerNearby) {
       this.drawETooltip(ctx);
     }

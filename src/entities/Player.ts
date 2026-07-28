@@ -49,6 +49,21 @@ export class Player {
   pushingCabinetSpeedMult: number = 1.0;
   private footstepTimer: number = 0;
 
+  // Cash pick-up hand animation (front/off hand reaches for cash, tucks it into
+  // the body, then returns to its resting spot on the gun). The hand travels at
+  // a fixed speed, so each phase's duration scales with the distance it covers.
+  static readonly PICKUP_HAND_SPEED = 140; // pixels per second
+  static readonly PICKUP_MIN_PHASE_DURATION = 0.08; // seconds, avoids instant snapping
+
+  pickupAnim: {
+    phase: 'toItem' | 'toBody' | 'toGun';
+    cashWorldPos: Vector2;
+    phaseStartPos: Vector2;
+    phaseElapsed: number;
+    phaseDuration: number;
+    creditGiven: boolean;
+  } | null = null;
+
   private moveTowardsAngle(current: number, target: number, maxDelta: number): number {
     let diff = target - current;
     while (diff < -Math.PI) diff += Math.PI * 2;
@@ -286,6 +301,110 @@ export class Player {
     });
 
     return true;
+  }
+
+  // World-space resting position of the front/off hand (the hand gripping the
+  // forward hand-guard of the gun), matching the geometry used in RenderSystem.
+  getFrontHandWorldPos(): Vector2 {
+    const p = this.adsProgress;
+    const gunPivotOffsetX = 8 * p;
+    const gunPivotOffsetY = 8.5 * (1 - p);
+
+    const cosA = Math.cos(this.playerAngle);
+    const sinA = Math.sin(this.playerAngle);
+
+    const gunWorldX = this.pos.x + gunPivotOffsetX * cosA - gunPivotOffsetY * sinA;
+    const gunWorldY = this.pos.y + gunPivotOffsetX * sinA + gunPivotOffsetY * cosA;
+
+    const gunAngle = this.gunAngle;
+    const recoiledGunWorldX = gunWorldX + Math.cos(gunAngle) * -this.gunPushBack;
+    const recoiledGunWorldY = gunWorldY + Math.sin(gunAngle) * -this.gunPushBack;
+
+    const offHandY = -1 * (1 - p);
+    const cosG = Math.cos(gunAngle);
+    const sinG = Math.sin(gunAngle);
+
+    return new Vector2(
+      recoiledGunWorldX + 16 * cosG - offHandY * sinG,
+      recoiledGunWorldY + 16 * sinG + offHandY * cosG
+    );
+  }
+
+  private pickupPhaseDuration(fromPos: Vector2, toPos: Vector2): number {
+    const dist = fromPos.dist(toPos);
+    return Math.max(dist / Player.PICKUP_HAND_SPEED, Player.PICKUP_MIN_PHASE_DURATION);
+  }
+
+  // Starts the pick-up hand animation. Returns false if a pick-up is already
+  // in progress (only one hand available for this).
+  startPickupAnimation(cashWorldPos: Vector2): boolean {
+    if (this.pickupAnim) return false;
+
+    const handStartPos = this.getFrontHandWorldPos();
+    this.pickupAnim = {
+      phase: 'toItem',
+      cashWorldPos: cashWorldPos.clone(),
+      phaseStartPos: handStartPos,
+      phaseElapsed: 0,
+      phaseDuration: this.pickupPhaseDuration(handStartPos, cashWorldPos),
+      creditGiven: false,
+    };
+    return true;
+  }
+
+  // Advances the pick-up animation. Returns true on the single frame the cash
+  // should be credited/removed (the moment the hand closes over it).
+  updatePickupAnimation(dt: number): boolean {
+    const anim = this.pickupAnim;
+    if (!anim) return false;
+
+    anim.phaseElapsed += dt;
+    let shouldCredit = false;
+
+    if (anim.phaseElapsed >= anim.phaseDuration) {
+      if (anim.phase === 'toItem') {
+        anim.creditGiven = true;
+        shouldCredit = true;
+
+        anim.phase = 'toBody';
+        anim.phaseStartPos = anim.cashWorldPos;
+        anim.phaseElapsed = 0;
+        anim.phaseDuration = this.pickupPhaseDuration(anim.cashWorldPos, this.pos);
+      } else if (anim.phase === 'toBody') {
+        const gunHandPos = this.getFrontHandWorldPos();
+        anim.phase = 'toGun';
+        anim.phaseStartPos = this.pos.clone();
+        anim.phaseElapsed = 0;
+        anim.phaseDuration = this.pickupPhaseDuration(this.pos, gunHandPos);
+      } else {
+        this.pickupAnim = null;
+      }
+    }
+
+    return shouldCredit;
+  }
+
+  isPickingUpCash(): boolean {
+    return this.pickupAnim !== null;
+  }
+
+  // Returns the current world-space position of the animated hand, or null
+  // when no pick-up animation is in progress (hand should render normally).
+  getPickupHandWorldPos(): Vector2 | null {
+    const anim = this.pickupAnim;
+    if (!anim) return null;
+
+    const ease = (t: number) => t * t * (3 - 2 * t);
+    const lerp = (a: Vector2, b: Vector2, t: number) => a.add(b.sub(a).mul(t));
+    const t = ease(Math.min(1, anim.phaseElapsed / anim.phaseDuration));
+
+    if (anim.phase === 'toItem') {
+      return lerp(anim.phaseStartPos, anim.cashWorldPos, t);
+    } else if (anim.phase === 'toBody') {
+      return lerp(anim.phaseStartPos, this.pos, t);
+    } else {
+      return lerp(anim.phaseStartPos, this.getFrontHandWorldPos(), t);
+    }
   }
 
   takeDamage(amount: number) {

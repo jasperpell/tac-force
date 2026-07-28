@@ -28,6 +28,7 @@ export class Game {
   smallCabinets: SmallCabinet[] = [];
   largeCabinets: LargeCabinet[] = [];
   cashes: Cash[] = [];
+  pendingPickupCash: Cash | null = null;
   walls: LineSegment[] = [];
   map: Map;
 
@@ -78,6 +79,26 @@ export class Game {
     this.smallCabinets = this.map.smallCabinetsData.map(c => new SmallCabinet(c.x, c.y, c.w, c.h, c.wallSide));
     this.largeCabinets = this.map.largeCabinetsData.map(c => new LargeCabinet(c.x, c.y, c.w, c.h, c.wallSide));
 
+    // Each low cabinet has a 50% chance to have cash on top of it.
+    // Low Cabinet 1 (0.5x0.5 tiles) gets 1 cash, Low Cabinet 2 (1x0.5 tiles) can get 1 or 2.
+    const cabinetCashMargin = 5; // keep cash inset from the cabinet's edges
+    for (const cab of this.smallCabinets) {
+      if (Math.random() >= 0.5) continue;
+
+      const is2x1 = Math.max(cab.w, cab.h) > 30;
+      const cashCount = is2x1 ? (Math.random() < 0.5 ? 1 : 2) : 1;
+      const halfW = Math.max(cab.w / 2 - cabinetCashMargin, 0);
+      const halfH = Math.max(cab.h / 2 - cabinetCashMargin, 0);
+
+      for (let i = 0; i < cashCount; i++) {
+        const cashX = cab.pos.x + (Math.random() * 2 - 1) * halfW;
+        const cashY = cab.pos.y + (Math.random() * 2 - 1) * halfH;
+        const cash = new Cash(new Vector2(cashX, cashY));
+        cash.setParentCabinet(cab);
+        this.cashes.push(cash);
+      }
+    }
+
     // Spawn 3 cash sprites at random positions inside the spawn room
     const margin = 0.8 * this.map.tileSize;
     const spawnMinX = this.map.spawnRoom.x * this.map.tileSize + margin;
@@ -97,7 +118,7 @@ export class Game {
   private setupEvents() {
     const unbindInteract = eventBus.on('game:interact', () => {
       this.map.interact(this.player.pos.x, this.player.pos.y, 20);
-      this.pickupCash();
+      this.tryPickupCash();
     });
 
     const unbindReload = eventBus.on('weapon:reloaded', () => {
@@ -113,21 +134,14 @@ export class Game {
     this.unbindListeners.push(unbindInteract, unbindReload, unbindDevMode);
   }
 
-  pickupCash() {
-    let pickedUpCount = 0;
-    this.cashes = this.cashes.filter((cash) => {
-      if (cash.isPlayerNearby) {
-        this.player.money += cash.getValue();
-        pickedUpCount++;
-        return false; // Despawn cash
-      }
-      return true;
-    });
+  tryPickupCash() {
+    if (this.player.isPickingUpCash()) return; // Hand is already busy
 
-    if (pickedUpCount > 0) {
-      soundSystem.playCashPickup();
-      eventBus.emit('player:moneyChanged', { money: this.player.money });
-    }
+    const target = this.cashes.find((cash) => cash.isPlayerNearby);
+    if (!target) return;
+
+    this.player.startPickupAnimation(target.pos);
+    this.pendingPickupCash = target;
   }
 
   start() {
@@ -418,6 +432,15 @@ export class Game {
       this.getAccuracyAngle(),
       this.map
     );
+
+    const shouldCreditCash = this.player.updatePickupAnimation(dt);
+    if (shouldCreditCash && this.pendingPickupCash) {
+      this.player.money += this.pendingPickupCash.getValue();
+      this.cashes = this.cashes.filter((cash) => cash !== this.pendingPickupCash);
+      this.pendingPickupCash = null;
+      soundSystem.playCashPickup();
+      eventBus.emit('player:moneyChanged', { money: this.player.money });
+    }
 
     if (this.inputManager.input.isMouseDown) {
       this.tryShoot(performance.now() / 1000);

@@ -423,11 +423,30 @@ export class RenderSystem {
     const imgW = 1200 * scale * lengthScale;
     const imgH = 800 * scale;
 
+    const pickupHandWorldPos = state.player.getPickupHandWorldPos();
+
     ctx.fillStyle = '#ffffff';
-    ctx.beginPath();
-    const offHandY = -1 * (1 - p);
-    ctx.arc(16, offHandY, 2.5, 0, Math.PI * 2);
-    ctx.fill();
+
+    // Front (off) hand rests on the gun's hand-guard, unless it's off animating a cash pick-up.
+    // When animating, draw it here (converted into the gun's local space, before the gun image)
+    // so the gun sprite renders on top of it rather than the hand floating above the gun.
+    if (pickupHandWorldPos) {
+      const dx = pickupHandWorldPos.x - recoiledGunWorldX;
+      const dy = pickupHandWorldPos.y - recoiledGunWorldY;
+      const cosG = Math.cos(gunAngle);
+      const sinG = Math.sin(gunAngle);
+      const localHandX = dx * cosG + dy * sinG;
+      const localHandY = -dx * sinG + dy * cosG;
+
+      ctx.beginPath();
+      ctx.arc(localHandX, localHandY, 2.5, 0, Math.PI * 2);
+      ctx.fill();
+    } else {
+      ctx.beginPath();
+      const offHandY = -1 * (1 - p);
+      ctx.arc(16, offHandY, 2.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
 
     ctx.beginPath();
     ctx.arc(6, 0, 2.5, 0, Math.PI * 2);
