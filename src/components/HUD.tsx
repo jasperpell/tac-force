@@ -14,7 +14,7 @@ export function HUD({ gameRef }: { gameRef: React.MutableRefObject<Game | null> 
   const [activeWeapon, setActiveWeapon] = useState<1 | 2>(1);
   const [health, setHealth] = useState(100);
   const [maxHealth, setMaxHealth] = useState(100);
-  const [money] = useState(0);
+  const [money, setMoney] = useState(0);
 
   // Sync initial state if game instance is ready
   useEffect(() => {
@@ -26,6 +26,7 @@ export function HUD({ gameRef }: { gameRef: React.MutableRefObject<Game | null> 
       setReloadDuration(gameRef.current.player.reloadDuration || 2);
       setHealth(gameRef.current.player.health);
       setMaxHealth(gameRef.current.player.maxHealth);
+      setMoney(gameRef.current.player.money || 0);
     }
   }, [gameRef]);
 
@@ -44,6 +45,10 @@ export function HUD({ gameRef }: { gameRef: React.MutableRefObject<Game | null> 
       setMaxHealth(data.maxHealth);
     });
 
+    const unbindMoney = eventBus.on('player:moneyChanged', (data) => {
+      setMoney(data.money);
+    });
+
     const unbindWeaponSwitch = eventBus.on('weapon:switched', (data) => {
       setActiveWeapon(data.activeWeapon);
     });
@@ -51,6 +56,7 @@ export function HUD({ gameRef }: { gameRef: React.MutableRefObject<Game | null> 
     return () => {
       unbindAmmo();
       unbindHealth();
+      unbindMoney();
       unbindWeaponSwitch();
     };
   }, []);

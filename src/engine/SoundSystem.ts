@@ -117,6 +117,35 @@ export class SoundSystem {
     this.createClick(time + 0.1, 600, 0.1 * distanceFactor);
   }
 
+  playCashPickup(volume: number = 0.5) {
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+
+    // C6 -> E6 'cha-ching' sound
+    const notes = [
+      { freq: 1046.50, delay: 0.0, dur: 0.15 },  // C6
+      { freq: 1318.51, delay: 0.05, dur: 0.18 }, // E6
+    ];
+
+    notes.forEach((n) => {
+      const startTime = now + n.delay;
+      const osc = this.ctx!.createOscillator();
+      const gain = this.ctx!.createGain();
+
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(n.freq, startTime);
+
+      gain.gain.setValueAtTime(volume * 0.3, startTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, startTime + n.dur);
+
+      osc.connect(gain);
+      gain.connect(this.ctx!.destination);
+
+      osc.start(startTime);
+      osc.stop(startTime + n.dur);
+    });
+  }
+
   playFootstep() {
     if (!this.ctx || !this.noiseBuffer) return;
 

@@ -16,6 +16,9 @@ export class Player {
   health: number = 100;
   maxHealth: number = 100;
 
+  // Money
+  money: number = 0;
+
   // Weapon stats (M4)
   ammo: number = 30;
   maxAmmo: number = 30;

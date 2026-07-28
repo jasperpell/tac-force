@@ -4,6 +4,7 @@ export type GameEventMap = {
   'bullet:fired': { position: Vector2; direction: Vector2; speed: number };
   'player:damaged': { health: number; maxHealth: number; amount: number };
   'player:healthChanged': { health: number; maxHealth: number };
+  'player:moneyChanged': { money: number };
   'weapon:reloaded': { ammo: number; reserveAmmo: number };
   'weapon:ammoChanged': {
     ammo: number;

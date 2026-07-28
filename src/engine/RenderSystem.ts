@@ -5,6 +5,7 @@ import { Casing } from '../entities/Casing';
 import { MagazineDrop } from '../entities/MagazineDrop';
 import { SmallCabinet } from '../entities/SmallCabinet';
 import { LargeCabinet } from '../entities/LargeCabinet';
+import { Cash } from '../entities/Cash';
 import { Vector2 } from './Vector2';
 import { Raycaster } from './Raycaster';
 import type { LineSegment } from './Raycaster';
@@ -19,6 +20,7 @@ export interface RenderState {
   magazines: MagazineDrop[];
   smallCabinets: SmallCabinet[];
   largeCabinets: LargeCabinet[];
+  cashes: Cash[];
   walls: LineSegment[];
   cameraPos: Vector2;
   cameraZoom: number;
@@ -267,6 +269,9 @@ export class RenderSystem {
     for (const mag of state.magazines) {
       mag.draw(ctx);
     }
+    for (const cash of state.cashes) {
+      cash.draw(ctx);
+    }
     ctx.globalAlpha = 1.0;
 
     ctx.restore();
@@ -368,6 +373,9 @@ export class RenderSystem {
       }
       for (const mag of state.magazines) {
         mag.draw(ctx);
+      }
+      for (const cash of state.cashes) {
+        cash.draw(ctx);
       }
 
       ctx.restore();

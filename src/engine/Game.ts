@@ -11,6 +11,7 @@ import casingSvgUrl from '../assets/casing.svg';
 import { MagazineDrop } from '../entities/MagazineDrop';
 import { SmallCabinet } from '../entities/SmallCabinet';
 import { LargeCabinet } from '../entities/LargeCabinet';
+import { Cash } from '../entities/Cash';
 import { soundSystem } from './SoundSystem';
 import { Map } from './Map';
 import { eventBus } from './EventBus';
@@ -26,6 +27,7 @@ export class Game {
   magazines: MagazineDrop[] = [];
   smallCabinets: SmallCabinet[] = [];
   largeCabinets: LargeCabinet[] = [];
+  cashes: Cash[] = [];
   walls: LineSegment[] = [];
   map: Map;
 
@@ -76,12 +78,26 @@ export class Game {
     this.smallCabinets = this.map.smallCabinetsData.map(c => new SmallCabinet(c.x, c.y, c.w, c.h, c.wallSide));
     this.largeCabinets = this.map.largeCabinetsData.map(c => new LargeCabinet(c.x, c.y, c.w, c.h, c.wallSide));
 
+    // Spawn 3 cash sprites at random positions inside the spawn room
+    const margin = 0.8 * this.map.tileSize;
+    const spawnMinX = this.map.spawnRoom.x * this.map.tileSize + margin;
+    const spawnMaxX = (this.map.spawnRoom.x + this.map.spawnRoom.w) * this.map.tileSize - margin;
+    const spawnMinY = this.map.spawnRoom.y * this.map.tileSize + margin;
+    const spawnMaxY = (this.map.spawnRoom.y + this.map.spawnRoom.h) * this.map.tileSize - margin;
+
+    for (let i = 0; i < 3; i++) {
+      const cashX = spawnMinX + Math.random() * (spawnMaxX - spawnMinX);
+      const cashY = spawnMinY + Math.random() * (spawnMaxY - spawnMinY);
+      this.cashes.push(new Cash(new Vector2(cashX, cashY)));
+    }
+
     this.setupEvents();
   }
 
   private setupEvents() {
     const unbindInteract = eventBus.on('game:interact', () => {
       this.map.interact(this.player.pos.x, this.player.pos.y, 20);
+      this.pickupCash();
     });
 
     const unbindReload = eventBus.on('weapon:reloaded', () => {
@@ -95,6 +111,23 @@ export class Game {
     });
 
     this.unbindListeners.push(unbindInteract, unbindReload, unbindDevMode);
+  }
+
+  pickupCash() {
+    let pickedUpCount = 0;
+    this.cashes = this.cashes.filter((cash) => {
+      if (cash.isPlayerNearby) {
+        this.player.money += cash.getValue();
+        pickedUpCount++;
+        return false; // Despawn cash
+      }
+      return true;
+    });
+
+    if (pickedUpCount > 0) {
+      soundSystem.playCashPickup();
+      eventBus.emit('player:moneyChanged', { money: this.player.money });
+    }
   }
 
   start() {
@@ -494,6 +527,10 @@ export class Game {
       }
     }
 
+    for (const cash of this.cashes) {
+      cash.update(dt, this.player, this.walls, this.largeCabinets);
+    }
+
     // Entity vs Entity Collisions
     const physEntities: { obj: any; radius: number; mass: number }[] = [];
     for (const d of this.debrisList) physEntities.push({ obj: d, radius: d.size, mass: d.size * d.size });
@@ -562,6 +599,7 @@ export class Game {
         magazines: this.magazines,
         smallCabinets: this.smallCabinets,
         largeCabinets: this.largeCabinets,
+        cashes: this.cashes,
         walls: this.walls,
         cameraPos: this.cameraPos,
         cameraZoom: this.cameraZoom,
