@@ -125,6 +125,7 @@ export class Game {
     });
 
     if (pickedUpCount > 0) {
+      this.player.triggerCashPickupAnim();
       soundSystem.playCashPickup();
       eventBus.emit('player:moneyChanged', { money: this.player.money });
     }

@@ -34,6 +34,10 @@ export class Player {
   isADS: boolean = false;
   adsProgress: number = 0;
 
+  // Cash pickup animation
+  cashPickupAnimProgress: number = 0;
+  cashPickupAnimDuration: number = 0.4; // seconds
+
   playerAngle: number = 0;
   gunAngle: number = 0;
   baseGunAngle: number = 0;
@@ -116,6 +120,11 @@ export class Player {
       soundSystem.playAimDownSights();
     } else if (!this.isADS && wasADS) {
       soundSystem.playAimUpSights();
+    }
+
+    // Cash pickup animation
+    if (this.cashPickupAnimProgress > 0) {
+      this.cashPickupAnimProgress = Math.max(0, this.cashPickupAnimProgress - dt);
     }
 
     // Movement
@@ -286,6 +295,10 @@ export class Player {
     });
 
     return true;
+  }
+
+  triggerCashPickupAnim(): void {
+    this.cashPickupAnimProgress = this.cashPickupAnimDuration;
   }
 
   takeDamage(amount: number) {
