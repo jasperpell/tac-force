@@ -101,19 +101,6 @@ export class Game {
       }
     }
 
-    // Spawn 3 cash sprites at random positions inside the spawn room
-    const margin = 0.8 * this.map.tileSize;
-    const spawnMinX = this.map.spawnRoom.x * this.map.tileSize + margin;
-    const spawnMaxX = (this.map.spawnRoom.x + this.map.spawnRoom.w) * this.map.tileSize - margin;
-    const spawnMinY = this.map.spawnRoom.y * this.map.tileSize + margin;
-    const spawnMaxY = (this.map.spawnRoom.y + this.map.spawnRoom.h) * this.map.tileSize - margin;
-
-    for (let i = 0; i < 3; i++) {
-      const cashX = spawnMinX + Math.random() * (spawnMaxX - spawnMinX);
-      const cashY = spawnMinY + Math.random() * (spawnMaxY - spawnMinY);
-      this.cashes.push(new Cash(new Vector2(cashX, cashY)));
-    }
-
     // Spawn a handful of wandering enemies at random positions across the facility,
     // avoiding the player's spawn room.
     const enemyCount = 12;
