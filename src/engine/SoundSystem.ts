@@ -548,6 +548,51 @@ export class SoundSystem {
     noiseSource.start(time);
     noiseSource.stop(time + 0.08);
   }
+
+  playFleshImpact(distance: number = 0) {
+    if (!this.ctx || !this.noiseBuffer) return;
+    const distanceFactor = Math.max(0, 1 - distance / 500);
+    const volume = 0.35 * distanceFactor;
+    if (volume <= 0) return;
+
+    const time = this.ctx.currentTime;
+
+    // Low, soft thump for the meaty impact.
+    const osc = this.ctx.createOscillator();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(90 + Math.random() * 30, time);
+    osc.frequency.exponentialRampToValueAtTime(45, time + 0.09);
+
+    const oscEnv = this.ctx.createGain();
+    oscEnv.gain.setValueAtTime(volume, time);
+    oscEnv.gain.exponentialRampToValueAtTime(0.01, time + 0.11);
+
+    osc.connect(oscEnv);
+    oscEnv.connect(this.ctx.destination);
+
+    osc.start(time);
+    osc.stop(time + 0.11);
+
+    // Muffled, wet noise burst - heavily low-passed so it sounds fleshy rather
+    // than a hard/sharp wall crack.
+    const noiseSource = this.ctx.createBufferSource();
+    noiseSource.buffer = this.noiseBuffer;
+
+    const noiseFilter = this.ctx.createBiquadFilter();
+    noiseFilter.type = 'lowpass';
+    noiseFilter.frequency.setValueAtTime(400 + Math.random() * 150, time);
+
+    const noiseEnv = this.ctx.createGain();
+    noiseEnv.gain.setValueAtTime(volume * 0.7, time);
+    noiseEnv.gain.exponentialRampToValueAtTime(0.01, time + 0.09);
+
+    noiseSource.connect(noiseFilter);
+    noiseFilter.connect(noiseEnv);
+    noiseEnv.connect(this.ctx.destination);
+
+    noiseSource.start(time);
+    noiseSource.stop(time + 0.09);
+  }
 }
 
 export const soundSystem = new SoundSystem();

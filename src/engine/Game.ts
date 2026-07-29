@@ -9,10 +9,13 @@ import type { LineSegment } from './Raycaster';
 import m4MagSvgUrl from '../assets/m4_magazine.svg';
 import m4MagLoadedSvgUrl from '../assets/m4_magazine_loaded.svg';
 import casingSvgUrl from '../assets/casing.svg';
+import m4SvgUrl from '../assets/m4.svg';
 import { MagazineDrop } from '../entities/MagazineDrop';
+import { GunDrop } from '../entities/GunDrop';
+import { BloodSplatter } from '../entities/BloodSplatter';
 import { SmallCabinet } from '../entities/SmallCabinet';
 import { LargeCabinet } from '../entities/LargeCabinet';
-import { Cash, canPickupCash, isPointInFOV } from '../entities/Cash';
+import { Cash, isPointInFOV } from '../entities/Cash';
 import { soundSystem } from './SoundSystem';
 import { Map } from './Map';
 import { eventBus } from './EventBus';
@@ -27,10 +30,13 @@ export class Game {
   debrisList: Debris[] = [];
   casings: Casing[] = [];
   magazines: MagazineDrop[] = [];
+  gunDrops: GunDrop[] = [];
+  bloodSplatters: BloodSplatter[] = [];
   smallCabinets: SmallCabinet[] = [];
   largeCabinets: LargeCabinet[] = [];
   cashes: Cash[] = [];
   pendingPickupCash: Cash | null = null;
+  pendingPickupGun: GunDrop | null = null;
   walls: LineSegment[] = [];
   map: Map;
 
@@ -42,6 +48,7 @@ export class Game {
   m4MagImage: HTMLImageElement;
   m4MagLoadedImage: HTMLImageElement;
   casingImage: HTMLImageElement;
+  m4Image: HTMLImageElement;
 
   cameraPos: Vector2 = new Vector2(0, 0);
   cameraZoom: number = 3;
@@ -76,6 +83,8 @@ export class Game {
     this.m4MagLoadedImage.src = m4MagLoadedSvgUrl;
     this.casingImage = new Image();
     this.casingImage.src = casingSvgUrl;
+    this.m4Image = new Image();
+    this.m4Image.src = m4SvgUrl;
 
     this.walls = this.map.getSegments();
     this.smallCabinets = this.map.smallCabinetsData.map(c => new SmallCabinet(c.x, c.y, c.w, c.h, c.wallSide));
@@ -136,7 +145,7 @@ export class Game {
   private setupEvents() {
     const unbindInteract = eventBus.on('game:interact', () => {
       this.map.interact(this.player.pos.x, this.player.pos.y, 20);
-      this.tryPickupCash();
+      this.tryPickupNearby();
     });
 
     const unbindReload = eventBus.on('weapon:reloaded', () => {
@@ -152,23 +161,41 @@ export class Game {
     this.unbindListeners.push(unbindInteract, unbindReload, unbindDevMode);
   }
 
-  tryPickupCash() {
+  tryPickupNearby() {
     if (this.player.isPickingUpCash()) return; // Hand is already busy
 
-    const target = this.cashes.find((cash) =>
-      canPickupCash(
-        this.player,
-        cash.pos,
-        this.walls,
-        this.largeCabinets,
-        this.smallCabinets,
-        cash.parentCabinet
-      )
-    );
-    if (!target) return;
+    let closestGun: GunDrop | null = null;
+    let closestGunDist = Infinity;
+    for (const gun of this.gunDrops) {
+      if (!gun.isPlayerNearby) continue;
+      const dist = gun.pos.dist(this.player.pos);
+      if (dist < closestGunDist) {
+        closestGunDist = dist;
+        closestGun = gun;
+      }
+    }
 
-    this.player.startPickupAnimation(target.pos);
-    this.pendingPickupCash = target;
+    let closestCash: Cash | null = null;
+    let closestCashDist = Infinity;
+    for (const cash of this.cashes) {
+      if (!cash.isPlayerNearby) continue;
+      const dist = cash.pos.dist(this.player.pos);
+      if (dist < closestCashDist) {
+        closestCashDist = dist;
+        closestCash = cash;
+      }
+    }
+
+    if (closestGun && (!closestCash || closestGunDist <= closestCashDist)) {
+      this.player.startPickupAnimation(closestGun.pos);
+      this.pendingPickupGun = closestGun;
+      return;
+    }
+
+    if (!closestCash) return;
+
+    this.player.startPickupAnimation(closestCash.pos);
+    this.pendingPickupCash = closestCash;
   }
 
   start() {
@@ -272,6 +299,56 @@ export class Game {
           closestHit = hit;
           closestWall = wall;
         }
+      }
+
+      // Ray vs enemy circle: find the nearest alive enemy the bullet's path hits
+      // before it would otherwise hit a wall/cabinet.
+      let hitEnemy: Enemy | null = null;
+      let enemyHitParam = Infinity;
+      for (const enemy of this.enemies) {
+        if (enemy.isDead) continue;
+        const toCenter = enemy.pos.sub(gunTip);
+        const tCa = toCenter.dot(bulletDir);
+        if (tCa < 0) continue;
+        const d2 = toCenter.magSq() - tCa * tCa;
+        const r2 = enemy.radius * enemy.radius;
+        if (d2 > r2) continue;
+        const thc = Math.sqrt(r2 - d2);
+        const tHit = tCa - thc;
+        if (tHit > 0 && tHit < enemyHitParam) {
+          enemyHitParam = tHit;
+          hitEnemy = enemy;
+        }
+      }
+
+      if (hitEnemy && enemyHitParam < minParam) {
+        const hitPos = gunTip.add(bulletDir.mul(enemyHitParam));
+        hitEnemy.takeDamage(10, bulletDir, 60);
+
+        const distToPlayer = hitPos.dist(this.player.pos);
+        soundSystem.playFleshImpact(distToPlayer);
+        this.spawnBloodAround(hitEnemy.pos, hitEnemy.radius);
+
+        const bulletSpeed = 6000;
+        this.bullets.push(new Bullet(gunTip, hitPos, bulletSpeed));
+
+        eventBus.emit('bullet:fired', {
+          position: gunTip,
+          direction: bulletDir,
+          speed: bulletSpeed,
+        });
+
+        const casingEjectAngle = gunAngle + Math.PI / 2 + (Math.random() - 0.5) * 0.5;
+        const casingSpeed = 300 + Math.random() * 150;
+        const casingVel = new Vector2(Math.cos(casingEjectAngle), Math.sin(casingEjectAngle)).mul(casingSpeed);
+        const casingOriginX = gunWorldX + Math.cos(gunAngle) * (gunLength * 0.3 - this.player.gunPushBack);
+        const casingOriginY = gunWorldY + Math.sin(gunAngle) * (gunLength * 0.3 - this.player.gunPushBack);
+        this.casings.push(new Casing(new Vector2(casingOriginX, casingOriginY), casingVel, this.casingImage));
+
+        if (this.player.ammo === 0) {
+          this.triggerReload();
+        }
+        return;
       }
 
       let hitPos = gunTip.add(bulletDir.mul(2000));
@@ -450,6 +527,23 @@ export class Game {
     }
   }
 
+  spawnBloodAround(pos: Vector2, radius: number, intensity: number = 1) {
+    this.bloodSplatters.push(BloodSplatter.createAround(pos, radius, intensity, this.walls));
+    this.trimBloodSplatters();
+  }
+
+  private trimBloodSplatters() {
+    const maxSplatters = 400;
+    if (this.bloodSplatters.length > maxSplatters) {
+      this.bloodSplatters.splice(0, this.bloodSplatters.length - maxSplatters);
+    }
+  }
+
+  spawnBloodSplatter(pos: Vector2, sprayDir?: Vector2, intensity: number = 1) {
+    this.bloodSplatters.push(BloodSplatter.createAt(pos, sprayDir, intensity));
+    this.trimBloodSplatters();
+  }
+
   spawnDebris(pos: Vector2, normal?: Vector2, color?: string) {
     const numDebris = 2 + Math.floor(Math.random() * 3);
     for (let i = 0; i < numDebris; i++) {
@@ -500,6 +594,12 @@ export class Game {
     for (const enemy of this.enemies) {
       enemy.update(dt, this.walls);
 
+      if (enemy.isDead && !enemy.hasDroppedGun) {
+        enemy.hasDroppedGun = true;
+        this.spawnBloodAround(enemy.pos, enemy.radius, 1.4);
+        this.gunDrops.push(new GunDrop(enemy.pos.clone(), this.m4Image));
+      }
+
       if (isPointInFOV(this.player, enemy.pos, this.walls, this.largeCabinets)) {
         enemy.lastSeenPos = enemy.pos.clone();
         enemy.lastSeenAngle = enemy.playerAngle;
@@ -507,6 +607,13 @@ export class Game {
     }
 
     const { itemReached, bodyReached } = this.player.updatePickupAnimation(dt);
+
+    if (itemReached && this.pendingPickupGun) {
+      this.player.pickupDroppedM4();
+      this.gunDrops = this.gunDrops.filter((gun) => gun !== this.pendingPickupGun);
+      this.pendingPickupGun = null;
+      soundSystem.playMagDrop(0, 0.35);
+    }
 
     if (itemReached && this.pendingPickupCash) {
       this.pendingPickupCash.isBeingPickedUp = true;
@@ -547,12 +654,15 @@ export class Game {
     for (const cab of this.largeCabinets) {
       cab.update(dt, this.walls, this.player);
       for (const enemy of this.enemies) {
+        if (enemy.isDead) continue;
         cab.update(dt, this.walls, enemy);
       }
     }
 
     // Player vs enemy: equal weight, wall-clamped so neither can be pushed through walls.
+    // Dead enemies are inert and can be walked over freely.
     for (const enemy of this.enemies) {
+      if (enemy.isDead) continue;
       const distSq = this.player.pos.distSq(enemy.pos);
       const minD = this.player.radius + enemy.radius;
       if (distSq >= minD * minD || distSq <= 0.0001) continue;
@@ -675,8 +785,12 @@ export class Game {
       }
     }
 
+    for (const gun of this.gunDrops) {
+      gun.update(this.player, this.walls, this.largeCabinets);
+    }
+
     for (const cash of this.cashes) {
-      cash.update(dt, this.player, this.walls, this.largeCabinets, this.smallCabinets);
+      cash.update(dt, this.player, this.walls, this.largeCabinets);
     }
 
     // Entity vs Entity Collisions
@@ -746,6 +860,8 @@ export class Game {
         debrisList: this.debrisList,
         casings: this.casings,
         magazines: this.magazines,
+        gunDrops: this.gunDrops,
+        bloodSplatters: this.bloodSplatters,
         smallCabinets: this.smallCabinets,
         largeCabinets: this.largeCabinets,
         cashes: this.cashes,

@@ -19,6 +19,12 @@ export class Enemy {
   playerTurnSpeed: number = Math.PI * 1.2;
   pushingCabinetSpeedMult: number = 1.0;
 
+  health: number = 50;
+  maxHealth: number = 50;
+  isDead: boolean = false;
+  hasDroppedGun: boolean = false;
+  knockbackVel: Vector2 = new Vector2(0, 0);
+
   // The last position/pose the player actually saw this enemy at. Rendered as a
   // frozen "last known position" marker in the fog-of-war memory layer, while the
   // enemy's true live position is only ever drawn when currently in line of sight.
@@ -56,7 +62,45 @@ export class Enemy {
     }
   }
 
+  takeDamage(amount: number, knockbackDir: Vector2, knockbackForce: number = 60) {
+    if (this.isDead) return;
+
+    this.health = Math.max(0, this.health - amount);
+    this.knockbackVel = this.knockbackVel.add(knockbackDir.mul(knockbackForce));
+
+    if (this.health <= 0) {
+      this.isDead = true;
+    }
+  }
+
   update(dt: number, walls: LineSegment[]) {
+    // Knockback decays quickly and still resolves against walls so a body/enemy
+    // can't be shoved through geometry.
+    if (this.knockbackVel.magSq() > 0.01) {
+      this.pos = this.pos.add(this.knockbackVel.mul(dt));
+      this.knockbackVel = this.knockbackVel.mul(Math.max(0, 1 - 10 * dt));
+
+      for (const wall of walls) {
+        const ab = wall.p2.sub(wall.p1);
+        const p_a = this.pos.sub(wall.p1);
+        let t = p_a.dot(ab) / ab.magSq();
+        t = Math.max(0, Math.min(1, t));
+        const closestPoint = wall.p1.add(ab.mul(t));
+
+        const distSq = this.pos.distSq(closestPoint);
+        if (distSq < this.radius * this.radius && distSq > 0) {
+          const dist = Math.sqrt(distSq);
+          const pushDist = this.radius - dist;
+          const pushDir = this.pos.sub(closestPoint).normalize();
+          this.pos = this.pos.add(pushDir.mul(pushDist));
+        }
+      }
+    } else {
+      this.knockbackVel = new Vector2(0, 0);
+    }
+
+    if (this.isDead) return;
+
     this.wanderTimer -= dt;
     if (this.wanderTimer <= 0) {
       this.pickNewWanderState();

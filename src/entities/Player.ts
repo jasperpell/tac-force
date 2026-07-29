@@ -20,6 +20,7 @@ export class Player {
   money: number = 0;
 
   // Weapon stats (M4)
+  hasM4: boolean = true;
   ammo: number = 30;
   maxAmmo: number = 30;
   reserveAmmo: number = 120;
@@ -283,6 +284,24 @@ export class Player {
       }
       return false;
     }
+  }
+
+  pickupDroppedM4(): void {
+    if (this.hasM4) {
+      this.reserveAmmo += 60;
+    } else {
+      this.hasM4 = true;
+      this.ammo = this.maxAmmo;
+      this.reserveAmmo = 60;
+    }
+
+    eventBus.emit('weapon:ammoChanged', {
+      ammo: this.ammo,
+      maxAmmo: this.maxAmmo,
+      reserveAmmo: this.reserveAmmo,
+      isReloading: this.isReloading,
+      reloadDuration: this.reloadDuration,
+    });
   }
 
   reload(): boolean {

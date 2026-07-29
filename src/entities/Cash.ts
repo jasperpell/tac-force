@@ -46,62 +46,6 @@ export function isPointInFOV(
   return true;
 }
 
-function hasClearReach(from: Vector2, to: Vector2, blockers: LineSegment[]): boolean {
-  const toTarget = to.sub(from);
-  const dist = toTarget.mag();
-  if (dist === 0) return true;
-
-  const dir = toTarget.mul(1 / dist);
-  for (const wall of blockers) {
-    const hit = Raycaster.getIntersection(from, dir, wall);
-    if (hit && hit.param > 0.01 && hit.param < dist - 0.01) {
-      return false;
-    }
-  }
-  return true;
-}
-
-export function canPickupCash(
-  player: Player,
-  targetPos: Vector2,
-  walls: LineSegment[],
-  largeCabinets: LargeCabinet[],
-  smallCabinets: SmallCabinet[] = [],
-  parentCabinet: SmallCabinet | null = null
-): boolean {
-  const dist = targetPos.dist(player.pos);
-  if ((dist - player.radius) > 20) return false;
-
-  const eyePos = player.pos.add(player.dir.mul(player.radius * 0.5));
-  const toTarget = targetPos.sub(eyePos);
-  const eyeDist = toTarget.mag();
-  if (eyeDist > 0) {
-    const angleToTarget = Math.atan2(toTarget.y, toTarget.x);
-    const playerAngle = Math.atan2(player.dir.y, player.dir.x);
-    let diff = angleToTarget - playerAngle;
-    while (diff > Math.PI) diff -= Math.PI * 2;
-    while (diff <= -Math.PI) diff += Math.PI * 2;
-
-    const fovHalfAngle = (80 * Math.PI) / 180;
-    if (Math.abs(diff) > fovHalfAngle) return false;
-  }
-
-  const blockers: LineSegment[] = [...walls];
-  for (const cab of largeCabinets) {
-    blockers.push(...cab.getSegments());
-  }
-  for (const cab of smallCabinets) {
-    if (cab === parentCabinet) continue;
-    blockers.push(...cab.getSegments());
-  }
-
-  const handPos = player.getFrontHandWorldPos();
-  return (
-    hasClearReach(player.pos, targetPos, blockers) &&
-    hasClearReach(handPos, targetPos, blockers)
-  );
-}
-
 export type BillData = {
   offset: Vector2;
   angle: number;
@@ -158,8 +102,7 @@ export class Cash {
     _dt: number,
     player?: Player,
     walls: LineSegment[] = [],
-    largeCabinets: LargeCabinet[] = [],
-    smallCabinets: SmallCabinet[] = []
+    largeCabinets: LargeCabinet[] = []
   ) {
     if (this.parentCabinet && !this.isBeingPickedUp) {
       this.pos = this.parentCabinet.pos.add(this.cabinetOffset);
@@ -171,14 +114,14 @@ export class Cash {
     }
 
     if (player) {
-      this.isPlayerNearby = canPickupCash(
-        player,
-        this.pos,
-        walls,
-        largeCabinets,
-        smallCabinets,
-        this.parentCabinet
-      );
+      const dist = this.pos.dist(player.pos);
+      const isWithinPickupRange = (dist - player.radius) <= 20;
+
+      if (isWithinPickupRange) {
+        this.isPlayerNearby = isPointInFOV(player, this.pos, walls, largeCabinets);
+      } else {
+        this.isPlayerNearby = false;
+      }
     } else {
       this.isPlayerNearby = false;
     }
@@ -280,6 +223,9 @@ export class Cash {
     ctx.restore();
 
     // Draw 'E' tooltip covering the cash when player is within pickup range and in FOV
+  }
+
+  drawTooltip(ctx: CanvasRenderingContext2D) {
     if (this.isPlayerNearby) {
       this.drawETooltip(ctx);
     }

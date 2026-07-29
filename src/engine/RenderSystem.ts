@@ -4,6 +4,8 @@ import { Bullet } from '../entities/Bullet';
 import { Debris } from '../entities/Debris';
 import { Casing } from '../entities/Casing';
 import { MagazineDrop } from '../entities/MagazineDrop';
+import { GunDrop } from '../entities/GunDrop';
+import { BloodSplatter } from '../entities/BloodSplatter';
 import { SmallCabinet } from '../entities/SmallCabinet';
 import { LargeCabinet } from '../entities/LargeCabinet';
 import { Cash } from '../entities/Cash';
@@ -13,7 +15,7 @@ import type { LineSegment } from './Raycaster';
 import m4SvgUrl from '../assets/m4_above.svg';
 import bulletNoCasingSvgUrl from '../assets/bullet_no_casing.svg';
 
-type CharacterStyle = 'player' | 'enemy' | 'memory';
+type CharacterStyle = 'player' | 'enemy' | 'memory' | 'dead';
 
 interface CharacterPalette {
   highlight: string;
@@ -41,6 +43,12 @@ const CHARACTER_PALETTES: Record<CharacterStyle, CharacterPalette> = {
     shadow: '#3a3530',
     inner: '#454038',
   },
+  dead: {
+    highlight: '#2a2825',
+    mid: '#1a1815',
+    shadow: '#100f0d',
+    inner: '#151311',
+  },
 };
 
 export interface RenderState {
@@ -50,6 +58,8 @@ export interface RenderState {
   debrisList: Debris[];
   casings: Casing[];
   magazines: MagazineDrop[];
+  gunDrops: GunDrop[];
+  bloodSplatters: BloodSplatter[];
   smallCabinets: SmallCabinet[];
   largeCabinets: LargeCabinet[];
   cashes: Cash[];
@@ -279,6 +289,11 @@ export class RenderSystem {
     pickupHandWorldPos: Vector2 | null = null,
     restPose: boolean = false
   ) {
+    if (style === 'dead') {
+      this.drawCharacterBody(ctx, pos, 10, playerAngle, style);
+      return;
+    }
+
     ctx.save();
 
     let gunPivotOffsetX: number;
@@ -289,17 +304,19 @@ export class RenderSystem {
       // gun pivots so the barrel runs from the trigger hand toward the off hand,
       // perpendicular to the body's facing direction.
       const mainHandBodyX = 8;
-      const mainHandBodyY = -7;
-      const offHandBodyX = 8;
-      const offHandBodyY = 14;
+      const mainHandBodyY = -5;
+      const offHandBodyX = 12;
+      const offHandBodyY = 5;
 
       const cosA = Math.cos(playerAngle);
       const sinA = Math.sin(playerAngle);
 
+      // bx = forward (facing direction), by = left (screen-space correct: since
+      // canvas Y grows downward, "left of facing" is (sin, -cos), not (-sin, cos)).
       const toWorld = (bx: number, by: number) =>
         new Vector2(
-          pos.x + bx * cosA - by * sinA,
-          pos.y + bx * sinA + by * cosA
+          pos.x + bx * cosA + by * sinA,
+          pos.y + bx * sinA - by * cosA
         );
 
       const mainHandWorld = toWorld(mainHandBodyX, mainHandBodyY);
@@ -318,12 +335,14 @@ export class RenderSystem {
       const recoiledGunWorldX = gunWorldX + Math.cos(gunAngle) * -totalPushBack;
       const recoiledGunWorldY = gunWorldY + Math.sin(gunAngle) * -totalPushBack;
 
+      // Hand positions relative to the gun's pivot (not the main hand), since the
+      // sprite/hands are drawn in the pivot-centered local frame after translate+rotate.
       const offLocalX =
-        (offHandWorld.x - mainHandWorld.x) * Math.cos(gunAngle) +
-        (offHandWorld.y - mainHandWorld.y) * Math.sin(gunAngle);
+        (offHandWorld.x - gunWorldX) * Math.cos(gunAngle) +
+        (offHandWorld.y - gunWorldY) * Math.sin(gunAngle);
       const offLocalY =
-        -(offHandWorld.x - mainHandWorld.x) * Math.sin(gunAngle) +
-        (offHandWorld.y - mainHandWorld.y) * Math.cos(gunAngle);
+        -(offHandWorld.x - gunWorldX) * Math.sin(gunAngle) +
+        (offHandWorld.y - gunWorldY) * Math.cos(gunAngle);
 
       ctx.translate(recoiledGunWorldX, recoiledGunWorldY);
       ctx.rotate(gunAngle);
@@ -502,6 +521,10 @@ export class RenderSystem {
       cab.draw(ctx, true, state.devMode);
     }
 
+    for (const splatter of state.bloodSplatters) {
+      splatter.draw(ctx, true);
+    }
+
     for (const debris of state.debrisList) {
       debris.draw(ctx, true);
     }
@@ -519,7 +542,10 @@ export class RenderSystem {
     // the fog of war - never its true live position while out of sight.
     for (const enemy of state.enemies) {
       if (!enemy.lastSeenPos) continue;
-      this.drawCharacter(ctx, enemy.lastSeenPos, enemy.lastSeenAngle, 0, 0, 0, 'memory', 0, null, true);
+      this.drawCharacter(ctx, enemy.lastSeenPos, enemy.lastSeenAngle, 0, 0, 0, enemy.isDead ? 'dead' : 'memory', 0, null, true);
+    }
+    for (const gun of state.gunDrops) {
+      gun.draw(ctx, true);
     }
 
     ctx.restore();
@@ -613,6 +639,9 @@ export class RenderSystem {
       for (const cab of state.smallCabinets) {
         cab.draw(ctx, false, state.devMode);
       }
+      for (const splatter of state.bloodSplatters) {
+        splatter.draw(ctx, false);
+      }
       for (const debris of state.debrisList) {
         debris.draw(ctx, false);
       }
@@ -629,7 +658,10 @@ export class RenderSystem {
       // Live position, only ever drawn here since this pass is clipped to the
       // player's current field of view / line of sight.
       for (const enemy of state.enemies) {
-        this.drawCharacter(ctx, enemy.pos, enemy.playerAngle, 0, 0, 0, 'enemy', 0, null, true);
+        this.drawCharacter(ctx, enemy.pos, enemy.playerAngle, 0, 0, 0, enemy.isDead ? 'dead' : 'enemy', 0, null, true);
+      }
+      for (const gun of state.gunDrops) {
+        gun.draw(ctx);
       }
 
       ctx.restore();
@@ -670,6 +702,14 @@ export class RenderSystem {
       state.visualRecoil,
       pickupHandWorldPos
     );
+
+    for (const gun of state.gunDrops) {
+      gun.drawTooltip(ctx);
+    }
+    for (const cash of state.cashes) {
+      if (cash.isBeingPickedUp) continue;
+      cash.drawTooltip(ctx);
+    }
 
     const gunPivotOffsetX = 8 * p;
     const gunPivotOffsetY = 8.5 * (1 - p);
