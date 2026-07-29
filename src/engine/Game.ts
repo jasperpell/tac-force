@@ -12,7 +12,7 @@ import casingSvgUrl from '../assets/casing.svg';
 import { MagazineDrop } from '../entities/MagazineDrop';
 import { SmallCabinet } from '../entities/SmallCabinet';
 import { LargeCabinet } from '../entities/LargeCabinet';
-import { Cash, isPointInFOV } from '../entities/Cash';
+import { Cash, canPickupCash, isPointInFOV } from '../entities/Cash';
 import { soundSystem } from './SoundSystem';
 import { Map } from './Map';
 import { eventBus } from './EventBus';
@@ -168,7 +168,16 @@ export class Game {
   tryPickupCash() {
     if (this.player.isPickingUpCash()) return; // Hand is already busy
 
-    const target = this.cashes.find((cash) => cash.isPlayerNearby);
+    const target = this.cashes.find((cash) =>
+      canPickupCash(
+        this.player,
+        cash.pos,
+        this.walls,
+        this.largeCabinets,
+        this.smallCabinets,
+        cash.parentCabinet
+      )
+    );
     if (!target) return;
 
     this.player.startPickupAnimation(target.pos);
@@ -663,7 +672,7 @@ export class Game {
     }
 
     for (const cash of this.cashes) {
-      cash.update(dt, this.player, this.walls, this.largeCabinets);
+      cash.update(dt, this.player, this.walls, this.largeCabinets, this.smallCabinets);
     }
 
     // Entity vs Entity Collisions

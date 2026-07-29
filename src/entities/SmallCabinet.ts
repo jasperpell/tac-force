@@ -17,6 +17,24 @@ export class SmallCabinet {
     this.wallSide = wallSide;
   }
 
+  getSegments(): LineSegment[] {
+    const hw = this.w / 2;
+    const hh = this.h / 2;
+    const x = this.pos.x;
+    const y = this.pos.y;
+    const corners = [
+      new Vector2(x - hw, y - hh),
+      new Vector2(x + hw, y - hh),
+      new Vector2(x + hw, y + hh),
+      new Vector2(x - hw, y + hh),
+    ];
+    const segments: LineSegment[] = [];
+    for (let i = 0; i < 4; i++) {
+      segments.push({ p1: corners[i], p2: corners[(i + 1) % 4] });
+    }
+    return segments;
+  }
+
   update(_dt: number, walls: LineSegment[], player: Player) {
     const playerPos = player.pos;
     const playerRadius = player.radius;
