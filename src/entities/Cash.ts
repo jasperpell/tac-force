@@ -117,6 +117,7 @@ export class Cash {
   size: number = 5;
 
   isPlayerNearby: boolean = false;
+  isBeingPickedUp: boolean = false;
 
   billCount: number;
   bills: BillData[] = [];
@@ -160,8 +161,13 @@ export class Cash {
     largeCabinets: LargeCabinet[] = [],
     smallCabinets: SmallCabinet[] = []
   ) {
-    if (this.parentCabinet) {
+    if (this.parentCabinet && !this.isBeingPickedUp) {
       this.pos = this.parentCabinet.pos.add(this.cabinetOffset);
+    }
+
+    if (this.isBeingPickedUp) {
+      this.isPlayerNearby = false;
+      return;
     }
 
     if (player) {

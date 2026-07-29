@@ -61,7 +61,6 @@ export class Player {
     phaseStartPos: Vector2;
     phaseElapsed: number;
     phaseDuration: number;
-    creditGiven: boolean;
   } | null = null;
 
   private moveTowardsAngle(current: number, target: number, maxDelta: number): number {
@@ -347,30 +346,31 @@ export class Player {
       phaseStartPos: handStartPos,
       phaseElapsed: 0,
       phaseDuration: this.pickupPhaseDuration(handStartPos, cashWorldPos),
-      creditGiven: false,
     };
     return true;
   }
 
-  // Advances the pick-up animation. Returns true on the single frame the cash
-  // should be credited/removed (the moment the hand closes over it).
-  updatePickupAnimation(dt: number): boolean {
+  // Advances the pick-up animation. itemReached when the hand closes over the
+  // item; bodyReached when the hand tucks it into the body.
+  updatePickupAnimation(dt: number): { itemReached: boolean; bodyReached: boolean } {
     const anim = this.pickupAnim;
-    if (!anim) return false;
+    if (!anim) return { itemReached: false, bodyReached: false };
 
     anim.phaseElapsed += dt;
-    let shouldCredit = false;
+    let itemReached = false;
+    let bodyReached = false;
 
     if (anim.phaseElapsed >= anim.phaseDuration) {
       if (anim.phase === 'toItem') {
-        anim.creditGiven = true;
-        shouldCredit = true;
+        itemReached = true;
 
         anim.phase = 'toBody';
         anim.phaseStartPos = anim.cashWorldPos;
         anim.phaseElapsed = 0;
         anim.phaseDuration = this.pickupPhaseDuration(anim.cashWorldPos, this.pos);
       } else if (anim.phase === 'toBody') {
+        bodyReached = true;
+
         const gunHandPos = this.getFrontHandWorldPos();
         anim.phase = 'toGun';
         anim.phaseStartPos = this.pos.clone();
@@ -381,7 +381,7 @@ export class Player {
       }
     }
 
-    return shouldCredit;
+    return { itemReached, bodyReached };
   }
 
   isPickingUpCash(): boolean {

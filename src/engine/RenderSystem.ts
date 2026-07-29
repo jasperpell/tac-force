@@ -512,6 +512,7 @@ export class RenderSystem {
       mag.draw(ctx, true);
     }
     for (const cash of state.cashes) {
+      if (cash.isBeingPickedUp) continue;
       cash.draw(ctx, true);
     }
     // Only the last position the player actually saw an enemy at is remembered in
@@ -622,6 +623,7 @@ export class RenderSystem {
         mag.draw(ctx);
       }
       for (const cash of state.cashes) {
+        if (cash.isBeingPickedUp) continue;
         cash.draw(ctx);
       }
       // Live position, only ever drawn here since this pass is clipped to the
@@ -650,6 +652,12 @@ export class RenderSystem {
     const p = state.player.adsProgress;
     const gunAngle = state.player.gunAngle;
     const pickupHandWorldPos = state.player.getPickupHandWorldPos();
+
+    for (const cash of state.cashes) {
+      if (cash.isBeingPickedUp) {
+        cash.draw(ctx);
+      }
+    }
 
     this.drawCharacter(
       ctx,

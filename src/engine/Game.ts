@@ -506,13 +506,30 @@ export class Game {
       }
     }
 
-    const shouldCreditCash = this.player.updatePickupAnimation(dt);
-    if (shouldCreditCash && this.pendingPickupCash) {
+    const { itemReached, bodyReached } = this.player.updatePickupAnimation(dt);
+
+    if (itemReached && this.pendingPickupCash) {
+      this.pendingPickupCash.isBeingPickedUp = true;
+      this.pendingPickupCash.parentCabinet = null;
+      const handPos = this.player.getPickupHandWorldPos();
+      if (handPos) {
+        this.pendingPickupCash.pos = handPos;
+      }
+    }
+
+    if (bodyReached && this.pendingPickupCash) {
       this.player.money += this.pendingPickupCash.getValue();
       this.cashes = this.cashes.filter((cash) => cash !== this.pendingPickupCash);
       this.pendingPickupCash = null;
       soundSystem.playCashPickup();
       eventBus.emit('player:moneyChanged', { money: this.player.money });
+    }
+
+    if (this.pendingPickupCash?.isBeingPickedUp) {
+      const handPos = this.player.getPickupHandWorldPos();
+      if (handPos) {
+        this.pendingPickupCash.pos = handPos;
+      }
     }
 
     if (this.inputManager.input.isMouseDown) {
