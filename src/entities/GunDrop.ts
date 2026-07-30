@@ -69,7 +69,8 @@ export class GunDrop {
     ctx.translate(this.pos.x, this.pos.y);
     ctx.rotate(this.rotation);
 
-    const drawWidth = 34;
+    // Match in-hand M4 length: 1200 * 0.045 * 0.5 (see RenderSystem.drawCharacter)
+    const drawWidth = 27;
     const drawHeight = drawWidth * (469.74353 / 1610);
     ctx.drawImage(this.image, -drawWidth / 2, -drawHeight / 2, drawWidth, drawHeight);
 
