@@ -17,6 +17,7 @@ export type GameEventMap = {
   'game:devModeToggled': { devMode: boolean };
   'game:toggleDevMode': {};
   'game:interact': { position: Vector2 };
+  'player:footstep': { pos: Vector2 };
 };
 
 type EventKey = keyof GameEventMap;

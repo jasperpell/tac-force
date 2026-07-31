@@ -411,6 +411,94 @@ export class RenderSystem {
     this.drawCharacterBody(ctx, pos, 10, playerAngle, style);
   }
 
+  private getCharacterGunTip(
+    pos: Vector2,
+    playerAngle: number,
+    gunAngle: number,
+    adsProgress: number,
+    gunPushBack: number,
+    visualRecoil: number = 0
+  ): Vector2 {
+    const p = adsProgress;
+    const gunPivotOffsetX = 8 * p;
+    const gunPivotOffsetY = 8.5 * (1 - p);
+    const cosA = Math.cos(playerAngle);
+    const sinA = Math.sin(playerAngle);
+    const gunWorldX = pos.x + gunPivotOffsetX * cosA - gunPivotOffsetY * sinA;
+    const gunWorldY = pos.y + gunPivotOffsetX * sinA + gunPivotOffsetY * cosA;
+    const recoilKickBack = visualRecoil * 5;
+    const totalPushBack = gunPushBack + recoilKickBack;
+    const recoiledGunWorldX = gunWorldX + Math.cos(gunAngle) * -totalPushBack;
+    const recoiledGunWorldY = gunWorldY + Math.sin(gunAngle) * -totalPushBack;
+    const gunLength = 18;
+    return new Vector2(
+      recoiledGunWorldX + Math.cos(gunAngle) * gunLength,
+      recoiledGunWorldY + Math.sin(gunAngle) * gunLength
+    );
+  }
+
+  private drawMuzzleFlash(
+    ctx: CanvasRenderingContext2D,
+    gunTip: Vector2,
+    flashTimer: number,
+    walls: LineSegment[],
+    largeCabinets: LargeCabinet[],
+    fovPoly?: Vector2[],
+    eyePos?: Vector2,
+    facingAngle?: number
+  ) {
+    if (flashTimer <= 0) return;
+
+    ctx.save();
+    const flashIntensity = Math.max(0, flashTimer / 0.05);
+
+    if (fovPoly && fovPoly.length > 0) {
+      ctx.beginPath();
+      ctx.moveTo(fovPoly[0].x, fovPoly[0].y);
+      for (let i = 1; i < fovPoly.length; i++) {
+        ctx.lineTo(fovPoly[i].x, fovPoly[i].y);
+      }
+      ctx.closePath();
+      ctx.clip();
+    }
+
+    if (eyePos !== undefined && facingAngle !== undefined) {
+      ctx.beginPath();
+      ctx.moveTo(eyePos.x, eyePos.y);
+      const fovHalfAngle = (80 * Math.PI) / 180;
+      ctx.arc(eyePos.x, eyePos.y, 3000, facingAngle - fovHalfAngle, facingAngle + fovHalfAngle);
+      ctx.closePath();
+      ctx.clip();
+    }
+
+    const flashWalls = [...walls];
+    for (const cab of largeCabinets) {
+      flashWalls.push(...cab.getVisionSegments(gunTip));
+    }
+    const flashPoly = Raycaster.getVisibilityPolygon(gunTip, flashWalls);
+
+    if (flashPoly.length > 0) {
+      ctx.beginPath();
+      ctx.moveTo(flashPoly[0].x, flashPoly[0].y);
+      for (let i = 1; i < flashPoly.length; i++) {
+        ctx.lineTo(flashPoly[i].x, flashPoly[i].y);
+      }
+      ctx.closePath();
+      ctx.clip();
+    }
+
+    const lightRadius = 600;
+    const gradient = ctx.createRadialGradient(gunTip.x, gunTip.y, 0, gunTip.x, gunTip.y, lightRadius);
+    gradient.addColorStop(0, `rgba(255, 220, 150, ${0.4 * flashIntensity})`);
+    gradient.addColorStop(1, 'rgba(255, 200, 100, 0)');
+
+    ctx.fillStyle = gradient;
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.fillRect(gunTip.x - lightRadius, gunTip.y - lightRadius, lightRadius * 2, lightRadius * 2);
+
+    ctx.restore();
+  }
+
   render(state: RenderState, _alpha: number = 1.0) {
     const ctx = this.ctx;
 
@@ -660,7 +748,54 @@ export class RenderSystem {
       // Live position, only ever drawn here since this pass is clipped to the
       // player's current field of view / line of sight.
       for (const enemy of state.enemies) {
-        this.drawCharacter(ctx, enemy.pos, enemy.playerAngle, 0, 0, 0, enemy.isDead ? 'dead' : 'enemy', 0, null, true);
+        const useCombatPose = !enemy.isDead && enemy.awarenessState === 'engaged';
+        if (useCombatPose) {
+          this.drawCharacter(
+            ctx,
+            enemy.pos,
+            enemy.playerAngle,
+            enemy.gunAngle,
+            enemy.adsProgress,
+            enemy.gunPushBack,
+            'enemy',
+            0,
+            null,
+            false
+          );
+        } else {
+          this.drawCharacter(
+            ctx,
+            enemy.pos,
+            enemy.playerAngle,
+            0,
+            0,
+            0,
+            enemy.isDead ? 'dead' : 'enemy',
+            0,
+            null,
+            true
+          );
+        }
+        if (!enemy.isDead) {
+          enemy.drawAwarenessIndicator(
+            ctx,
+            state.cameraPos,
+            state.cameraZoom,
+            this.canvas.width,
+            this.canvas.height
+          );
+        }
+
+        if (!enemy.isDead && enemy.muzzleFlashTimer > 0 && useCombatPose) {
+          const gunTip = this.getCharacterGunTip(
+            enemy.pos,
+            enemy.playerAngle,
+            enemy.gunAngle,
+            enemy.adsProgress,
+            enemy.gunPushBack
+          );
+          this.drawMuzzleFlash(ctx, gunTip, enemy.muzzleFlashTimer, state.walls, state.largeCabinets);
+        }
       }
       for (const gun of state.gunDrops) {
         gun.draw(ctx);
@@ -716,6 +851,15 @@ export class RenderSystem {
       drawInteractTooltip(ctx, pos);
     }
 
+    const gunTip = this.getCharacterGunTip(
+      state.player.pos,
+      playerAngle,
+      gunAngle,
+      p,
+      state.player.gunPushBack,
+      state.visualRecoil
+    );
+
     const gunPivotOffsetX = 8 * p;
     const gunPivotOffsetY = 8.5 * (1 - p);
     const cosA = Math.cos(playerAngle);
@@ -726,10 +870,6 @@ export class RenderSystem {
     const totalPushBack = state.player.gunPushBack + recoilKickBack;
     const recoiledGunWorldX = gunWorldX + Math.cos(gunAngle) * -totalPushBack;
     const recoiledGunWorldY = gunWorldY + Math.sin(gunAngle) * -totalPushBack;
-
-    const gunLength = 18;
-    const gunTipX = recoiledGunWorldX + Math.cos(gunAngle) * gunLength;
-    const gunTipY = recoiledGunWorldY + Math.sin(gunAngle) * gunLength;
 
     if (state.devMode) {
       ctx.save();
@@ -777,54 +917,16 @@ export class RenderSystem {
 
     // Muzzle Flash
     if (state.muzzleFlashTimer > 0) {
-      ctx.save();
-      const flashIntensity = Math.max(0, state.muzzleFlashTimer / 0.05);
-
-      if (fovPoly.length > 0) {
-        ctx.beginPath();
-        ctx.moveTo(fovPoly[0].x, fovPoly[0].y);
-        for (let i = 1; i < fovPoly.length; i++) {
-          ctx.lineTo(fovPoly[i].x, fovPoly[i].y);
-        }
-        ctx.closePath();
-        ctx.clip();
-      }
-
-      ctx.beginPath();
-      ctx.moveTo(eyePos.x, eyePos.y);
-      const angle = Math.atan2(state.player.dir.y, state.player.dir.x);
-      const fovHalfAngle = (80 * Math.PI) / 180;
-      ctx.arc(eyePos.x, eyePos.y, 3000, angle - fovHalfAngle, angle + fovHalfAngle);
-      ctx.closePath();
-      ctx.clip();
-
-      const gunTipVec2 = new Vector2(gunTipX, gunTipY);
-      const flashWalls = [...state.walls];
-      for (const cab of state.largeCabinets) {
-        flashWalls.push(...cab.getVisionSegments(gunTipVec2));
-      }
-      const flashPoly = Raycaster.getVisibilityPolygon(gunTipVec2, flashWalls);
-
-      if (flashPoly.length > 0) {
-        ctx.beginPath();
-        ctx.moveTo(flashPoly[0].x, flashPoly[0].y);
-        for (let i = 1; i < flashPoly.length; i++) {
-          ctx.lineTo(flashPoly[i].x, flashPoly[i].y);
-        }
-        ctx.closePath();
-        ctx.clip();
-      }
-
-      const lightRadius = 600;
-      const gradient = ctx.createRadialGradient(gunTipX, gunTipY, 0, gunTipX, gunTipY, lightRadius);
-      gradient.addColorStop(0, `rgba(255, 220, 150, ${0.4 * flashIntensity})`);
-      gradient.addColorStop(1, 'rgba(255, 200, 100, 0)');
-
-      ctx.fillStyle = gradient;
-      ctx.globalCompositeOperation = 'lighter';
-      ctx.fillRect(gunTipX - lightRadius, gunTipY - lightRadius, lightRadius * 2, lightRadius * 2);
-
-      ctx.restore();
+      this.drawMuzzleFlash(
+        ctx,
+        gunTip,
+        state.muzzleFlashTimer,
+        state.walls,
+        state.largeCabinets,
+        fovPoly,
+        eyePos,
+        Math.atan2(state.player.dir.y, state.player.dir.x)
+      );
     }
 
     ctx.restore();

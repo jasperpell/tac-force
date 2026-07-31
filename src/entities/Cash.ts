@@ -6,31 +6,29 @@ import { Raycaster } from '../engine/Raycaster';
 import type { LargeCabinet } from './LargeCabinet';
 import type { SmallCabinet } from './SmallCabinet';
 
-export function isPointInFOV(
-  player: Player,
+export function isPointInFOVOf(
+  eyePos: Vector2,
+  facingAngle: number,
   targetPos: Vector2,
+  halfAngleDeg: number,
   walls: LineSegment[],
   largeCabinets: LargeCabinet[]
 ): boolean {
-  const eyePos = player.pos.add(player.dir.mul(player.radius * 0.5));
   const toTarget = targetPos.sub(eyePos);
   const dist = toTarget.mag();
 
   if (dist === 0) return true;
 
-  // 1. FOV Cone Angle check (80 degrees half-angle)
   const angleToTarget = Math.atan2(toTarget.y, toTarget.x);
-  const playerAngle = Math.atan2(player.dir.y, player.dir.x);
-  let diff = angleToTarget - playerAngle;
+  let diff = angleToTarget - facingAngle;
   while (diff > Math.PI) diff -= Math.PI * 2;
   while (diff <= -Math.PI) diff += Math.PI * 2;
 
-  const fovHalfAngle = (80 * Math.PI) / 180;
+  const fovHalfAngle = (halfAngleDeg * Math.PI) / 180;
   if (Math.abs(diff) > fovHalfAngle) {
     return false;
   }
 
-  // 2. Line of sight check against non-window walls and cabinets
   const dir = toTarget.mul(1 / dist);
   const visionWalls = [...walls.filter(w => !w.isWindow)];
   for (const cab of largeCabinets) {
@@ -45,6 +43,56 @@ export function isPointInFOV(
   }
 
   return true;
+}
+
+export function hasLineOfSightToPoint(
+  eyePos: Vector2,
+  targetPos: Vector2,
+  walls: LineSegment[],
+  largeCabinets: LargeCabinet[]
+): boolean {
+  const toTarget = targetPos.sub(eyePos);
+  const dist = toTarget.mag();
+  if (dist === 0) return true;
+
+  const dir = toTarget.mul(1 / dist);
+  const visionWalls = [...walls.filter(w => !w.isWindow)];
+  for (const cab of largeCabinets) {
+    visionWalls.push(...cab.getVisionSegments(eyePos));
+  }
+
+  for (const wall of visionWalls) {
+    const hit = Raycaster.getIntersection(eyePos, dir, wall);
+    if (hit && hit.param > 0.1 && hit.param < dist - 1.0) {
+      return false;
+    }
+  }
+
+  return true;
+}
+
+export function isPointInFOV(
+  player: Player,
+  targetPos: Vector2,
+  walls: LineSegment[],
+  largeCabinets: LargeCabinet[]
+): boolean {
+  const eyePos = player.pos.add(player.dir.mul(player.radius * 0.5));
+  const playerAngle = Math.atan2(player.dir.y, player.dir.x);
+  return isPointInFOVOf(eyePos, playerAngle, targetPos, 80, walls, largeCabinets);
+}
+
+export function canEnemySeePlayer(
+  enemyPos: Vector2,
+  enemyDir: Vector2,
+  enemyRadius: number,
+  enemyFacingAngle: number,
+  playerPos: Vector2,
+  walls: LineSegment[],
+  largeCabinets: LargeCabinet[]
+): boolean {
+  const eyePos = enemyPos.add(enemyDir.mul(enemyRadius * 0.5));
+  return isPointInFOVOf(eyePos, enemyFacingAngle, playerPos, 90, walls, largeCabinets);
 }
 
 export type BillData = {

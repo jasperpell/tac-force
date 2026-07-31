@@ -181,6 +181,9 @@ export class Player {
       if (this.footstepTimer <= 0) {
         soundSystem.playFootstep();
         this.footstepTimer = this.isADS ? 0.68 : 0.42;
+        if (!this.isADS) {
+          eventBus.emit('player:footstep', { pos: this.pos.clone() });
+        }
       }
     } else {
       this.footstepTimer = 0;

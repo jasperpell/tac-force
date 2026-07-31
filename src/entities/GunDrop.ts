@@ -24,7 +24,7 @@ export class GunDrop {
     largeCabinets: LargeCabinet[] = []
   ) {
     const dist = this.pos.dist(player.pos);
-    const isWithinPickupRange = dist - player.radius <= 24;
+    const isWithinPickupRange = dist - player.radius <= 20;
 
     if (isWithinPickupRange) {
       this.isPlayerNearby = isPointInFOV(player, this.pos, walls, largeCabinets);

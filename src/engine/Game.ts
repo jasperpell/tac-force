@@ -158,7 +158,11 @@ export class Game {
       eventBus.emit('game:devModeToggled', { devMode: this.devMode });
     });
 
-    this.unbindListeners.push(unbindInteract, unbindReload, unbindDevMode);
+    const unbindFootstep = eventBus.on('player:footstep', ({ pos }) => {
+      this.alertEnemies(pos, 65, 0.08);
+    });
+
+    this.unbindListeners.push(unbindInteract, unbindReload, unbindDevMode, unbindFootstep);
   }
 
   tryPickupNearby() {
@@ -228,15 +232,157 @@ export class Game {
       const magOriginX = gunWorldX + Math.cos(gunAngle) * (gunLength * 0.4 - this.player.gunPushBack);
       const magOriginY = gunWorldY + Math.sin(gunAngle) * (gunLength * 0.4 - this.player.gunPushBack);
 
-      const isRight = Math.random() > 0.5;
-      const dropAngle = gunAngle + (isRight ? Math.PI / 2 : -Math.PI / 2);
-      const dropSpeed = 80 + Math.random() * 40;
-      const dropVel = new Vector2(Math.cos(dropAngle), Math.sin(dropAngle)).mul(dropSpeed);
+      this.spawnMagazineDrop(magOriginX, magOriginY, gunAngle, wasEmpty);
+    }
+  }
 
-      const dropImage = wasEmpty ? this.m4MagImage : this.m4MagLoadedImage;
-      this.magazines.push(new MagazineDrop(new Vector2(magOriginX, magOriginY), dropVel, dropImage));
+  private enemyTriggerReload(enemy: Enemy) {
+    const wasEmpty = enemy.ammo === 0;
+    if (!enemy.startReload()) return;
 
-      soundSystem.playMagDrop(0, 0.4);
+    const playerAngle = enemy.playerAngle;
+    const p = enemy.adsProgress;
+    const gunPivotOffsetX = 4 * (1 - p) + 8 * p;
+    const gunPivotOffsetY = 8.5 * (1 - p);
+    const cosA = Math.cos(playerAngle);
+    const sinA = Math.sin(playerAngle);
+
+    const gunWorldX = enemy.pos.x + gunPivotOffsetX * cosA - gunPivotOffsetY * sinA;
+    const gunWorldY = enemy.pos.y + gunPivotOffsetX * sinA + gunPivotOffsetY * cosA;
+    const gunAngle = enemy.gunAngle;
+    const gunLength = 18;
+
+    const magOriginX = gunWorldX + Math.cos(gunAngle) * (gunLength * 0.4 - enemy.gunPushBack);
+    const magOriginY = gunWorldY + Math.sin(gunAngle) * (gunLength * 0.4 - enemy.gunPushBack);
+
+    this.spawnMagazineDrop(magOriginX, magOriginY, gunAngle, wasEmpty);
+  }
+
+  private spawnMagazineDrop(magOriginX: number, magOriginY: number, gunAngle: number, wasEmpty: boolean) {
+    const isRight = Math.random() > 0.5;
+    const dropAngle = gunAngle + (isRight ? Math.PI / 2 : -Math.PI / 2);
+    const dropSpeed = 80 + Math.random() * 40;
+    const dropVel = new Vector2(Math.cos(dropAngle), Math.sin(dropAngle)).mul(dropSpeed);
+
+    const dropImage = wasEmpty ? this.m4MagImage : this.m4MagLoadedImage;
+    this.magazines.push(new MagazineDrop(new Vector2(magOriginX, magOriginY), dropVel, dropImage));
+
+    soundSystem.playMagDrop(0, 0.4);
+  }
+
+  private alertEnemies(pos: Vector2, radius: number, meterBump: number) {
+    for (const enemy of this.enemies) {
+      if (enemy.isDead) continue;
+      if (enemy.pos.dist(pos) <= radius) {
+        enemy.alertTo(pos, meterBump);
+      }
+    }
+  }
+
+  private enemyTryShoot(enemy: Enemy, time: number) {
+    if (enemy.isReloading) return;
+
+    const spread = this.getEnemySpread(enemy);
+    if (time - enemy.lastShotTime < enemy.fireRate) return;
+
+    if (enemy.ammo <= 0) {
+      this.enemyTriggerReload(enemy);
+      return;
+    }
+
+    const playerAngle = enemy.playerAngle;
+    const p = enemy.adsProgress;
+    const gunPivotOffsetX = 4 * (1 - p) + 8 * p;
+    const gunPivotOffsetY = 8.5 * (1 - p);
+    const cosA = Math.cos(playerAngle);
+    const sinA = Math.sin(playerAngle);
+
+    const gunWorldX = enemy.pos.x + gunPivotOffsetX * cosA - gunPivotOffsetY * sinA;
+    const gunWorldY = enemy.pos.y + gunPivotOffsetX * sinA + gunPivotOffsetY * cosA;
+
+    const gunLength = 18;
+    const aimSpread = (Math.random() - 0.5) * 2 * spread;
+    const gunAngle = enemy.gunAngle + aimSpread;
+
+    const gunTipX = gunWorldX + Math.cos(gunAngle) * (gunLength - enemy.gunPushBack);
+    const gunTipY = gunWorldY + Math.sin(gunAngle) * (gunLength - enemy.gunPushBack);
+    const bulletDir = new Vector2(Math.cos(gunAngle), Math.sin(gunAngle));
+
+    const gunRoot = new Vector2(gunWorldX, gunWorldY);
+    let gunTip = new Vector2(gunTipX, gunTipY);
+
+    const bulletCollisionWalls = [...this.walls];
+    for (const cab of this.largeCabinets) {
+      bulletCollisionWalls.push(...cab.getSegments());
+    }
+
+    const gunTipVec = gunTip.sub(gunRoot);
+    const gunTipDist = gunTipVec.mag();
+    if (gunTipDist > 0) {
+      const gunTipDir = gunTipVec.normalize();
+      let minMuzzleParam = gunTipDist;
+      for (const wall of bulletCollisionWalls) {
+        const hit = Raycaster.getIntersection(gunRoot, gunTipDir, wall);
+        if (hit && hit.param > 0 && hit.param < minMuzzleParam) {
+          minMuzzleParam = hit.param;
+        }
+      }
+      if (minMuzzleParam < gunTipDist) {
+        gunTip = gunRoot.add(gunTipDir.mul(Math.max(0, minMuzzleParam - 0.1)));
+      }
+    }
+
+    let minParam = Infinity;
+    let closestWall: LineSegment | null = null;
+    let closestHit: { x: number; y: number; param: number } | null = null;
+    for (const wall of bulletCollisionWalls) {
+      const hit = Raycaster.getIntersection(gunTip, bulletDir, wall);
+      if (hit && hit.param > 0 && hit.param < minParam) {
+        minParam = hit.param;
+        closestHit = hit;
+        closestWall = wall;
+      }
+    }
+
+    const toPlayer = this.player.pos.sub(gunTip);
+    const tCa = toPlayer.dot(bulletDir);
+    let playerHitParam = Infinity;
+    if (tCa > 0) {
+      const d2 = toPlayer.magSq() - tCa * tCa;
+      const r2 = this.player.radius * this.player.radius;
+      if (d2 <= r2) {
+        const thc = Math.sqrt(r2 - d2);
+        const tHit = tCa - thc;
+        if (tHit > 0) {
+          playerHitParam = tHit;
+        }
+      }
+    }
+
+    enemy.ammo--;
+    enemy.lastShotTime = time;
+    enemy.gunPushBack = 3;
+    enemy.muzzleFlashTimer = 0.05;
+    soundSystem.playGunshot();
+
+    if (enemy.ammo === 0) {
+      this.enemyTriggerReload(enemy);
+    }
+
+    if (playerHitParam < minParam) {
+      const hitPos = gunTip.add(bulletDir.mul(playerHitParam));
+      this.player.takeDamage(8);
+      const distToPlayer = hitPos.dist(this.player.pos);
+      soundSystem.playFleshImpact(distToPlayer);
+      this.spawnBloodAround(this.player.pos, this.player.radius, 0.8);
+
+      const bulletSpeed = 6000;
+      this.bullets.push(new Bullet(gunTip, hitPos, bulletSpeed));
+    } else if (minParam < Infinity && closestWall && closestHit) {
+      const hitPos = new Vector2(closestHit.x, closestHit.y);
+      this.processEnvironmentBulletImpact(hitPos, bulletDir, closestWall, this.player.pos);
+      const bulletSpeed = 6000;
+      this.bullets.push(new Bullet(gunTip, hitPos, bulletSpeed));
     }
   }
 
@@ -287,6 +433,8 @@ export class Game {
           gunTip = gunRoot.add(gunTipDir.mul(Math.max(0, minMuzzleParam - 0.1)));
         }
       }
+
+      this.alertEnemies(gunTip, 400, 0.3);
 
       let closestHit: any = null;
       let closestWall: LineSegment | null = null;
@@ -354,93 +502,7 @@ export class Game {
       let hitPos = gunTip.add(bulletDir.mul(2000));
       if (closestHit && closestWall) {
         hitPos = new Vector2(closestHit.x, closestHit.y);
-
-        const wallVec = closestWall.p2.sub(closestWall.p1);
-        let normal = new Vector2(-wallVec.y, wallVec.x).normalize();
-        if (bulletDir.dot(normal) > 0) {
-          normal = normal.mul(-1);
-        }
-
-        const oppositeDir = bulletDir.mul(-1);
-        let impactColor = undefined;
-        if (closestWall.isDoor || closestWall.isBrokenDoor) impactColor = '#8b5a2b';
-        else if (closestWall.isWindow) impactColor = '#add8e6';
-        else if (closestWall.isLargeCabinet) impactColor = '#D3CDBB';
-
-        this.spawnDebris(hitPos, oppositeDir, impactColor);
-
-        const distToPlayer = Math.sqrt((hitPos.x - this.player.pos.x) ** 2 + (hitPos.y - this.player.pos.y) ** 2);
-        if (!closestWall.isWindow) {
-          soundSystem.playWallHit(distToPlayer);
-        }
-
-        if (closestWall.isBreakable || closestWall.isDoor || closestWall.isWindow) {
-          if (closestWall.isDoor || closestWall.isBrokenDoor) {
-            this.map.applyBulletForceToDoor(closestWall, hitPos, bulletDir);
-          }
-          let detachedChunks: any[] = [];
-
-          if (closestWall.isWindow && closestWall.id) {
-            const baseId = closestWall.id.split('_').slice(0, 2).join('_');
-            const windowSegments = this.map.getSegments().filter(s => s.id?.startsWith(baseId) && s.isWindow);
-            let totalLen = 0;
-            for (const s of windowSegments) {
-              totalLen += s.p1.dist(s.p2);
-            }
-            const seed = parseInt(baseId.split('_')[1], 10) || 0;
-            const rand = Math.abs(Math.sin(seed * 12.9898)) % 1;
-            const shotsToBreak = 2 + Math.floor(rand * 3);
-            const lengthThreshold = 40.1 - (shotsToBreak - 1) * 2;
-
-            if (totalLen <= lengthThreshold) {
-              detachedChunks = this.map.shatterWindow(baseId);
-              soundSystem.playGlassShatter(distToPlayer);
-            } else {
-              const res = this.map.breakWallChunk(closestWall, hitPos, 2);
-              detachedChunks = res.detachedChunks;
-              soundSystem.playGlassCrack(distToPlayer);
-            }
-          } else {
-            const res = this.map.damageWallOrDoorSpot(closestWall, hitPos, bulletDir, 15);
-            detachedChunks = res.detachedChunks;
-          }
-
-          if (detachedChunks && detachedChunks.length > 0) {
-            for (const chunk of detachedChunks) {
-              const p1 = chunk.p1;
-              const p2 = chunk.p2;
-              const center = new Vector2((p1.x + p2.x) / 2, (p1.y + p2.y) / 2);
-              const dir = p2.sub(p1).normalize();
-              const len = p1.dist(p2);
-              const thickness = 4;
-
-              const v1 = new Vector2(-len / 2, -thickness / 2);
-              const v2 = new Vector2(len / 2, -thickness / 2);
-              const v3 = new Vector2(len / 2, thickness / 2);
-              const v4 = new Vector2(-len / 2, thickness / 2);
-
-              const chunkVel = bulletDir.mul(100).add(new Vector2((Math.random() - 0.5) * 50, (Math.random() - 0.5) * 50));
-              let debrisColor = undefined;
-              if (chunk.isDoor) debrisColor = '#8b5a2b';
-              else if (closestWall.isWindow) debrisColor = '#add8e6';
-
-              const isDoorChunk = chunk.isDoor;
-              const customVertices = isDoorChunk ? [v1, v2, v3, v4] : undefined;
-              const debris = new Debris(center, chunkVel, len / 2, debrisColor, customVertices, chunk.hasHandle);
-              debris.rotation = Math.atan2(dir.y, dir.x);
-
-              this.debrisList.push(debris);
-            }
-          }
-        } else if (closestWall.isLargeCabinet && closestWall.cabinet) {
-          const cab = closestWall.cabinet as LargeCabinet;
-          const localSeg = closestWall.localSeg;
-          if (cab && localSeg) {
-            cab.dent(localSeg, hitPos, bulletDir, 1, 1);
-          }
-        } else if (!closestWall.isDoor) {
-          this.map.dentWallChunk(closestWall, hitPos, bulletDir, 1, 1);
-        }
+        this.processEnvironmentBulletImpact(hitPos, bulletDir, closestWall, this.player.pos);
       }
 
       const bulletSpeed = 6000;
@@ -488,6 +550,17 @@ export class Game {
 
   getAccuracyAngle(): number {
     return this.currentBaseAccuracy + this.player.accuracyPenalty;
+  }
+
+  private getEnemySpread(enemy: Enemy): number {
+    const isADS = enemy.adsProgress > 0.5;
+    const isMoving = enemy.isCombatMoving;
+
+    if (isADS) {
+      return isMoving ? Math.PI / 48 : Math.PI / 120;
+    }
+
+    return isMoving ? Math.PI / 16 : Math.PI / 48;
   }
 
   private clampMoveByWalls(pos: Vector2, radius: number, dir: Vector2, maxDist: number): number {
@@ -544,6 +617,100 @@ export class Game {
     this.trimBloodSplatters();
   }
 
+  private processEnvironmentBulletImpact(
+    hitPos: Vector2,
+    bulletDir: Vector2,
+    closestWall: LineSegment,
+    listenerPos: Vector2
+  ) {
+    const wallVec = closestWall.p2.sub(closestWall.p1);
+    let normal = new Vector2(-wallVec.y, wallVec.x).normalize();
+    if (bulletDir.dot(normal) > 0) {
+      normal = normal.mul(-1);
+    }
+
+    const oppositeDir = bulletDir.mul(-1);
+    let impactColor = undefined;
+    if (closestWall.isDoor || closestWall.isBrokenDoor) impactColor = '#8b5a2b';
+    else if (closestWall.isWindow) impactColor = '#add8e6';
+    else if (closestWall.isLargeCabinet) impactColor = '#D3CDBB';
+
+    this.spawnDebris(hitPos, oppositeDir, impactColor);
+
+    const distToListener = hitPos.dist(listenerPos);
+    if (!closestWall.isWindow) {
+      soundSystem.playWallHit(distToListener);
+    }
+
+    if (closestWall.isBreakable || closestWall.isDoor || closestWall.isWindow) {
+      if (closestWall.isDoor || closestWall.isBrokenDoor) {
+        this.map.applyBulletForceToDoor(closestWall, hitPos, bulletDir);
+      }
+      let detachedChunks: any[] = [];
+
+      if (closestWall.isWindow && closestWall.id) {
+        const baseId = closestWall.id.split('_').slice(0, 2).join('_');
+        const windowSegments = this.map.getSegments().filter(s => s.id?.startsWith(baseId) && s.isWindow);
+        let totalLen = 0;
+        for (const s of windowSegments) {
+          totalLen += s.p1.dist(s.p2);
+        }
+        const seed = parseInt(baseId.split('_')[1], 10) || 0;
+        const rand = Math.abs(Math.sin(seed * 12.9898)) % 1;
+        const shotsToBreak = 2 + Math.floor(rand * 3);
+        const lengthThreshold = 40.1 - (shotsToBreak - 1) * 2;
+
+        if (totalLen <= lengthThreshold) {
+          detachedChunks = this.map.shatterWindow(baseId);
+          soundSystem.playGlassShatter(distToListener);
+        } else {
+          const res = this.map.breakWallChunk(closestWall, hitPos, 2);
+          detachedChunks = res.detachedChunks;
+          soundSystem.playGlassCrack(distToListener);
+        }
+      } else {
+        const res = this.map.damageWallOrDoorSpot(closestWall, hitPos, bulletDir, 15);
+        detachedChunks = res.detachedChunks;
+      }
+
+      if (detachedChunks && detachedChunks.length > 0) {
+        for (const chunk of detachedChunks) {
+          const p1 = chunk.p1;
+          const p2 = chunk.p2;
+          const center = new Vector2((p1.x + p2.x) / 2, (p1.y + p2.y) / 2);
+          const dir = p2.sub(p1).normalize();
+          const len = p1.dist(p2);
+          const thickness = 4;
+
+          const v1 = new Vector2(-len / 2, -thickness / 2);
+          const v2 = new Vector2(len / 2, -thickness / 2);
+          const v3 = new Vector2(len / 2, thickness / 2);
+          const v4 = new Vector2(-len / 2, thickness / 2);
+
+          const chunkVel = bulletDir.mul(100).add(new Vector2((Math.random() - 0.5) * 50, (Math.random() - 0.5) * 50));
+          let debrisColor = undefined;
+          if (chunk.isDoor) debrisColor = '#8b5a2b';
+          else if (closestWall.isWindow) debrisColor = '#add8e6';
+
+          const isDoorChunk = chunk.isDoor;
+          const customVertices = isDoorChunk ? [v1, v2, v3, v4] : undefined;
+          const debris = new Debris(center, chunkVel, len / 2, debrisColor, customVertices, chunk.hasHandle);
+          debris.rotation = Math.atan2(dir.y, dir.x);
+
+          this.debrisList.push(debris);
+        }
+      }
+    } else if (closestWall.isLargeCabinet && closestWall.cabinet) {
+      const cab = closestWall.cabinet as LargeCabinet;
+      const localSeg = closestWall.localSeg;
+      if (cab && localSeg) {
+        cab.dent(localSeg, hitPos, bulletDir, 1, 1);
+      }
+    } else if (!closestWall.isDoor) {
+      this.map.dentWallChunk(closestWall, hitPos, bulletDir, 1, 1);
+    }
+  }
+
   spawnDebris(pos: Vector2, normal?: Vector2, color?: string) {
     const numDebris = 2 + Math.floor(Math.random() * 3);
     for (let i = 0; i < numDebris; i++) {
@@ -591,8 +758,17 @@ export class Game {
       this.map
     );
 
+    const time = performance.now() / 1000;
+
     for (const enemy of this.enemies) {
-      enemy.update(dt, this.walls);
+      enemy.update(
+        dt,
+        this.walls,
+        this.player,
+        this.largeCabinets,
+        time,
+        () => this.enemyTryShoot(enemy, time)
+      );
 
       if (enemy.isDead && !enemy.hasDroppedGun) {
         enemy.hasDroppedGun = true;

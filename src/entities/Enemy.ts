@@ -1,160 +1,856 @@
 import { Vector2 } from '../engine/Vector2';
+
 import type { LineSegment } from '../engine/Raycaster';
+
+import type { LargeCabinet } from './LargeCabinet';
+
+import type { Player } from './Player';
+
+import { canEnemySeePlayer, hasLineOfSightToPoint, isPointInFOVOf } from './Cash';
+
 import { soundSystem } from '../engine/SoundSystem';
 
+
+
+export type AwarenessState = 'idle' | 'investigating' | 'engaged';
+
+
+
 export class Enemy {
+
   pos: Vector2;
+
   dir: Vector2;
+
   radius: number = 10;
 
+
+
   // Half of the player's ADS speed (player ADS speed = 75 * 0.5 = 37.5).
+
   static readonly WALK_SPEED = 75 * 0.5 * 0.5;
 
+  static readonly CHASE_SPEED_MULT = 1.2;
+
+  static readonly SUSPICION_DECAY = 0.25;
+
+  static readonly ENGAGEMENT_DECAY = 0.15;
+
+  static readonly COMBAT_MIN_RANGE = 70;
+  static readonly COMBAT_CLOSE_RANGE = 100;
+  static readonly COMBAT_MEDIUM_MAX = 280;
+  static readonly COMBAT_LONG_MAX = 450;
+
   playerAngle: number = 0;
+
   gunAngle: number = 0;
+
   baseGunAngle: number = 0;
+
   gunPushBack: number = 0;
+
   adsProgress: number = 0;
 
+  muzzleFlashTimer: number = 0;
+
+
+
   playerTurnSpeed: number = Math.PI * 1.2;
+
+  gunTurnSpeed: number = Math.PI * 2.5;
+
   pushingCabinetSpeedMult: number = 1.0;
 
+
+
   health: number = 50;
+
   maxHealth: number = 50;
+
   isDead: boolean = false;
+
   hasDroppedGun: boolean = false;
+
   knockbackVel: Vector2 = new Vector2(0, 0);
 
-  // The last position/pose the player actually saw this enemy at. Rendered as a
-  // frozen "last known position" marker in the fog-of-war memory layer, while the
-  // enemy's true live position is only ever drawn when currently in line of sight.
+
+
   lastSeenPos: Vector2 | null = null;
+
   lastSeenAngle: number = 0;
 
+
+
+  awarenessState: AwarenessState = 'idle';
+
+  suspicionMeter: number = 0;
+
+  engagementMeter: number = 0;
+
+  investigateTarget: Vector2 | null = null;
+
+  lastShotTime: number = 0;
+
+  ammo: number = 30;
+  maxAmmo: number = 30;
+  reserveAmmo: number = 120;
+  isReloading: boolean = false;
+  reloadTimer: number = 0;
+  reloadDuration: number = 2.0;
+  fireRate: number = 0.1;
+
+  isCombatMoving: boolean = false;
+
   private wanderAngle: number = Math.random() * Math.PI * 2;
+
   private wanderTimer: number = 0;
+
   private isIdle: boolean = false;
+
   private footstepTimer: number = 0;
 
+  private combatStrafeDir: number = Math.random() < 0.5 ? 1 : -1;
+  private combatStrafeTimer: number = 0;
+
   constructor(x: number, y: number) {
+
     this.pos = new Vector2(x, y);
+
     this.dir = new Vector2(Math.cos(this.wanderAngle), Math.sin(this.wanderAngle));
+
     this.playerAngle = this.wanderAngle;
+
   }
+
+
 
   private moveTowardsAngle(current: number, target: number, maxDelta: number): number {
+
     let diff = target - current;
+
     while (diff < -Math.PI) diff += Math.PI * 2;
+
     while (diff > Math.PI) diff -= Math.PI * 2;
+
     if (Math.abs(diff) <= maxDelta) return target;
+
     return current + Math.sign(diff) * maxDelta;
+
   }
+
+
 
   private pickNewWanderState() {
-    // Occasionally just stand still for a bit instead of walking.
+
     this.isIdle = Math.random() < 0.3;
 
+
+
     if (this.isIdle) {
+
       this.wanderTimer = 1.0 + Math.random() * 3.0;
+
     } else {
+
       this.wanderAngle = Math.random() * Math.PI * 2;
+
       this.wanderTimer = 1.5 + Math.random() * 2.5;
+
     }
+
   }
+
+
+
+  alertTo(pos: Vector2, meterBump: number) {
+
+    if (this.isDead) return;
+
+
+
+    if (this.awarenessState === 'idle') {
+
+      this.awarenessState = 'investigating';
+
+    }
+
+    this.investigateTarget = pos.clone();
+
+    this.suspicionMeter = Math.min(1, this.suspicionMeter + meterBump);
+
+
+
+    if (this.suspicionMeter >= 1) {
+
+      this.awarenessState = 'engaged';
+
+      this.engagementMeter = 1;
+
+    }
+
+  }
+
+
 
   takeDamage(amount: number, knockbackDir: Vector2, knockbackForce: number = 60) {
+
     if (this.isDead) return;
+
+
 
     this.health = Math.max(0, this.health - amount);
+
     this.knockbackVel = this.knockbackVel.add(knockbackDir.mul(knockbackForce));
 
+
+
+    this.awarenessState = 'engaged';
+
+    this.suspicionMeter = 1;
+
+    this.engagementMeter = 1;
+
+
+
     if (this.health <= 0) {
+
       this.isDead = true;
+
     }
+
   }
 
-  update(dt: number, walls: LineSegment[]) {
-    // Knockback decays quickly and still resolves against walls so a body/enemy
-    // can't be shoved through geometry.
+
+
+  startReload(): boolean {
+
+    if (this.isReloading || this.ammo === this.maxAmmo || this.reserveAmmo <= 0) return false;
+
+    this.isReloading = true;
+
+    this.reloadTimer = this.reloadDuration;
+
+    return true;
+
+  }
+
+
+
+  private updateReload(dt: number) {
+
+    if (!this.isReloading) return;
+
+    this.reloadTimer -= dt;
+
+    if (this.reloadTimer <= 0) {
+
+      const needed = this.maxAmmo - this.ammo;
+
+      const amountToReload = Math.min(needed, this.reserveAmmo);
+
+      this.ammo += amountToReload;
+
+      this.reserveAmmo -= amountToReload;
+
+      this.isReloading = false;
+
+    }
+
+  }
+
+
+
+  private resolveWallCollisions(walls: LineSegment[]): boolean {
+
+    let hitWall = false;
+
+    for (const wall of walls) {
+
+      const ab = wall.p2.sub(wall.p1);
+
+      const p_a = this.pos.sub(wall.p1);
+
+      let t = p_a.dot(ab) / ab.magSq();
+
+      t = Math.max(0, Math.min(1, t));
+
+      const closestPoint = wall.p1.add(ab.mul(t));
+
+
+
+      const distSq = this.pos.distSq(closestPoint);
+
+      if (distSq < this.radius * this.radius && distSq > 0) {
+
+        const dist = Math.sqrt(distSq);
+
+        const pushDist = this.radius - dist;
+
+        const pushDir = this.pos.sub(closestPoint).normalize();
+
+        this.pos = this.pos.add(pushDir.mul(pushDist));
+
+        hitWall = true;
+
+      }
+
+    }
+
+    return hitWall;
+
+  }
+
+
+
+  private updateAwareness(
+
+    dt: number,
+
+    player: Player,
+
+    canSee: boolean,
+
+    hasLosToPlayer: boolean
+
+  ) {
+
+    if (canSee) {
+
+      this.awarenessState = 'engaged';
+
+      this.suspicionMeter = 1;
+
+      this.engagementMeter = 1;
+
+      this.investigateTarget = player.pos.clone();
+
+    } else if (this.awarenessState === 'engaged') {
+
+      this.engagementMeter = Math.max(0, this.engagementMeter - Enemy.ENGAGEMENT_DECAY * dt);
+
+      if (this.engagementMeter <= 0) {
+
+        this.awarenessState = 'investigating';
+
+        this.suspicionMeter = Math.min(this.suspicionMeter, 0.8);
+
+      }
+
+    } else if (this.awarenessState === 'investigating') {
+
+      const pursuingPlayer =
+        hasLosToPlayer &&
+        this.investigateTarget !== null &&
+        this.investigateTarget.dist(player.pos) < 50;
+
+      if (!pursuingPlayer) {
+
+        this.suspicionMeter = Math.max(0, this.suspicionMeter - Enemy.SUSPICION_DECAY * dt);
+
+        if (this.suspicionMeter <= 0) {
+
+          this.awarenessState = 'idle';
+
+          this.investigateTarget = null;
+
+        }
+
+      }
+
+    }
+
+  }
+
+
+
+  private updateCombat(
+
+    dt: number,
+
+    player: Player,
+
+    canSee: boolean,
+
+    time: number,
+
+    tryShoot: () => void
+
+  ) {
+
+    const adsSpeed = 1 / 0.075;
+
+
+
+    if (this.awarenessState === 'engaged') {
+
+      const targetAngle = Math.atan2(player.pos.y - this.pos.y, player.pos.x - this.pos.x);
+
+
+
+      this.playerAngle = this.moveTowardsAngle(this.playerAngle, targetAngle, this.playerTurnSpeed * dt);
+
+      this.dir = new Vector2(Math.cos(this.playerAngle), Math.sin(this.playerAngle));
+
+
+
+      if (canSee) {
+
+        const dist = player.pos.sub(this.pos).mag();
+
+        let adsTarget = 0;
+
+        if (dist < Enemy.COMBAT_CLOSE_RANGE) {
+
+          adsTarget = 0;
+
+        } else if (dist <= Enemy.COMBAT_MEDIUM_MAX) {
+
+          adsTarget = this.isCombatMoving ? 0 : 1;
+
+        } else {
+
+          adsTarget = 1;
+
+        }
+
+
+
+        if (this.adsProgress < adsTarget) {
+
+          this.adsProgress = Math.min(adsTarget, this.adsProgress + adsSpeed * dt);
+
+        } else if (this.adsProgress > adsTarget) {
+
+          this.adsProgress = Math.max(adsTarget, this.adsProgress - adsSpeed * dt);
+
+        }
+
+
+
+        this.baseGunAngle = targetAngle;
+
+        this.gunAngle = this.moveTowardsAngle(this.gunAngle, targetAngle, this.gunTurnSpeed * dt);
+
+
+
+        const canHipFire = this.adsProgress < 0.35;
+
+        const canAdsFire = this.adsProgress > 0.65;
+
+        if ((canHipFire || canAdsFire) && !this.isReloading) {
+
+          tryShoot();
+
+        }
+
+      } else {
+
+        this.adsProgress = Math.max(0, this.adsProgress - adsSpeed * dt);
+
+      }
+
+    } else {
+
+      this.adsProgress = Math.max(0, this.adsProgress - adsSpeed * dt);
+
+      this.gunPushBack = Math.max(0, this.gunPushBack - 30 * dt);
+
+    }
+
+
+
+    if (time - this.lastShotTime < 0.1) {
+
+      this.gunPushBack = Math.min(3, this.gunPushBack + 60 * dt);
+
+    } else {
+
+      this.gunPushBack = Math.max(0, this.gunPushBack - 30 * dt);
+
+    }
+
+  }
+
+
+
+  private updateMovement(dt: number, walls: LineSegment[], player: Player, canSeePlayer: boolean) {
+
+    const startPos = this.pos;
+
+    let currentSpeed = 0;
+
+    let moved = false;
+
+
+
+    if (this.awarenessState === 'idle') {
+
+      this.wanderTimer -= dt;
+
+      if (this.wanderTimer <= 0) {
+
+        this.pickNewWanderState();
+
+      }
+
+
+
+      if (!this.isIdle) {
+
+        const moveDir = new Vector2(Math.cos(this.wanderAngle), Math.sin(this.wanderAngle));
+
+        currentSpeed = Enemy.WALK_SPEED * this.pushingCabinetSpeedMult;
+
+        this.pos = this.pos.add(moveDir.mul(currentSpeed * dt));
+
+        this.pushingCabinetSpeedMult = 1.0;
+
+
+
+        if (this.resolveWallCollisions(walls)) {
+
+          this.pickNewWanderState();
+
+        }
+
+
+
+        const targetAngle = Math.atan2(moveDir.y, moveDir.x);
+
+        this.playerAngle = this.moveTowardsAngle(this.playerAngle, targetAngle, this.playerTurnSpeed * dt);
+
+        this.dir = new Vector2(Math.cos(this.playerAngle), Math.sin(this.playerAngle));
+
+        moved = true;
+
+      }
+
+    } else if (this.awarenessState === 'investigating' && this.investigateTarget) {
+
+      const toTarget = this.investigateTarget.sub(this.pos);
+
+      const dist = toTarget.mag();
+
+
+
+      if (dist > 8) {
+
+        const moveDir = toTarget.mul(1 / dist);
+
+        currentSpeed = Enemy.WALK_SPEED * this.pushingCabinetSpeedMult;
+
+        this.pos = this.pos.add(moveDir.mul(currentSpeed * dt));
+
+        this.pushingCabinetSpeedMult = 1.0;
+
+        this.resolveWallCollisions(walls);
+
+
+
+        const targetAngle = Math.atan2(moveDir.y, moveDir.x);
+
+        this.playerAngle = this.moveTowardsAngle(this.playerAngle, targetAngle, this.playerTurnSpeed * dt);
+
+        this.dir = new Vector2(Math.cos(this.playerAngle), Math.sin(this.playerAngle));
+
+        moved = true;
+
+      } else {
+
+        this.pickNewWanderState();
+
+        this.isIdle = true;
+
+        this.wanderTimer = 1.0 + Math.random() * 2.0;
+
+      }
+
+    } else if (this.awarenessState === 'engaged') {
+
+      if (!canSeePlayer && this.investigateTarget) {
+
+        const toTarget = this.investigateTarget.sub(this.pos);
+
+        const dist = toTarget.mag();
+
+        if (dist > 8) {
+
+          const moveDir = toTarget.mul(1 / dist);
+
+          currentSpeed = Enemy.WALK_SPEED * Enemy.CHASE_SPEED_MULT * this.pushingCabinetSpeedMult;
+
+          this.pos = this.pos.add(moveDir.mul(currentSpeed * dt));
+
+          this.pushingCabinetSpeedMult = 1.0;
+
+          this.resolveWallCollisions(walls);
+
+          moved = true;
+
+        }
+
+      } else if (canSeePlayer) {
+
+        const toPlayer = player.pos.sub(this.pos);
+
+        const dist = toPlayer.mag();
+
+        if (dist > 0) {
+
+          const toPlayerNorm = toPlayer.mul(1 / dist);
+
+          if (dist < Enemy.COMBAT_MIN_RANGE) {
+
+            const moveDir = toPlayerNorm.mul(-1);
+
+            currentSpeed = Enemy.WALK_SPEED * 0.6 * this.pushingCabinetSpeedMult;
+
+            this.pos = this.pos.add(moveDir.mul(currentSpeed * dt));
+
+            this.pushingCabinetSpeedMult = 1.0;
+
+            this.resolveWallCollisions(walls);
+
+            moved = true;
+
+          } else if (dist <= Enemy.COMBAT_MEDIUM_MAX) {
+
+            this.combatStrafeTimer -= dt;
+
+            if (this.combatStrafeTimer <= 0) {
+
+              this.combatStrafeTimer = 1 + Math.random();
+
+              if (Math.random() < 0.3) {
+
+                this.combatStrafeDir *= -1;
+
+              }
+
+            }
+
+            const moveDir = new Vector2(-toPlayerNorm.y * this.combatStrafeDir, toPlayerNorm.x * this.combatStrafeDir);
+
+            currentSpeed = Enemy.WALK_SPEED * 0.8 * this.pushingCabinetSpeedMult;
+
+            this.pos = this.pos.add(moveDir.mul(currentSpeed * dt));
+
+            this.pushingCabinetSpeedMult = 1.0;
+
+            if (this.resolveWallCollisions(walls)) {
+
+              this.combatStrafeDir *= -1;
+
+            }
+
+            moved = true;
+
+          } else {
+
+            const moveDir = toPlayerNorm;
+
+            currentSpeed = Enemy.WALK_SPEED * Enemy.CHASE_SPEED_MULT * this.pushingCabinetSpeedMult;
+
+            this.pos = this.pos.add(moveDir.mul(currentSpeed * dt));
+
+            this.pushingCabinetSpeedMult = 1.0;
+
+            this.resolveWallCollisions(walls);
+
+            moved = true;
+
+          }
+
+        }
+
+      }
+
+    }
+
+
+
+    this.isCombatMoving = this.pos.distSq(startPos) > 0.01;
+
+
+
+    if (moved && this.isCombatMoving) {
+
+      this.footstepTimer -= dt;
+
+      if (this.footstepTimer <= 0) {
+
+        soundSystem.playFootstep();
+
+        const stepDistance = 75 * 0.42;
+
+        this.footstepTimer = stepDistance / Math.max(currentSpeed, 1);
+
+      }
+
+    } else if (!moved) {
+
+      this.footstepTimer = 0;
+
+    }
+
+  }
+
+
+
+  update(
+
+    dt: number,
+
+    walls: LineSegment[],
+
+    player: Player,
+
+    largeCabinets: LargeCabinet[],
+
+    time: number,
+
+    tryShoot: () => void
+
+  ) {
+
     if (this.knockbackVel.magSq() > 0.01) {
+
       this.pos = this.pos.add(this.knockbackVel.mul(dt));
+
       this.knockbackVel = this.knockbackVel.mul(Math.max(0, 1 - 10 * dt));
 
-      for (const wall of walls) {
-        const ab = wall.p2.sub(wall.p1);
-        const p_a = this.pos.sub(wall.p1);
-        let t = p_a.dot(ab) / ab.magSq();
-        t = Math.max(0, Math.min(1, t));
-        const closestPoint = wall.p1.add(ab.mul(t));
+      this.resolveWallCollisions(walls);
 
-        const distSq = this.pos.distSq(closestPoint);
-        if (distSq < this.radius * this.radius && distSq > 0) {
-          const dist = Math.sqrt(distSq);
-          const pushDist = this.radius - dist;
-          const pushDir = this.pos.sub(closestPoint).normalize();
-          this.pos = this.pos.add(pushDir.mul(pushDist));
-        }
-      }
     } else {
+
       this.knockbackVel = new Vector2(0, 0);
+
     }
+
+
 
     if (this.isDead) return;
 
-    this.wanderTimer -= dt;
-    if (this.wanderTimer <= 0) {
-      this.pickNewWanderState();
+
+
+    if (this.muzzleFlashTimer > 0) {
+
+      this.muzzleFlashTimer = Math.max(0, this.muzzleFlashTimer - dt);
+
     }
 
-    const startPos = this.pos;
-    let currentSpeed = 0;
 
-    if (!this.isIdle) {
-      const moveDir = new Vector2(Math.cos(this.wanderAngle), Math.sin(this.wanderAngle));
-      currentSpeed = Enemy.WALK_SPEED * this.pushingCabinetSpeedMult;
-      this.pos = this.pos.add(moveDir.mul(currentSpeed * dt));
-      this.pushingCabinetSpeedMult = 1.0;
 
-      // Wall collision (mirrors Player's circle vs line-segment push-out)
-      let hitWall = false;
-      for (const wall of walls) {
-        const ab = wall.p2.sub(wall.p1);
-        const p_a = this.pos.sub(wall.p1);
-        let t = p_a.dot(ab) / ab.magSq();
-        t = Math.max(0, Math.min(1, t));
-        const closestPoint = wall.p1.add(ab.mul(t));
+    const eyePos = this.pos.add(this.dir.mul(this.radius * 0.5));
 
-        const distSq = this.pos.distSq(closestPoint);
-        if (distSq < this.radius * this.radius && distSq > 0) {
-          const dist = Math.sqrt(distSq);
-          const pushDist = this.radius - dist;
-          const pushDir = this.pos.sub(closestPoint).normalize();
-          this.pos = this.pos.add(pushDir.mul(pushDist));
-          hitWall = true;
-        }
-      }
+    const hasLosToPlayer = hasLineOfSightToPoint(eyePos, player.pos, walls, largeCabinets);
 
-      if (hitWall) {
-        this.pickNewWanderState();
-      }
+    let canSeePlayer = canEnemySeePlayer(
 
-      const targetAngle = Math.atan2(moveDir.y, moveDir.x);
-      this.playerAngle = this.moveTowardsAngle(this.playerAngle, targetAngle, this.playerTurnSpeed * dt);
-      this.dir = new Vector2(Math.cos(this.playerAngle), Math.sin(this.playerAngle));
+      this.pos,
+
+      this.dir,
+
+      this.radius,
+
+      this.playerAngle,
+
+      player.pos,
+
+      walls,
+
+      largeCabinets
+
+    );
+
+    if (
+      !canSeePlayer &&
+      this.awarenessState === 'investigating' &&
+      this.investigateTarget &&
+      hasLosToPlayer &&
+      this.investigateTarget.dist(player.pos) < 50
+    ) {
+      const angleToTarget = Math.atan2(
+        this.investigateTarget.y - this.pos.y,
+        this.investigateTarget.x - this.pos.x
+      );
+      canSeePlayer = isPointInFOVOf(eyePos, angleToTarget, player.pos, 90, walls, largeCabinets);
     }
 
-    const moved = !this.isIdle && this.pos.distSq(startPos) > 0.01;
-    if (moved) {
-      this.footstepTimer -= dt;
-      if (this.footstepTimer <= 0) {
-        soundSystem.playFootstep();
-        // Same distance-per-step as the player's hip-fire pace (75 px/s, 0.42s
-        // between steps -> ~31.5px per step), scaled to this enemy's current speed.
-        const stepDistance = 75 * 0.42;
-        this.footstepTimer = stepDistance / Math.max(currentSpeed, 1);
-      }
-    } else {
-      this.footstepTimer = 0;
+
+
+    this.updateAwareness(dt, player, canSeePlayer, hasLosToPlayer);
+
+    this.updateReload(dt);
+
+    this.updateMovement(dt, walls, player, canSeePlayer);
+
+    this.updateCombat(dt, player, canSeePlayer, time, tryShoot);
+
+  }
+
+
+
+  drawAwarenessIndicator(
+    ctx: CanvasRenderingContext2D,
+    cameraPos: Vector2,
+    cameraZoom: number,
+    canvasWidth: number,
+    canvasHeight: number
+  ) {
+    if (this.isDead || this.awarenessState === 'idle') return;
+
+    const isEngaged = this.awarenessState === 'engaged';
+    const symbol = isEngaged ? '!' : '?';
+    const meterFill = Math.max(0, Math.min(1, this.suspicionMeter));
+    const fillColor = isEngaged ? '#ff3333' : '#ff8800';
+
+    const cx = canvasWidth / 2;
+    const cy = canvasHeight / 2;
+    const screenX = (this.pos.x - cameraPos.x) * cameraZoom + cx;
+    const screenY = (this.pos.y - cameraPos.y) * cameraZoom + cy;
+    const snapX = (Math.round(screenX) - cx) / cameraZoom + cameraPos.x;
+    const snapY = (Math.round(screenY) - cy) / cameraZoom + cameraPos.y;
+
+    const screenFontSize = 40;
+    const fontSize = screenFontSize / cameraZoom;
+    const lineWidth = 1 / cameraZoom;
+
+    ctx.save();
+    ctx.translate(snapX, snapY);
+    ctx.font = `700 ${fontSize}px "JetBrains Mono", monospace`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'alphabetic';
+
+    const metrics = ctx.measureText(symbol);
+    const textWidth = metrics.width;
+    const ascent = metrics.actualBoundingBoxAscent ?? fontSize * 0.75;
+    const descent = metrics.actualBoundingBoxDescent ?? fontSize * 0.25;
+    const textHeight = ascent + descent;
+    const baselineY = (ascent - descent) / 2;
+
+    const clipHalfW = textWidth / 2 + 1 / cameraZoom;
+    const clipTop = baselineY - textHeight / 2;
+
+    if (isEngaged) {
+      ctx.fillStyle = fillColor;
+      ctx.fillText(symbol, 0, baselineY);
+    } else if (meterFill > 0) {
+      const fillTop = clipTop + textHeight * (1 - meterFill);
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(-clipHalfW, fillTop, clipHalfW * 2, baselineY + textHeight / 2 - fillTop);
+      ctx.clip();
+      ctx.fillStyle = fillColor;
+      ctx.fillText(symbol, 0, baselineY);
+      ctx.restore();
     }
+
+    ctx.strokeStyle = '#000000';
+    ctx.lineWidth = lineWidth;
+    ctx.lineJoin = 'round';
+    ctx.strokeText(symbol, 0, baselineY);
+
+    ctx.restore();
   }
 }
