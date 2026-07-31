@@ -758,31 +758,6 @@ export class Game {
 
     for (const mag of this.magazines) {
       mag.update(dt, this.walls);
-
-      const distSq = this.player.pos.distSq(mag.pos);
-      const pushRadius = this.player.radius + 4;
-      if (distSq < pushRadius * pushRadius && distSq > 0) {
-        const dist = Math.sqrt(distSq);
-        const pushDir = mag.pos.sub(this.player.pos).normalize();
-
-        let overlap = pushRadius - dist;
-        let safeOverlap = overlap;
-        for (const wall of this.walls) {
-          const hit = Raycaster.getIntersection(mag.pos, pushDir, wall);
-          if (hit && hit.param > 0 && hit.param < safeOverlap) {
-            safeOverlap = Math.max(0, hit.param - 0.1);
-          }
-        }
-        if (safeOverlap > 0) {
-          mag.pos = mag.pos.add(pushDir.mul(safeOverlap));
-        }
-
-        const pushSpeed = 100 + overlap * 50;
-        mag.vel = mag.vel.add(pushDir.mul(pushSpeed));
-        if (mag.vel.mag() > 400) mag.vel = mag.vel.normalize().mul(400);
-        mag.isLanded = false;
-        mag.rotationSpeed += (Math.random() - 0.5) * 15;
-      }
     }
 
     for (const gun of this.gunDrops) {
