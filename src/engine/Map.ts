@@ -4,6 +4,22 @@ import type { SmallCabinetData, LargeCabinetData } from './MapGenerator';
 import { MapGenerator } from './MapGenerator';
 import { Vector2 } from './Vector2';
 import { soundSystem } from './SoundSystem';
+import { isPointInFOV } from '../entities/Cash';
+import type { Player } from '../entities/Player';
+import type { LargeCabinet } from '../entities/LargeCabinet';
+
+export function getDoorHandlePos(seg: LineSegment): Vector2 {
+  const dx = seg.p2.x - seg.p1.x;
+  const dy = seg.p2.y - seg.p1.y;
+  const len = Math.sqrt(dx * dx + dy * dy);
+  if (len === 0) return seg.p2.clone();
+
+  const dirX = dx / len;
+  const dirY = dy / len;
+  const offset = 4;
+
+  return new Vector2(seg.p2.x - dirX * offset, seg.p2.y - dirY * offset);
+}
 
 export type DamagedSpot = {
   id?: string;
@@ -31,6 +47,7 @@ export class Map {
   public doorHinges: Record<string, Vector2> = {};
   public doorIsBroken: Record<string, boolean> = {};
   public damagedSpots: DamagedSpot[] = [];
+  public doorTooltipPositions: Vector2[] = [];
 
   constructor(width: number, height: number) {
     const data = MapGenerator.generate(width, height, this.tileSize);
@@ -467,12 +484,16 @@ export class Map {
   public dentWallChunk(seg: LineSegment, hitPos: Vector2, bulletDir: Vector2, radius: number = 12, depth: number = 10) {
     dentSegmentList(this.allSegments, seg, hitPos, bulletDir, radius, depth);
   }
-  
-  public interact(worldX: number, worldY: number, radius: number = 150) {
+
+  private findNearestDoor(
+    worldX: number,
+    worldY: number,
+    radius: number
+  ): { doorId: string; seg: LineSegment; distSq: number } | null {
     let nearestDistSq = Infinity;
     let nearestDoorId: string | null = null;
     let nearestDoorSeg: LineSegment | null = null;
-    
+
     for (const seg of this.getSegments()) {
       if (seg.isDoor && (seg.doorId || seg.id)) {
         const doorId = seg.doorId || seg.id!;
@@ -481,11 +502,11 @@ export class Map {
         const l2 = px * px + py * py;
         let u = l2 === 0 ? 0 : ((worldX - seg.p1.x) * px + (worldY - seg.p1.y) * py) / l2;
         u = Math.max(0, Math.min(1, u));
-        
+
         const closestX = seg.p1.x + u * px;
         const closestY = seg.p1.y + u * py;
         const distSq = (worldX - closestX) ** 2 + (worldY - closestY) ** 2;
-        
+
         if (distSq <= radius ** 2 && distSq < nearestDistSq) {
           nearestDistSq = distSq;
           nearestDoorId = doorId;
@@ -493,6 +514,32 @@ export class Map {
         }
       }
     }
+
+    if (!nearestDoorId || !nearestDoorSeg) return null;
+    return { doorId: nearestDoorId, seg: nearestDoorSeg, distSq: nearestDistSq };
+  }
+
+  public updateDoorTooltips(
+    player: Player,
+    walls: LineSegment[],
+    largeCabinets: LargeCabinet[] = []
+  ) {
+    this.doorTooltipPositions = [];
+
+    const nearest = this.findNearestDoor(player.pos.x, player.pos.y, 20);
+    if (!nearest) return;
+
+    const handlePos = getDoorHandlePos(nearest.seg);
+    if (isPointInFOV(player, handlePos, walls, largeCabinets)) {
+      this.doorTooltipPositions.push(handlePos);
+    }
+  }
+  
+  public interact(worldX: number, worldY: number, radius: number = 150) {
+    const nearest = this.findNearestDoor(worldX, worldY, radius);
+    if (!nearest) return;
+
+    const { doorId: nearestDoorId, seg: nearestDoorSeg, distSq: nearestDistSq } = nearest;
     
     if (nearestDoorId && nearestDoorSeg) {
       const doorsToOpen = [nearestDoorSeg];

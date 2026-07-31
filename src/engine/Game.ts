@@ -793,6 +793,8 @@ export class Game {
       cash.update(dt, this.player, this.walls, this.largeCabinets);
     }
 
+    this.map.updateDoorTooltips(this.player, this.walls, this.largeCabinets);
+
     // Entity vs Entity Collisions
     const physEntities: { obj: any; radius: number; mass: number }[] = [];
     for (const d of this.debrisList) physEntities.push({ obj: d, radius: d.size, mass: d.size * d.size });
@@ -866,6 +868,7 @@ export class Game {
         largeCabinets: this.largeCabinets,
         cashes: this.cashes,
         walls: this.walls,
+        doorTooltipPositions: this.map.doorTooltipPositions,
         cameraPos: this.cameraPos,
         cameraZoom: this.cameraZoom,
         muzzleFlashTimer: this.muzzleFlashTimer,

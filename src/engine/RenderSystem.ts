@@ -9,6 +9,7 @@ import { BloodSplatter } from '../entities/BloodSplatter';
 import { SmallCabinet } from '../entities/SmallCabinet';
 import { LargeCabinet } from '../entities/LargeCabinet';
 import { Cash } from '../entities/Cash';
+import { drawInteractTooltip } from './InteractTooltip';
 import { Vector2 } from './Vector2';
 import { Raycaster } from './Raycaster';
 import type { LineSegment } from './Raycaster';
@@ -64,6 +65,7 @@ export interface RenderState {
   largeCabinets: LargeCabinet[];
   cashes: Cash[];
   walls: LineSegment[];
+  doorTooltipPositions: Vector2[];
   cameraPos: Vector2;
   cameraZoom: number;
   muzzleFlashTimer: number;
@@ -709,6 +711,9 @@ export class RenderSystem {
     for (const cash of state.cashes) {
       if (cash.isBeingPickedUp) continue;
       cash.drawTooltip(ctx);
+    }
+    for (const pos of state.doorTooltipPositions) {
+      drawInteractTooltip(ctx, pos);
     }
 
     const gunPivotOffsetX = 8 * p;

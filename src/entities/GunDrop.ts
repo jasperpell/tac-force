@@ -1,3 +1,4 @@
+import { drawInteractTooltip } from '../engine/InteractTooltip';
 import { Vector2 } from '../engine/Vector2';
 import type { LineSegment } from '../engine/Raycaster';
 import type { Player } from './Player';
@@ -32,37 +33,6 @@ export class GunDrop {
     }
   }
 
-  private drawETooltip(ctx: CanvasRenderingContext2D) {
-    ctx.save();
-    ctx.translate(this.pos.x, this.pos.y);
-
-    const radius = 5.5;
-
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.5)';
-    ctx.beginPath();
-    ctx.arc(0.5, 0.5, radius, 0, Math.PI * 2);
-    ctx.fill();
-
-    ctx.fillStyle = 'rgba(10, 10, 12, 0.9)';
-    ctx.beginPath();
-    ctx.arc(0, 0, radius, 0, Math.PI * 2);
-    ctx.fill();
-
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.75)';
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.arc(0, 0, radius, 0, Math.PI * 2);
-    ctx.stroke();
-
-    ctx.fillStyle = '#ffffff';
-    ctx.font = '700 7px "JetBrains Mono", monospace';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText('E', 0, 0.5);
-
-    ctx.restore();
-  }
-
   draw(ctx: CanvasRenderingContext2D, isDim: boolean = false) {
     ctx.save();
     if (isDim) ctx.filter = 'brightness(0.45)';
@@ -79,7 +49,7 @@ export class GunDrop {
 
   drawTooltip(ctx: CanvasRenderingContext2D) {
     if (this.isPlayerNearby) {
-      this.drawETooltip(ctx);
+      drawInteractTooltip(ctx, this.pos);
     }
   }
 }

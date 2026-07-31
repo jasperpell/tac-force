@@ -1,3 +1,4 @@
+import { drawInteractTooltip } from '../engine/InteractTooltip';
 import { Vector2 } from '../engine/Vector2';
 import type { Player } from './Player';
 import type { LineSegment } from '../engine/Raycaster';
@@ -169,41 +170,6 @@ export class Cash {
     ctx.fillRect(cx - 0.4, cy - 0.4, 0.8, 0.8);
   }
 
-  private drawETooltip(ctx: CanvasRenderingContext2D) {
-    ctx.save();
-    ctx.translate(this.pos.x, this.pos.y);
-
-    const radius = 5.5; // Circular badge, 11px diameter
-
-    // Drop shadow
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.5)';
-    ctx.beginPath();
-    ctx.arc(0.5, 0.5, radius, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Dark HUD background (#0a0a0c)
-    ctx.fillStyle = 'rgba(10, 10, 12, 0.9)';
-    ctx.beginPath();
-    ctx.arc(0, 0, radius, 0, Math.PI * 2);
-    ctx.fill();
-
-    // White HUD border
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.75)';
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.arc(0, 0, radius, 0, Math.PI * 2);
-    ctx.stroke();
-
-    // 'E' Key text in JetBrains Mono matching HUD font
-    ctx.fillStyle = '#ffffff';
-    ctx.font = '700 7px "JetBrains Mono", monospace';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText('E', 0, 0.5);
-
-    ctx.restore();
-  }
-
   draw(ctx: CanvasRenderingContext2D, isDim: boolean = false) {
     ctx.save();
     ctx.translate(this.pos.x, this.pos.y);
@@ -227,7 +193,7 @@ export class Cash {
 
   drawTooltip(ctx: CanvasRenderingContext2D) {
     if (this.isPlayerNearby) {
-      this.drawETooltip(ctx);
+      drawInteractTooltip(ctx, this.pos);
     }
   }
 }
