@@ -92,7 +92,8 @@ export class Player {
     mousePos: Vector2,
     walls: LineSegment[],
     currentAccuracyAngle: number,
-    map: Map
+    map: Map,
+    gunCollisionWalls: LineSegment[] = walls
   ) {
     this.accuracyPenalty = Math.max(0, this.accuracyPenalty - (Math.PI / 2) * dt); // Recover 90 degrees per second
     const wasADS = this.isADS;
@@ -229,7 +230,7 @@ export class Player {
     const gunPivot = new Vector2(gunWorldX, gunWorldY);
     const gunDir = new Vector2(Math.cos(this.baseGunAngle), Math.sin(this.baseGunAngle));
     let minParam = gunLength;
-    for (const wall of walls) {
+    for (const wall of gunCollisionWalls) {
       const hit = Raycaster.getIntersection(gunPivot, gunDir, wall);
       if (hit && hit.param > 0 && hit.param < minParam) {
         minParam = hit.param;

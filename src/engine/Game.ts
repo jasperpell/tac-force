@@ -311,10 +311,7 @@ export class Game {
     const gunRoot = new Vector2(gunWorldX, gunWorldY);
     let gunTip = new Vector2(gunTipX, gunTipY);
 
-    const bulletCollisionWalls = [...this.walls];
-    for (const cab of this.largeCabinets) {
-      bulletCollisionWalls.push(...cab.getSegments());
-    }
+    const bulletCollisionWalls = this.getEnvironmentSegments();
 
     const gunTipVec = gunTip.sub(gunRoot);
     const gunTipDist = gunTipVec.mag();
@@ -415,10 +412,7 @@ export class Game {
 
       const gunTipVec = gunTip.sub(gunRoot);
       const gunTipDist = gunTipVec.mag();
-      const bulletCollisionWalls = [...this.walls];
-      for (const cab of this.largeCabinets) {
-        bulletCollisionWalls.push(...cab.getSegments());
-      }
+      const bulletCollisionWalls = this.getEnvironmentSegments();
 
       if (gunTipDist > 0) {
         const gunTipDir = gunTipVec.normalize();
@@ -550,6 +544,14 @@ export class Game {
 
   getAccuracyAngle(): number {
     return this.currentBaseAccuracy + this.player.accuracyPenalty;
+  }
+
+  private getEnvironmentSegments(): LineSegment[] {
+    const segments = [...this.walls];
+    for (const cab of this.largeCabinets) {
+      segments.push(...cab.getSegments());
+    }
+    return segments;
   }
 
   private getEnemySpread(enemy: Enemy): number {
@@ -755,7 +757,8 @@ export class Game {
       this.inputManager.mousePos,
       this.walls,
       this.getAccuracyAngle(),
-      this.map
+      this.map,
+      this.getEnvironmentSegments()
     );
 
     const time = performance.now() / 1000;
