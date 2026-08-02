@@ -17,7 +17,7 @@ import { SmallCabinet } from '../entities/SmallCabinet';
 import { LargeCabinet } from '../entities/LargeCabinet';
 import { Cash, isPointInFOV } from '../entities/Cash';
 import { soundSystem } from './SoundSystem';
-import { Map } from './Map';
+import { Map, getDoorApproachPos, getDoorHandlePos } from './Map';
 import { eventBus } from './EventBus';
 import { InputManager } from './InputManager';
 import { GameLoop } from './GameLoop';
@@ -144,7 +144,7 @@ export class Game {
 
   private setupEvents() {
     const unbindInteract = eventBus.on('game:interact', () => {
-      this.map.interact(this.player.pos.x, this.player.pos.y, 20);
+      if (this.tryDoorInteract()) return;
       this.tryPickupNearby();
     });
 
@@ -165,8 +165,23 @@ export class Game {
     this.unbindListeners.push(unbindInteract, unbindReload, unbindDevMode, unbindFootstep);
   }
 
+  tryDoorInteract(): boolean {
+    if (this.player.isOpeningDoor() || this.player.isPickingUpCash()) return false;
+
+    const nearest = this.map.findNearestDoor(this.player.pos.x, this.player.pos.y, 20);
+    if (!nearest) return false;
+
+    const handlePos = getDoorHandlePos(nearest.seg);
+    if (!isPointInFOV(this.player, handlePos, this.walls, this.largeCabinets)) return false;
+
+    const approachPos = getDoorApproachPos(nearest.seg, this.player.pos);
+    const handlePosAtStart = getDoorHandlePos(nearest.seg);
+    if (!this.player.startDoorAnimation(nearest.doorId, approachPos, handlePosAtStart)) return false;
+    return true;
+  }
+
   tryPickupNearby() {
-    if (this.player.isPickingUpCash()) return; // Hand is already busy
+    if (this.player.isPickingUpCash() || this.player.isOpeningDoor()) return; // Hand is already busy
 
     let closestGun: GunDrop | null = null;
     let closestGunDist = Infinity;
@@ -786,6 +801,15 @@ export class Game {
     }
 
     const { itemReached, bodyReached } = this.player.updatePickupAnimation(dt);
+
+    const { handleReached } = this.player.updateDoorAnimation(dt, this.map);
+    if (handleReached && this.player.doorAnim) {
+      this.map.interactDoorById(
+        this.player.doorAnim.doorId,
+        this.player.pos.x,
+        this.player.pos.y
+      );
+    }
 
     if (itemReached && this.pendingPickupGun) {
       this.player.pickupDroppedM4();

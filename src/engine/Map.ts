@@ -21,6 +21,23 @@ export function getDoorHandlePos(seg: LineSegment): Vector2 {
   return new Vector2(seg.p2.x - dirX * offset, seg.p2.y - dirY * offset);
 }
 
+export function getDoorApproachPos(seg: LineSegment, fromPos: Vector2, standOff: number = 4): Vector2 {
+  const handlePos = getDoorHandlePos(seg);
+  const dx = seg.p2.x - seg.p1.x;
+  const dy = seg.p2.y - seg.p1.y;
+  const nx = -dy;
+  const ny = dx;
+  const toFrom = fromPos.sub(handlePos);
+  const sign = toFrom.x * nx + toFrom.y * ny >= 0 ? 1 : -1;
+  const len = Math.sqrt(nx * nx + ny * ny);
+  if (len === 0) return handlePos;
+
+  return new Vector2(
+    handlePos.x + (nx / len) * sign * standOff,
+    handlePos.y + (ny / len) * sign * standOff
+  );
+}
+
 export type DamagedSpot = {
   id?: string;
   rootId?: string;
@@ -485,7 +502,69 @@ export class Map {
     dentSegmentList(this.allSegments, seg, hitPos, bulletDir, radius, depth);
   }
 
-  private findNearestDoor(
+  getDoorAngle(doorId: string): number {
+    return this.doorCurrentAngles[doorId] || 0;
+  }
+
+  getDoorAngularVelocity(doorId: string): number {
+    return this.doorAngularVelocity[doorId] || 0;
+  }
+
+  getRotatedDoorSegment(doorId: string): LineSegment | null {
+    return this.getSegments().find((s) => s.isDoor && (s.doorId || s.id) === doorId) ?? null;
+  }
+
+  getDoorHandleWorldPos(doorId: string): Vector2 | null {
+    const seg = this.getRotatedDoorSegment(doorId);
+    return seg ? getDoorHandlePos(seg) : null;
+  }
+
+  interactDoorById(doorId: string, worldX: number, worldY: number): void {
+    const nearestDoorSeg = this.allSegments.find((s) => (s.doorId || s.id) === doorId);
+    if (!nearestDoorSeg) return;
+
+    const doorsToOpen = [nearestDoorSeg];
+
+    for (const seg of this.allSegments) {
+      if (seg.isDoor && (seg.doorId || seg.id) !== doorId && seg.p2.distSq(nearestDoorSeg.p2) < 0.01) {
+        doorsToOpen.push(seg);
+      }
+    }
+
+    let soundPlayed = false;
+
+    for (const doorSeg of doorsToOpen) {
+      const id = doorSeg.doorId || doorSeg.id!;
+      const currentAngle = this.doorCurrentAngles[id] || 0;
+      if (Math.abs(currentAngle) < 0.05 && Math.abs(this.doorAngularVelocity[id] || 0) < 0.1) {
+        const dx = doorSeg.p2.x - doorSeg.p1.x;
+        const dy = doorSeg.p2.y - doorSeg.p1.y;
+
+        const nx = -dy;
+        const ny = dx;
+
+        const px = doorSeg.p1.x - worldX;
+        const py = doorSeg.p1.y - worldY;
+
+        const dot = px * nx + py * ny;
+        const sign = dot > 0 ? 1 : -1;
+
+        this.doorMaxSwing[id] = sign * (Math.PI * 0.75);
+        this.doorAngularVelocity[id] = sign * 1.5;
+
+        if (!soundPlayed) {
+          const dist = getDoorHandlePos(doorSeg).dist(new Vector2(worldX, worldY));
+          soundSystem.playDoorOpen(dist);
+          soundPlayed = true;
+        }
+      } else {
+        const sign = Math.sign(currentAngle) || 1;
+        this.doorAngularVelocity[id] = (this.doorAngularVelocity[id] || 0) - sign * (Math.PI * 2.5);
+      }
+    }
+  }
+
+  findNearestDoor(
     worldX: number,
     worldY: number,
     radius: number
@@ -539,50 +618,6 @@ export class Map {
     const nearest = this.findNearestDoor(worldX, worldY, radius);
     if (!nearest) return;
 
-    const { doorId: nearestDoorId, seg: nearestDoorSeg, distSq: nearestDistSq } = nearest;
-    
-    if (nearestDoorId && nearestDoorSeg) {
-      const doorsToOpen = [nearestDoorSeg];
-      
-      // Check for a double door partner (shares p2)
-      for (const seg of this.allSegments) {
-        if (seg.isDoor && (seg.doorId || seg.id) !== nearestDoorId && seg.p2.distSq(nearestDoorSeg.p2) < 0.01) {
-          doorsToOpen.push(seg);
-        }
-      }
-
-      let soundPlayed = false;
-
-      for (const doorSeg of doorsToOpen) {
-        const id = doorSeg.doorId || doorSeg.id!;
-        const currentAngle = this.doorCurrentAngles[id] || 0;
-        if (Math.abs(currentAngle) < 0.05 && Math.abs(this.doorAngularVelocity[id] || 0) < 0.1) {
-          // Was closed, swing open ~15 degrees by giving it a velocity impulse
-          const dx = doorSeg.p2.x - doorSeg.p1.x;
-          const dy = doorSeg.p2.y - doorSeg.p1.y;
-          
-          const nx = -dy;
-          const ny = dx;
-          
-          const px = doorSeg.p1.x - worldX;
-          const py = doorSeg.p1.y - worldY;
-          
-          const dot = px * nx + py * ny;
-          const sign = dot > 0 ? 1 : -1;
-          
-          this.doorMaxSwing[id] = sign * (Math.PI * 0.75);
-          this.doorAngularVelocity[id] = sign * 1.5;
-          
-          if (!soundPlayed) {
-            soundSystem.playDoorOpen(Math.sqrt(nearestDistSq));
-            soundPlayed = true;
-          }
-        } else {
-          // Was open, push it towards closed with a fixed amount of force
-          const sign = Math.sign(currentAngle) || 1;
-          this.doorAngularVelocity[id] = (this.doorAngularVelocity[id] || 0) - sign * (Math.PI * 2.5);
-        }
-      }
-    }
+    this.interactDoorById(nearest.doorId, worldX, worldY);
   }
 }

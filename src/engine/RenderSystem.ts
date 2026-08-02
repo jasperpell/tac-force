@@ -820,7 +820,7 @@ export class RenderSystem {
     const playerAngle = state.player.playerAngle;
     const p = state.player.adsProgress;
     const gunAngle = state.player.gunAngle;
-    const pickupHandWorldPos = state.player.getPickupHandWorldPos();
+    const pickupHandWorldPos = state.player.getAnimatedOffHandWorldPos();
 
     for (const cash of state.cashes) {
       if (cash.isBeingPickedUp) {
