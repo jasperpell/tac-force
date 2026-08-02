@@ -294,6 +294,15 @@ export class Game {
     }
   }
 
+  private alertEnemiesToGunshot(pos: Vector2, radius: number) {
+    for (const enemy of this.enemies) {
+      if (enemy.isDead) continue;
+      if (enemy.pos.dist(pos) <= radius) {
+        enemy.alertToGunshot(pos);
+      }
+    }
+  }
+
   private enemyTryShoot(enemy: Enemy, time: number) {
     if (enemy.isReloading) return;
 
@@ -443,7 +452,7 @@ export class Game {
         }
       }
 
-      this.alertEnemies(gunTip, 400, 0.3);
+      this.alertEnemiesToGunshot(this.player.pos, 400);
 
       let closestHit: any = null;
       let closestWall: LineSegment | null = null;
@@ -778,6 +787,10 @@ export class Game {
 
     const time = performance.now() / 1000;
 
+    if (this.inputManager.input.isMouseDown) {
+      this.tryShoot(time);
+    }
+
     for (const enemy of this.enemies) {
       enemy.update(
         dt,
@@ -840,10 +853,6 @@ export class Game {
       if (handPos) {
         this.pendingPickupCash.pos = handPos;
       }
-    }
-
-    if (this.inputManager.input.isMouseDown) {
-      this.tryShoot(performance.now() / 1000);
     }
 
     for (const b of this.bullets) {

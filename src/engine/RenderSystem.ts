@@ -8,7 +8,7 @@ import { GunDrop } from '../entities/GunDrop';
 import { BloodSplatter } from '../entities/BloodSplatter';
 import { SmallCabinet } from '../entities/SmallCabinet';
 import { LargeCabinet } from '../entities/LargeCabinet';
-import { Cash } from '../entities/Cash';
+import { Cash, VISION_FOV_HALF_ANGLE_DEG } from '../entities/Cash';
 import { drawInteractTooltip } from './InteractTooltip';
 import { Vector2 } from './Vector2';
 import { Raycaster } from './Raycaster';
@@ -465,7 +465,7 @@ export class RenderSystem {
     if (eyePos !== undefined && facingAngle !== undefined) {
       ctx.beginPath();
       ctx.moveTo(eyePos.x, eyePos.y);
-      const fovHalfAngle = (80 * Math.PI) / 180;
+      const fovHalfAngle = (VISION_FOV_HALF_ANGLE_DEG * Math.PI) / 180;
       ctx.arc(eyePos.x, eyePos.y, 3000, facingAngle - fovHalfAngle, facingAngle + fovHalfAngle);
       ctx.closePath();
       ctx.clip();
@@ -533,7 +533,7 @@ export class RenderSystem {
       this.fowMaskCtx.beginPath();
       this.fowMaskCtx.moveTo(eyePos.x, eyePos.y);
       const angle = Math.atan2(state.player.dir.y, state.player.dir.x);
-      const fovHalfAngle = (80 * Math.PI) / 180;
+      const fovHalfAngle = (VISION_FOV_HALF_ANGLE_DEG * Math.PI) / 180;
       this.fowMaskCtx.arc(eyePos.x, eyePos.y, 3000, angle - fovHalfAngle, angle + fovHalfAngle);
       this.fowMaskCtx.closePath();
 
@@ -679,7 +679,7 @@ export class RenderSystem {
       ctx.beginPath();
       ctx.moveTo(eyePos.x, eyePos.y);
       const angle = Math.atan2(state.player.dir.y, state.player.dir.x);
-      const fovHalfAngle = (80 * Math.PI) / 180;
+      const fovHalfAngle = (VISION_FOV_HALF_ANGLE_DEG * Math.PI) / 180;
       ctx.arc(eyePos.x, eyePos.y, 3000, angle - fovHalfAngle, angle + fovHalfAngle);
       ctx.closePath();
       ctx.clip();
@@ -748,7 +748,9 @@ export class RenderSystem {
       // Live position, only ever drawn here since this pass is clipped to the
       // player's current field of view / line of sight.
       for (const enemy of state.enemies) {
-        const useCombatPose = !enemy.isDead && enemy.awarenessState === 'engaged';
+        const useCombatPose =
+          !enemy.isDead &&
+          (enemy.awarenessState === 'engaged' || enemy.awarenessState === 'investigating');
         if (useCombatPose) {
           this.drawCharacter(
             ctx,

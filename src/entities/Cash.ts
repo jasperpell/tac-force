@@ -6,6 +6,9 @@ import { Raycaster } from '../engine/Raycaster';
 import type { LargeCabinet } from './LargeCabinet';
 import type { SmallCabinet } from './SmallCabinet';
 
+/** Half-angle in degrees — shared by player vision, enemy vision, and fog-of-war rendering. */
+export const VISION_FOV_HALF_ANGLE_DEG = 80;
+
 export function isPointInFOVOf(
   eyePos: Vector2,
   facingAngle: number,
@@ -79,7 +82,7 @@ export function isPointInFOV(
 ): boolean {
   const eyePos = player.pos.add(player.dir.mul(player.radius * 0.5));
   const playerAngle = Math.atan2(player.dir.y, player.dir.x);
-  return isPointInFOVOf(eyePos, playerAngle, targetPos, 80, walls, largeCabinets);
+  return isPointInFOVOf(eyePos, playerAngle, targetPos, VISION_FOV_HALF_ANGLE_DEG, walls, largeCabinets);
 }
 
 export function canEnemySeePlayer(
@@ -92,7 +95,7 @@ export function canEnemySeePlayer(
   largeCabinets: LargeCabinet[]
 ): boolean {
   const eyePos = enemyPos.add(enemyDir.mul(enemyRadius * 0.5));
-  return isPointInFOVOf(eyePos, enemyFacingAngle, playerPos, 90, walls, largeCabinets);
+  return isPointInFOVOf(eyePos, enemyFacingAngle, playerPos, VISION_FOV_HALF_ANGLE_DEG, walls, largeCabinets);
 }
 
 export type BillData = {

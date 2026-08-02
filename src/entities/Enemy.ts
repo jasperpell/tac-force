@@ -6,7 +6,12 @@ import type { LargeCabinet } from './LargeCabinet';
 
 import type { Player } from './Player';
 
-import { canEnemySeePlayer, hasLineOfSightToPoint, isPointInFOVOf } from './Cash';
+import {
+  canEnemySeePlayer,
+  hasLineOfSightToPoint,
+  isPointInFOVOf,
+  VISION_FOV_HALF_ANGLE_DEG,
+} from './Cash';
 
 import { soundSystem } from '../engine/SoundSystem';
 
@@ -32,9 +37,24 @@ export class Enemy {
 
   static readonly CHASE_SPEED_MULT = 1.2;
 
+  static readonly ADS_WALK_SPEED_MULT = 0.5;
+
   static readonly SUSPICION_DECAY = 0.25;
 
-  static readonly ENGAGEMENT_DECAY = 0.15;
+  /** Seconds out of line-of-sight before dropping from combat to investigating (?). */
+  static readonly INVESTIGATE_AFTER_LOS_TIME = 1.5;
+
+  /** How quickly visual contact fills the suspicion meter to full combat awareness. */
+  static readonly VISUAL_SUSPICION_BUILD_RATE = 0.45;
+
+  /** Suspicion added when an enemy hears a gunshot (per bullet). */
+  static readonly GUNSHOT_SUSPICION_BUMP = 0.5;
+
+  /** Seconds after hearing a gunshot where suspicion won't decay. */
+  static readonly GUNSHOT_ALERT_GRACE = 3.0;
+
+  /** How long the ? / ! indicator stays visible after an awareness state change. */
+  static readonly STATUS_INDICATOR_DURATION = 2.0;
 
   static readonly COMBAT_MIN_RANGE = 70;
   static readonly COMBAT_CLOSE_RANGE = 100;
@@ -88,6 +108,12 @@ export class Enemy {
   engagementMeter: number = 0;
 
   investigateTarget: Vector2 | null = null;
+
+  private losLostTimer: number = 0;
+
+  private statusIndicatorTimer: number = 0;
+
+  private gunshotAlertTimer: number = 0;
 
   lastShotTime: number = 0;
 
@@ -162,6 +188,24 @@ export class Enemy {
 
 
 
+  private setAwarenessState(state: AwarenessState) {
+
+    if (this.awarenessState !== state) {
+
+      this.awarenessState = state;
+
+      if (state === 'engaged') {
+
+        this.statusIndicatorTimer = Enemy.STATUS_INDICATOR_DURATION;
+
+      }
+
+    }
+
+  }
+
+
+
   alertTo(pos: Vector2, meterBump: number) {
 
     if (this.isDead) return;
@@ -170,7 +214,7 @@ export class Enemy {
 
     if (this.awarenessState === 'idle') {
 
-      this.awarenessState = 'investigating';
+      this.setAwarenessState('investigating');
 
     }
 
@@ -182,7 +226,35 @@ export class Enemy {
 
     if (this.suspicionMeter >= 1) {
 
-      this.awarenessState = 'engaged';
+      this.setAwarenessState('engaged');
+
+      this.engagementMeter = 1;
+
+    }
+
+  }
+
+
+
+  alertToGunshot(pos: Vector2) {
+
+    if (this.isDead) return;
+
+    this.investigateTarget = pos.clone();
+
+    if (this.awarenessState === 'idle') {
+
+      this.setAwarenessState('investigating');
+
+    }
+
+    this.suspicionMeter = Math.min(1, this.suspicionMeter + Enemy.GUNSHOT_SUSPICION_BUMP);
+
+    this.gunshotAlertTimer = Enemy.GUNSHOT_ALERT_GRACE;
+
+    if (this.suspicionMeter >= 1) {
+
+      this.setAwarenessState('engaged');
 
       this.engagementMeter = 1;
 
@@ -204,7 +276,7 @@ export class Enemy {
 
 
 
-    this.awarenessState = 'engaged';
+    this.setAwarenessState('engaged');
 
     this.suspicionMeter = 1;
 
@@ -316,23 +388,47 @@ export class Enemy {
 
     if (canSee) {
 
-      this.awarenessState = 'engaged';
-
-      this.suspicionMeter = 1;
-
-      this.engagementMeter = 1;
+      this.losLostTimer = 0;
 
       this.investigateTarget = player.pos.clone();
 
+      if (this.gunshotAlertTimer <= 0) {
+
+        this.suspicionMeter = Math.min(
+
+          1,
+
+          this.suspicionMeter + Enemy.VISUAL_SUSPICION_BUILD_RATE * dt
+
+        );
+
+      }
+
+      if (this.suspicionMeter > 0 && this.awarenessState === 'idle') {
+
+        this.setAwarenessState('investigating');
+
+      }
+
+      if (this.suspicionMeter >= 1) {
+
+        this.setAwarenessState('engaged');
+
+        this.engagementMeter = 1;
+
+      }
+
     } else if (this.awarenessState === 'engaged') {
 
-      this.engagementMeter = Math.max(0, this.engagementMeter - Enemy.ENGAGEMENT_DECAY * dt);
+      this.losLostTimer += dt;
 
-      if (this.engagementMeter <= 0) {
+      if (this.losLostTimer >= Enemy.INVESTIGATE_AFTER_LOS_TIME) {
 
-        this.awarenessState = 'investigating';
+        this.setAwarenessState('investigating');
 
-        this.suspicionMeter = Math.min(this.suspicionMeter, 0.8);
+        this.suspicionMeter = Math.min(this.suspicionMeter, 0.85);
+
+        this.losLostTimer = 0;
 
       }
 
@@ -343,13 +439,13 @@ export class Enemy {
         this.investigateTarget !== null &&
         this.investigateTarget.dist(player.pos) < 50;
 
-      if (!pursuingPlayer) {
+      if (!pursuingPlayer && this.gunshotAlertTimer <= 0) {
 
         this.suspicionMeter = Math.max(0, this.suspicionMeter - Enemy.SUSPICION_DECAY * dt);
 
         if (this.suspicionMeter <= 0) {
 
-          this.awarenessState = 'idle';
+          this.setAwarenessState('idle');
 
           this.investigateTarget = null;
 
@@ -384,8 +480,6 @@ export class Enemy {
     if (this.awarenessState === 'engaged') {
 
       const targetAngle = Math.atan2(player.pos.y - this.pos.y, player.pos.x - this.pos.x);
-
-
 
       this.playerAngle = this.moveTowardsAngle(this.playerAngle, targetAngle, this.playerTurnSpeed * dt);
 
@@ -448,6 +542,30 @@ export class Enemy {
         this.adsProgress = Math.max(0, this.adsProgress - adsSpeed * dt);
 
       }
+
+    } else if (this.awarenessState === 'investigating' && this.investigateTarget) {
+
+      const targetAngle = Math.atan2(
+
+        this.investigateTarget.y - this.pos.y,
+
+        this.investigateTarget.x - this.pos.x
+
+      );
+
+      this.playerAngle = this.moveTowardsAngle(this.playerAngle, targetAngle, this.playerTurnSpeed * dt);
+
+      this.dir = new Vector2(Math.cos(this.playerAngle), Math.sin(this.playerAngle));
+
+      if (this.adsProgress < 1) {
+
+        this.adsProgress = Math.min(1, this.adsProgress + adsSpeed * dt);
+
+      }
+
+      this.baseGunAngle = targetAngle;
+
+      this.gunAngle = this.moveTowardsAngle(this.gunAngle, targetAngle, this.gunTurnSpeed * dt);
 
     } else {
 
@@ -537,21 +655,13 @@ export class Enemy {
 
         const moveDir = toTarget.mul(1 / dist);
 
-        currentSpeed = Enemy.WALK_SPEED * this.pushingCabinetSpeedMult;
+        currentSpeed = Enemy.WALK_SPEED * Enemy.ADS_WALK_SPEED_MULT * this.pushingCabinetSpeedMult;
 
         this.pos = this.pos.add(moveDir.mul(currentSpeed * dt));
 
         this.pushingCabinetSpeedMult = 1.0;
 
         this.resolveWallCollisions(walls);
-
-
-
-        const targetAngle = Math.atan2(moveDir.y, moveDir.x);
-
-        this.playerAngle = this.moveTowardsAngle(this.playerAngle, targetAngle, this.playerTurnSpeed * dt);
-
-        this.dir = new Vector2(Math.cos(this.playerAngle), Math.sin(this.playerAngle));
 
         moved = true;
 
@@ -741,6 +851,22 @@ export class Enemy {
 
 
 
+    if (this.statusIndicatorTimer > 0) {
+
+      this.statusIndicatorTimer = Math.max(0, this.statusIndicatorTimer - dt);
+
+    }
+
+
+
+    if (this.gunshotAlertTimer > 0) {
+
+      this.gunshotAlertTimer = Math.max(0, this.gunshotAlertTimer - dt);
+
+    }
+
+
+
     const eyePos = this.pos.add(this.dir.mul(this.radius * 0.5));
 
     const hasLosToPlayer = hasLineOfSightToPoint(eyePos, player.pos, walls, largeCabinets);
@@ -774,7 +900,14 @@ export class Enemy {
         this.investigateTarget.y - this.pos.y,
         this.investigateTarget.x - this.pos.x
       );
-      canSeePlayer = isPointInFOVOf(eyePos, angleToTarget, player.pos, 90, walls, largeCabinets);
+      canSeePlayer = isPointInFOVOf(
+        eyePos,
+        angleToTarget,
+        player.pos,
+        VISION_FOV_HALF_ANGLE_DEG,
+        walls,
+        largeCabinets
+      );
     }
 
 
@@ -801,6 +934,8 @@ export class Enemy {
     if (this.isDead || this.awarenessState === 'idle') return;
 
     const isEngaged = this.awarenessState === 'engaged';
+    if (isEngaged && this.statusIndicatorTimer <= 0) return;
+
     const symbol = isEngaged ? '!' : '?';
     const meterFill = Math.max(0, Math.min(1, this.suspicionMeter));
     const fillColor = isEngaged ? '#ff3333' : '#ff8800';
