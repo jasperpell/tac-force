@@ -11,11 +11,13 @@ export class Casing {
   friction: number;
   isLanded: boolean = false;
   image: HTMLImageElement;
+  emitIndicatorOnBounce: boolean;
 
-  constructor(pos: Vector2, vel: Vector2, image: HTMLImageElement) {
+  constructor(pos: Vector2, vel: Vector2, image: HTMLImageElement, emitIndicatorOnBounce: boolean = true) {
     this.pos = pos;
     this.vel = vel;
     this.image = image;
+    this.emitIndicatorOnBounce = emitIndicatorOnBounce;
     this.rotation = Math.random() * Math.PI * 2;
     this.rotationSpeed = (Math.random() - 0.5) * 30; // fast spin
     this.friction = 3.0 + Math.random() * 2.0; // sliding friction
@@ -69,10 +71,9 @@ export class Casing {
       }
       
       // Play bounce sound if impact was hard enough
-      if (impactSpeed > 20) {
-        const dist = playerPos ? this.pos.dist(playerPos) : 0;
+      if (impactSpeed > 20 && playerPos) {
         const volumeMult = Math.min(1, impactSpeed / 200);
-        soundSystem.playCasingBounce(dist, volumeMult);
+        soundSystem.playCasingBounce(this.pos, playerPos, volumeMult, this.emitIndicatorOnBounce);
       }
     } else {
       this.pos = this.pos.add(moveStep);

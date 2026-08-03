@@ -33,6 +33,8 @@ export class Enemy {
 
   // Half of the player's ADS speed (player ADS speed = 75 * 0.5 = 37.5).
 
+  static readonly FOOTSTEP_INTERVAL = 0.42;
+
   static readonly WALK_SPEED = 75 * 0.5 * 0.5;
 
   static readonly CHASE_SPEED_MULT = 1.2;
@@ -789,9 +791,9 @@ export class Enemy {
 
       if (this.footstepTimer <= 0) {
 
-        soundSystem.playFootstep();
+        soundSystem.playFootstep(this.pos, player.pos, true, 'enemy');
 
-        const stepDistance = 75 * 0.42;
+        const stepDistance = Enemy.WALK_SPEED * Enemy.FOOTSTEP_INTERVAL;
 
         this.footstepTimer = stepDistance / Math.max(currentSpeed, 1);
 

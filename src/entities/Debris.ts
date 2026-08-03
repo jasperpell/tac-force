@@ -15,6 +15,7 @@ export class Debris {
   isLanded: boolean = false;
   isDoorDebris: boolean = false;
   hasHandle: boolean = false;
+  emitIndicatorOnBounce: boolean;
 
   static dimColor(hex: string): string {
     const r = parseInt(hex.slice(1, 3), 16);
@@ -25,10 +26,19 @@ export class Debris {
     return `#${toHex(r)}${toHex(g)}${toHex(b)}`;
   }
 
-  constructor(pos: Vector2, vel: Vector2, size: number = 2, color?: string, customVertices?: Vector2[], hasHandle?: boolean) {
+  constructor(
+    pos: Vector2,
+    vel: Vector2,
+    size: number = 2,
+    color?: string,
+    customVertices?: Vector2[],
+    hasHandle?: boolean,
+    emitIndicatorOnBounce: boolean = true
+  ) {
     this.pos = pos;
     this.vel = vel;
     this.size = size;
+    this.emitIndicatorOnBounce = emitIndicatorOnBounce;
 
     const colors = ['#888888', '#aaaaaa', '#666666', '#555555', '#776655', '#998877', '#444444'];
     this.color = color || colors[Math.floor(Math.random() * colors.length)];
@@ -100,13 +110,12 @@ export class Debris {
         this.isLanded = true;
       }
       
-      if (impactSpeed > 20) {
-        const dist = playerPos ? this.pos.dist(playerPos) : 0;
+      if (impactSpeed > 20 && playerPos) {
         const volumeMult = Math.min(1, impactSpeed / 200);
         if (this.color === '#add8e6') {
-          soundSystem.playGlassBounce(dist, volumeMult);
+          soundSystem.playGlassBounce(this.pos, playerPos, volumeMult, this.emitIndicatorOnBounce);
         } else {
-          soundSystem.playDebrisBounce(dist, volumeMult);
+          soundSystem.playDebrisBounce(this.pos, playerPos, volumeMult, this.emitIndicatorOnBounce);
         }
       }
     } else {

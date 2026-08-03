@@ -197,7 +197,7 @@ export class Player {
     if (moved) {
       this.footstepTimer -= dt;
       if (this.footstepTimer <= 0) {
-        soundSystem.playFootstep();
+        soundSystem.playFootstep(this.pos, this.pos, false, 'player');
         this.footstepTimer = this.isADS ? 0.68 : 0.42;
         if (!this.isADS) {
           eventBus.emit('player:footstep', { pos: this.pos.clone() });
@@ -275,6 +275,23 @@ export class Player {
     this.gunAngle = this.baseGunAngle + this.currentSway * currentAccuracyAngle;
   }
 
+  getGunTipPos(): Vector2 {
+    const playerAngle = this.playerAngle;
+    const p = this.adsProgress;
+    const gunPivotOffsetX = 4 * (1 - p) + 8 * p;
+    const gunPivotOffsetY = 8.5 * (1 - p);
+    const cosA = Math.cos(playerAngle);
+    const sinA = Math.sin(playerAngle);
+    const gunWorldX = this.pos.x + gunPivotOffsetX * cosA - gunPivotOffsetY * sinA;
+    const gunWorldY = this.pos.y + gunPivotOffsetX * sinA + gunPivotOffsetY * cosA;
+    const gunLength = 18;
+    const gunAngle = this.gunAngle;
+    return new Vector2(
+      gunWorldX + Math.cos(gunAngle) * (gunLength - this.gunPushBack),
+      gunWorldY + Math.sin(gunAngle) * (gunLength - this.gunPushBack)
+    );
+  }
+
   shoot(time: number, currentAccuracyAngle: number): boolean {
     if (this.isReloading) return false;
     if (time - this.lastShotTime < this.fireRate) return false;
@@ -287,7 +304,7 @@ export class Player {
       this.currentSway = Math.random() * 2 - 1;
       this.gunAngle = this.baseGunAngle + this.currentSway * currentAccuracyAngle;
 
-      soundSystem.playGunshot();
+      soundSystem.playGunshot(this.getGunTipPos(), this.pos, false);
 
       eventBus.emit('weapon:ammoChanged', {
         ammo: this.ammo,
@@ -300,7 +317,7 @@ export class Player {
       return true;
     } else {
       if (time - this.lastShotTime > this.fireRate * 2) {
-        soundSystem.playEmptyMag();
+        soundSystem.playEmptyMag(this.getGunTipPos(), this.pos, false);
         this.lastShotTime = time;
       }
       return false;

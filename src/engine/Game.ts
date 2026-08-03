@@ -22,6 +22,7 @@ import { eventBus } from './EventBus';
 import { InputManager } from './InputManager';
 import { GameLoop } from './GameLoop';
 import { RenderSystem } from './RenderSystem';
+import { SoundIndicator } from './SoundIndicator';
 
 export class Game {
   player: Player;
@@ -57,6 +58,7 @@ export class Game {
   muzzleFlashTimer: number = 0;
   visualRecoil: number = 0;
   devMode: boolean = true;
+  soundIndicator: SoundIndicator = new SoundIndicator();
 
   private unbindListeners: Array<() => void> = [];
 
@@ -171,7 +173,12 @@ export class Game {
       this.alertEnemies(pos, 65, 0.08);
     });
 
-    this.unbindListeners.push(unbindInteract, unbindReload, unbindDevMode, unbindFootstep);
+    const unbindSound = eventBus.on('sound:played', ({ pos, loudness, type, delay }) => {
+      if (isPointInFOV(this.player, pos, this.walls, this.largeCabinets)) return;
+      this.soundIndicator.spawn(pos, loudness, type, delay ?? 0);
+    });
+
+    this.unbindListeners.push(unbindInteract, unbindReload, unbindDevMode, unbindFootstep, unbindSound);
   }
 
   tryDoorInteract(): boolean {
@@ -256,7 +263,7 @@ export class Game {
       const magOriginX = gunWorldX + Math.cos(gunAngle) * (gunLength * 0.4 - this.player.gunPushBack);
       const magOriginY = gunWorldY + Math.sin(gunAngle) * (gunLength * 0.4 - this.player.gunPushBack);
 
-      this.spawnMagazineDrop(magOriginX, magOriginY, gunAngle, wasEmpty);
+      this.spawnMagazineDrop(magOriginX, magOriginY, gunAngle, wasEmpty, false);
     }
   }
 
@@ -282,7 +289,13 @@ export class Game {
     this.spawnMagazineDrop(magOriginX, magOriginY, gunAngle, wasEmpty);
   }
 
-  private spawnMagazineDrop(magOriginX: number, magOriginY: number, gunAngle: number, wasEmpty: boolean) {
+  private spawnMagazineDrop(
+    magOriginX: number,
+    magOriginY: number,
+    gunAngle: number,
+    wasEmpty: boolean,
+    emitIndicator: boolean = true
+  ) {
     const isRight = Math.random() > 0.5;
     const dropAngle = gunAngle + (isRight ? Math.PI / 2 : -Math.PI / 2);
     const dropSpeed = 80 + Math.random() * 40;
@@ -291,7 +304,7 @@ export class Game {
     const dropImage = wasEmpty ? this.m4MagImage : this.m4MagLoadedImage;
     this.magazines.push(new MagazineDrop(new Vector2(magOriginX, magOriginY), dropVel, dropImage));
 
-    soundSystem.playMagDrop(0, 0.4);
+    soundSystem.playMagDrop(new Vector2(magOriginX, magOriginY), this.player.pos, 0.4, emitIndicator);
   }
 
   private alertEnemies(pos: Vector2, radius: number, meterBump: number) {
@@ -393,7 +406,7 @@ export class Game {
     enemy.lastShotTime = time;
     enemy.gunPushBack = 3;
     enemy.muzzleFlashTimer = 0.05;
-    soundSystem.playGunshot();
+    soundSystem.playGunshot(gunTip, this.player.pos);
 
     if (enemy.ammo === 0) {
       this.enemyTriggerReload(enemy);
@@ -402,8 +415,7 @@ export class Game {
     if (playerHitParam < minParam) {
       const hitPos = gunTip.add(bulletDir.mul(playerHitParam));
       this.player.takeDamage(8);
-      const distToPlayer = hitPos.dist(this.player.pos);
-      soundSystem.playFleshImpact(distToPlayer);
+      soundSystem.playFleshImpact(hitPos, this.player.pos);
       this.spawnBloodAround(this.player.pos, this.player.radius, 0.8);
 
       const bulletSpeed = 6000;
@@ -500,8 +512,7 @@ export class Game {
         const hitPos = gunTip.add(bulletDir.mul(enemyHitParam));
         hitEnemy.takeDamage(10, bulletDir, 60);
 
-        const distToPlayer = hitPos.dist(this.player.pos);
-        soundSystem.playFleshImpact(distToPlayer);
+        soundSystem.playFleshImpact(hitPos, this.player.pos, false);
         this.spawnBloodAround(hitEnemy.pos, hitEnemy.radius);
 
         const bulletSpeed = 6000;
@@ -518,7 +529,7 @@ export class Game {
         const casingVel = new Vector2(Math.cos(casingEjectAngle), Math.sin(casingEjectAngle)).mul(casingSpeed);
         const casingOriginX = gunWorldX + Math.cos(gunAngle) * (gunLength * 0.3 - this.player.gunPushBack);
         const casingOriginY = gunWorldY + Math.sin(gunAngle) * (gunLength * 0.3 - this.player.gunPushBack);
-        this.casings.push(new Casing(new Vector2(casingOriginX, casingOriginY), casingVel, this.casingImage));
+        this.casings.push(new Casing(new Vector2(casingOriginX, casingOriginY), casingVel, this.casingImage, false));
 
         if (this.player.ammo === 0) {
           this.triggerReload();
@@ -529,7 +540,7 @@ export class Game {
       let hitPos = gunTip.add(bulletDir.mul(2000));
       if (closestHit && closestWall) {
         hitPos = new Vector2(closestHit.x, closestHit.y);
-        this.processEnvironmentBulletImpact(hitPos, bulletDir, closestWall, this.player.pos);
+        this.processEnvironmentBulletImpact(hitPos, bulletDir, closestWall, this.player.pos, false);
       }
 
       const bulletSpeed = 6000;
@@ -547,7 +558,7 @@ export class Game {
       const casingVel = new Vector2(Math.cos(casingEjectAngle), Math.sin(casingEjectAngle)).mul(casingSpeed);
       const casingOriginX = gunWorldX + Math.cos(gunAngle) * (gunLength * 0.3 - this.player.gunPushBack);
       const casingOriginY = gunWorldY + Math.sin(gunAngle) * (gunLength * 0.3 - this.player.gunPushBack);
-      this.casings.push(new Casing(new Vector2(casingOriginX, casingOriginY), casingVel, this.casingImage));
+      this.casings.push(new Casing(new Vector2(casingOriginX, casingOriginY), casingVel, this.casingImage, false));
 
       if (this.player.ammo === 0) {
         this.triggerReload();
@@ -656,7 +667,8 @@ export class Game {
     hitPos: Vector2,
     bulletDir: Vector2,
     closestWall: LineSegment,
-    listenerPos: Vector2
+    listenerPos: Vector2,
+    emitIndicator: boolean = true
   ) {
     const wallVec = closestWall.p2.sub(closestWall.p1);
     let normal = new Vector2(-wallVec.y, wallVec.x).normalize();
@@ -670,11 +682,10 @@ export class Game {
     else if (closestWall.isWindow) impactColor = '#add8e6';
     else if (closestWall.isLargeCabinet) impactColor = '#D3CDBB';
 
-    this.spawnDebris(hitPos, oppositeDir, impactColor);
+    this.spawnDebris(hitPos, oppositeDir, impactColor, emitIndicator);
 
-    const distToListener = hitPos.dist(listenerPos);
     if (!closestWall.isWindow) {
-      soundSystem.playWallHit(distToListener);
+      soundSystem.playWallHit(hitPos, listenerPos, emitIndicator);
     }
 
     if (closestWall.isBreakable || closestWall.isDoor || closestWall.isWindow) {
@@ -697,11 +708,11 @@ export class Game {
 
         if (totalLen <= lengthThreshold) {
           detachedChunks = this.map.shatterWindow(baseId);
-          soundSystem.playGlassShatter(distToListener);
+          soundSystem.playGlassShatter(hitPos, listenerPos, emitIndicator);
         } else {
           const res = this.map.breakWallChunk(closestWall, hitPos, 2);
           detachedChunks = res.detachedChunks;
-          soundSystem.playGlassCrack(distToListener);
+          soundSystem.playGlassCrack(hitPos, listenerPos, emitIndicator);
         }
       } else {
         const res = this.map.damageWallOrDoorSpot(closestWall, hitPos, bulletDir, 15);
@@ -746,7 +757,7 @@ export class Game {
     }
   }
 
-  spawnDebris(pos: Vector2, normal?: Vector2, color?: string) {
+  spawnDebris(pos: Vector2, normal?: Vector2, color?: string, emitIndicatorOnBounce: boolean = true) {
     const numDebris = 2 + Math.floor(Math.random() * 3);
     for (let i = 0; i < numDebris; i++) {
       let dirAngle: number;
@@ -761,7 +772,7 @@ export class Game {
       const vel = new Vector2(Math.cos(dirAngle), Math.sin(dirAngle)).mul(speed);
       const size = 1.0 + Math.random() * 2.0;
 
-      this.debrisList.push(new Debris(pos, vel, size, color));
+      this.debrisList.push(new Debris(pos, vel, size, color, undefined, undefined, emitIndicatorOnBounce));
     }
 
     const maxDebris = 300;
@@ -778,6 +789,8 @@ export class Game {
     if (this.muzzleFlashTimer > 0) {
       this.muzzleFlashTimer -= dt;
     }
+
+    this.soundIndicator.update(dt);
 
     this.visualRecoil += (0 - this.visualRecoil) * 15 * dt;
 
@@ -837,7 +850,8 @@ export class Game {
       this.player.pickupDroppedM4();
       this.gunDrops = this.gunDrops.filter((gun) => gun !== this.pendingPickupGun);
       this.pendingPickupGun = null;
-      soundSystem.playMagDrop(0, 0.35);
+      const handPos = this.player.getPickupHandWorldPos();
+      soundSystem.playMagDrop(handPos ?? this.player.pos, this.player.pos, 0.35, false);
     }
 
     if (itemReached && this.pendingPickupCash) {
@@ -1071,6 +1085,7 @@ export class Game {
         visualRecoil: this.visualRecoil,
         devMode: this.devMode,
         accuracyAngle: this.getAccuracyAngle(),
+        soundFlashes: this.soundIndicator.flashes,
       },
       alpha
     );

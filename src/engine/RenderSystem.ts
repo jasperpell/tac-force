@@ -15,6 +15,9 @@ import { Raycaster } from './Raycaster';
 import type { LineSegment } from './Raycaster';
 import m4SvgUrl from '../assets/m4_above.svg';
 import bulletNoCasingSvgUrl from '../assets/bullet_no_casing.svg';
+import type { SoundFlash } from './SoundIndicator';
+import { FLASH_ALPHA_BASE, FLASH_ALPHA_LOUDNESS_SCALE } from './SoundIndicator';
+import { SOUND_FLASH_STYLE } from './SoundSystem';
 
 type CharacterStyle = 'player' | 'enemy' | 'memory' | 'dead';
 
@@ -72,6 +75,7 @@ export interface RenderState {
   visualRecoil: number;
   devMode: boolean;
   accuracyAngle: number;
+  soundFlashes: SoundFlash[];
 }
 
 export class RenderSystem {
@@ -499,6 +503,41 @@ export class RenderSystem {
     ctx.restore();
   }
 
+  private drawSoundFlash(ctx: CanvasRenderingContext2D, flash: SoundFlash) {
+    if (flash.timer <= 0) return;
+
+    ctx.save();
+    const intensity = Math.max(0, flash.timer / flash.duration);
+    const style = SOUND_FLASH_STYLE[flash.type];
+    const radiusScale = style?.radiusScale ?? 1;
+    const alphaScale = style?.alphaScale ?? 1;
+    const lightRadius = (40 + flash.loudness * 560) * radiusScale;
+    const alpha =
+      (FLASH_ALPHA_BASE + flash.loudness * FLASH_ALPHA_LOUDNESS_SCALE) * intensity * alphaScale;
+
+    const gradient = ctx.createRadialGradient(
+      flash.pos.x,
+      flash.pos.y,
+      0,
+      flash.pos.x,
+      flash.pos.y,
+      lightRadius
+    );
+    gradient.addColorStop(0, `rgba(255, 220, 150, ${alpha})`);
+    gradient.addColorStop(1, 'rgba(255, 200, 100, 0)');
+
+    ctx.fillStyle = gradient;
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.fillRect(
+      flash.pos.x - lightRadius,
+      flash.pos.y - lightRadius,
+      lightRadius * 2,
+      lightRadius * 2
+    );
+
+    ctx.restore();
+  }
+
   render(state: RenderState, _alpha: number = 1.0) {
     const ctx = this.ctx;
 
@@ -657,6 +696,20 @@ export class RenderSystem {
     dctx.restore();
 
     ctx.drawImage(this.darknessCanvas, 0, 0);
+
+    if (state.soundFlashes.length > 0) {
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.scale(state.cameraZoom, state.cameraZoom);
+      ctx.translate(-cx, -cy);
+      ctx.translate(-state.cameraPos.x, -state.cameraPos.y);
+
+      for (const flash of state.soundFlashes) {
+        this.drawSoundFlash(ctx, flash);
+      }
+
+      ctx.restore();
+    }
 
     // Active FOV
     ctx.save();

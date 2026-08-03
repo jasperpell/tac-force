@@ -1,4 +1,5 @@
 import { Vector2 } from './Vector2';
+import type { SoundType } from './SoundSystem';
 
 export type GameEventMap = {
   'bullet:fired': { position: Vector2; direction: Vector2; speed: number };
@@ -18,6 +19,7 @@ export type GameEventMap = {
   'game:toggleDevMode': {};
   'game:interact': { position: Vector2 };
   'player:footstep': { pos: Vector2 };
+  'sound:played': { pos: Vector2; type: SoundType; loudness: number; delay?: number };
 };
 
 type EventKey = keyof GameEventMap;

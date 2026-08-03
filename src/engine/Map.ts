@@ -226,8 +226,7 @@ export class Map {
             v *= -0.3;
           } else if (current <= 0 && !isBroken) {
             if (this.doorCurrentAngles[id] > 0.05 || Math.abs(v) > 0.1) {
-               const dist = hinge ? hinge.dist(playerPos) : 0;
-               soundSystem.playDoorSlam(dist, v);
+               if (hinge) soundSystem.playDoorSlam(hinge, playerPos, v);
             }
             current = 0;
             v = 0;
@@ -238,8 +237,7 @@ export class Map {
             v *= -0.3;
           } else if (current >= 0 && !isBroken) {
             if (this.doorCurrentAngles[id] < -0.05 || Math.abs(v) > 0.1) {
-               const dist = hinge ? hinge.dist(playerPos) : 0;
-               soundSystem.playDoorSlam(dist, v);
+               if (hinge) soundSystem.playDoorSlam(hinge, playerPos, v);
             }
             current = 0;
             v = 0;
@@ -586,8 +584,7 @@ export class Map {
         this.doorAngularVelocity[id] = sign * 1.5;
 
         if (!soundPlayed) {
-          const dist = getDoorHandlePos(doorSeg).dist(new Vector2(worldX, worldY));
-          soundSystem.playDoorOpen(dist);
+          soundSystem.playDoorOpen(getDoorHandlePos(doorSeg), new Vector2(worldX, worldY));
           soundPlayed = true;
         }
       } else {
