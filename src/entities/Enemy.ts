@@ -967,16 +967,16 @@ export class Enemy {
     const baselineY = (ascent - descent) / 2;
 
     const clipHalfW = textWidth / 2 + 1 / cameraZoom;
-    const clipTop = baselineY - textHeight / 2;
+    const glyphBottom = baselineY + descent;
 
     if (isEngaged) {
       ctx.fillStyle = fillColor;
       ctx.fillText(symbol, 0, baselineY);
     } else if (meterFill > 0) {
-      const fillTop = clipTop + textHeight * (1 - meterFill);
+      const fillTop = glyphBottom - textHeight * meterFill;
       ctx.save();
       ctx.beginPath();
-      ctx.rect(-clipHalfW, fillTop, clipHalfW * 2, baselineY + textHeight / 2 - fillTop);
+      ctx.rect(-clipHalfW, fillTop, clipHalfW * 2, textHeight * meterFill);
       ctx.clip();
       ctx.fillStyle = fillColor;
       ctx.fillText(symbol, 0, baselineY);
