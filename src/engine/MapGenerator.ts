@@ -26,11 +26,19 @@ export type LargeCabinetData = {
   wallSide: number;
 };
 
+export type PlayBounds = {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+};
+
 export type MapData = {
   segments: LineSegment[];
   width: number;
   height: number;
   rooms: Room[];
+  playBounds: PlayBounds;
   smallCabinets: SmallCabinetData[];
   largeCabinets: LargeCabinetData[];
 };
@@ -401,7 +409,15 @@ export class MapGenerator {
       }
     }
 
-    return { segments, width, height, rooms: finalRooms, smallCabinets, largeCabinets };
+    return {
+      segments,
+      width,
+      height,
+      rooms: finalRooms,
+      playBounds: { x: houseX, y: houseY, w: houseW, h: houseH },
+      smallCabinets,
+      largeCabinets,
+    };
   }
 }
 

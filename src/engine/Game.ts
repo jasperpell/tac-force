@@ -110,33 +110,42 @@ export class Game {
       }
     }
 
-    // Spawn a handful of wandering enemies at random positions across the facility,
-    // avoiding the player's spawn room.
+    // Spawn enemies at random positions inside facility rooms, avoiding the spawn room
+    // and any void outside the unbreakable outer walls.
     const enemyCount = 12;
-    const enemyMargin = 0.8 * this.map.tileSize;
-    const mapMinX = enemyMargin;
-    const mapMaxX = this.map.width * this.map.tileSize - enemyMargin;
-    const mapMinY = enemyMargin;
-    const mapMaxY = this.map.height * this.map.tileSize - enemyMargin;
-
-    const noSpawnMinX = this.map.spawnRoom.x * this.map.tileSize;
-    const noSpawnMaxX = (this.map.spawnRoom.x + this.map.spawnRoom.w) * this.map.tileSize;
-    const noSpawnMinY = this.map.spawnRoom.y * this.map.tileSize;
-    const noSpawnMaxY = (this.map.spawnRoom.y + this.map.spawnRoom.h) * this.map.tileSize;
+    const enemyRadius = 10;
+    const spawnMargin = enemyRadius + 4;
+    const spawnRooms = this.map.rooms.filter(
+      (room) => room !== this.map.spawnRoom
+    );
+    const ts = this.map.tileSize;
 
     for (let i = 0; i < enemyCount; i++) {
       let ex = 0;
       let ey = 0;
-      let attempts = 0;
-      do {
-        ex = mapMinX + Math.random() * (mapMaxX - mapMinX);
-        ey = mapMinY + Math.random() * (mapMaxY - mapMinY);
-        attempts++;
-      } while (
-        ex > noSpawnMinX && ex < noSpawnMaxX && ey > noSpawnMinY && ey < noSpawnMaxY &&
-        attempts < 50
-      );
-      this.enemies.push(new Enemy(ex, ey));
+      let placed = false;
+
+      for (let attempts = 0; attempts < 100; attempts++) {
+        const room = spawnRooms[Math.floor(Math.random() * spawnRooms.length)];
+        const roomMinX = room.x * ts + spawnMargin;
+        const roomMaxX = (room.x + room.w) * ts - spawnMargin;
+        const roomMinY = room.y * ts + spawnMargin;
+        const roomMaxY = (room.y + room.h) * ts - spawnMargin;
+
+        if (roomMaxX <= roomMinX || roomMaxY <= roomMinY) continue;
+
+        ex = roomMinX + Math.random() * (roomMaxX - roomMinX);
+        ey = roomMinY + Math.random() * (roomMaxY - roomMinY);
+
+        if (this.map.isPlayablePosition(ex, ey, enemyRadius)) {
+          placed = true;
+          break;
+        }
+      }
+
+      if (placed) {
+        this.enemies.push(new Enemy(ex, ey));
+      }
     }
 
     this.setupEvents();

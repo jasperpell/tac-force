@@ -1,6 +1,6 @@
 import type { LineSegment } from './Raycaster';
 import { Raycaster, dentSegmentList } from './Raycaster';
-import type { SmallCabinetData, LargeCabinetData } from './MapGenerator';
+import type { SmallCabinetData, LargeCabinetData, Room, PlayBounds } from './MapGenerator';
 import { MapGenerator } from './MapGenerator';
 import { Vector2 } from './Vector2';
 import { soundSystem } from './SoundSystem';
@@ -51,7 +51,9 @@ export class Map {
   public width: number;
   public height: number;
   
-  public spawnRoom: { x: number; y: number; w: number; h: number; centerX: number; centerY: number };
+  public spawnRoom: Room;
+  public rooms: Room[] = [];
+  public playBounds: PlayBounds;
 
   private allSegments: LineSegment[] = [];
   public smallCabinetsData: SmallCabinetData[] = [];
@@ -71,7 +73,9 @@ export class Map {
     this.width = data.width;
     this.height = data.height;
     
+    this.rooms = data.rooms;
     this.spawnRoom = data.rooms[0];
+    this.playBounds = data.playBounds;
     this.allSegments = data.segments;
     this.smallCabinetsData = data.smallCabinets || [];
     this.largeCabinetsData = data.largeCabinets || [];
@@ -89,6 +93,35 @@ export class Map {
         this.doorHinges[doorId] = seg.p1.clone();
       }
     }
+  }
+
+  /** True when a circle at (x, y) lies inside the facility interior and does not overlap walls. */
+  public isPlayablePosition(x: number, y: number, radius: number = 0): boolean {
+    const ts = this.tileSize;
+    const pb = this.playBounds;
+    const minX = pb.x * ts + radius;
+    const maxX = (pb.x + pb.w) * ts - radius;
+    const minY = pb.y * ts + radius;
+    const maxY = (pb.y + pb.h) * ts - radius;
+
+    if (x < minX || x > maxX || y < minY || y > maxY) {
+      return false;
+    }
+
+    const pos = new Vector2(x, y);
+    for (const wall of this.getSegments()) {
+      const ab = wall.p2.sub(wall.p1);
+      const p_a = pos.sub(wall.p1);
+      let t = p_a.dot(ab) / ab.magSq();
+      t = Math.max(0, Math.min(1, t));
+      const closestPoint = wall.p1.add(ab.mul(t));
+
+      if (pos.distSq(closestPoint) < radius * radius) {
+        return false;
+      }
+    }
+
+    return true;
   }
 
   public update(dt: number, playerPos: Vector2) {
