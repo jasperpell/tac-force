@@ -74,7 +74,7 @@ export class Map {
     this.height = data.height;
     
     this.rooms = data.rooms;
-    this.spawnRoom = data.rooms[0];
+    this.spawnRoom = data.spawnRoom;
     this.playBounds = data.playBounds;
     this.allSegments = data.segments;
     this.smallCabinetsData = data.smallCabinets || [];

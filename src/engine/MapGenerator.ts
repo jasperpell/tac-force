@@ -38,6 +38,7 @@ export type MapData = {
   width: number;
   height: number;
   rooms: Room[];
+  spawnRoom: Room;
   playBounds: PlayBounds;
   smallCabinets: SmallCabinetData[];
   largeCabinets: LargeCabinetData[];
@@ -61,6 +62,41 @@ export class MapGenerator {
 
     const doorSegments: { x1: number; y1: number; x2: number; y2: number }[] = [];
     const windowSegments: { x1: number; y1: number; x2: number; y2: number }[] = [];
+
+    const SPAWN_SIZE = 4;
+    // 0=top, 1=right, 2=bottom, 3=left — spawn anywhere along the chosen edge
+    const spawnEdge = Math.floor(Math.random() * 4);
+    let spawnX: number;
+    let spawnY: number;
+    switch (spawnEdge) {
+      case 1: { // right
+        const offset = Math.floor(Math.random() * (houseH - SPAWN_SIZE + 1));
+        spawnX = houseX + houseW - SPAWN_SIZE;
+        spawnY = houseY + offset;
+        break;
+      }
+      case 2: { // bottom
+        const offset = Math.floor(Math.random() * (houseW - SPAWN_SIZE + 1));
+        spawnX = houseX + offset;
+        spawnY = houseY + houseH - SPAWN_SIZE;
+        break;
+      }
+      case 3: { // left
+        const offset = Math.floor(Math.random() * (houseH - SPAWN_SIZE + 1));
+        spawnX = houseX;
+        spawnY = houseY + offset;
+        break;
+      }
+      default: { // top
+        const offset = Math.floor(Math.random() * (houseW - SPAWN_SIZE + 1));
+        spawnX = houseX + offset;
+        spawnY = houseY;
+        break;
+      }
+    }
+
+    const isSpawnRoomTile = (tx: number, ty: number) =>
+      tx >= spawnX && tx <= spawnX + SPAWN_SIZE && ty >= spawnY && ty < spawnY + SPAWN_SIZE;
 
     const addSegment = (x1: number, y1: number, x2: number, y2: number, isDoor = false, isBreakable = false, isWindow = false, reverseHinge = false) => {
       const id = generateId();
@@ -112,8 +148,8 @@ export class MapGenerator {
         }
 
         const isSpawnRoomSegment = isVertical
-          ? (fixed >= houseX && fixed <= houseX + 4 && i >= houseY && i < houseY + 4)
-          : (fixed >= houseY && fixed <= houseY + 4 && i >= houseX && i < houseX + 4);
+          ? isSpawnRoomTile(fixed, i)
+          : (fixed >= spawnY && fixed <= spawnY + SPAWN_SIZE && i >= spawnX && i < spawnX + SPAWN_SIZE);
 
         // Randomly spawn windows instead of breakable walls
         const windowChance = previousWasWindow ? 0.6 : 0.15;
@@ -157,31 +193,80 @@ export class MapGenerator {
     const roomsToSplit: Room[] = [];
     const finalRooms: Room[] = [];
 
-    // Pre-carve a 4x4 spawn room in top-left
-    const splitX = houseX + 4;
-    sliceWall(true, splitX, houseY, houseY + houseH, true);
-    
-    const splitY = houseY + 4;
-    sliceWall(false, splitY, houseX, splitX, true);
+    const queueRoom = (x: number, y: number, w: number, h: number) => {
+      if (w <= 0 || h <= 0) return;
+      roomsToSplit.push({
+        x, y, w, h,
+        centerX: x + w / 2,
+        centerY: y + h / 2,
+      });
+    };
 
-    finalRooms.push({
-      x: houseX, y: houseY, w: 4, h: 4,
-      centerX: houseX + 2, centerY: houseY + 2
-    });
+    const spawnRoom: Room = {
+      x: spawnX, y: spawnY, w: SPAWN_SIZE, h: SPAWN_SIZE,
+      centerX: spawnX + SPAWN_SIZE / 2, centerY: spawnY + SPAWN_SIZE / 2,
+    };
+    finalRooms.push(spawnRoom);
 
-    roomsToSplit.push({
-      x: splitX, y: houseY, 
-      w: houseW - 4, h: houseH,
-      centerX: splitX + Math.floor((houseW - 4) / 2),
-      centerY: houseY + Math.floor(houseH / 2)
-    });
-    
-    roomsToSplit.push({
-      x: houseX, y: splitY, 
-      w: 4, h: houseH - 4,
-      centerX: houseX + 2,
-      centerY: splitY + Math.floor((houseH - 4) / 2)
-    });
+    // Pre-carve spawn room on a random edge, branching inward
+    switch (spawnEdge) {
+      case 1: { // right edge — branch left
+        const splitX = spawnX;
+        sliceWall(true, splitX, spawnY, spawnY + SPAWN_SIZE, true);
+        if (spawnY > houseY) {
+          sliceWall(false, spawnY, spawnX, houseX + houseW, true);
+          queueRoom(spawnX, houseY, SPAWN_SIZE, spawnY - houseY);
+        }
+        if (spawnY + SPAWN_SIZE < houseY + houseH) {
+          sliceWall(false, spawnY + SPAWN_SIZE, spawnX, houseX + houseW, true);
+          queueRoom(spawnX, spawnY + SPAWN_SIZE, SPAWN_SIZE, houseY + houseH - spawnY - SPAWN_SIZE);
+        }
+        queueRoom(houseX, houseY, houseW - SPAWN_SIZE, houseH);
+        break;
+      }
+      case 2: { // bottom edge — branch up
+        const splitY = spawnY;
+        sliceWall(false, splitY, spawnX, spawnX + SPAWN_SIZE, true);
+        if (spawnX > houseX) {
+          sliceWall(true, spawnX, houseY, houseY + houseH, true);
+          queueRoom(houseX, houseY, spawnX - houseX, houseH);
+        }
+        if (spawnX + SPAWN_SIZE < houseX + houseW) {
+          sliceWall(true, spawnX + SPAWN_SIZE, houseY, houseY + houseH, true);
+          queueRoom(spawnX + SPAWN_SIZE, houseY, houseX + houseW - spawnX - SPAWN_SIZE, houseH);
+        }
+        queueRoom(spawnX, houseY, SPAWN_SIZE, houseH - SPAWN_SIZE);
+        break;
+      }
+      case 3: { // left edge — branch right
+        const splitX = spawnX + SPAWN_SIZE;
+        sliceWall(true, splitX, spawnY, spawnY + SPAWN_SIZE, true);
+        if (spawnY > houseY) {
+          sliceWall(false, spawnY, houseX, splitX, true);
+          queueRoom(houseX, houseY, splitX - houseX, spawnY - houseY);
+        }
+        if (spawnY + SPAWN_SIZE < houseY + houseH) {
+          sliceWall(false, spawnY + SPAWN_SIZE, houseX, splitX, true);
+          queueRoom(houseX, spawnY + SPAWN_SIZE, splitX - houseX, houseY + houseH - spawnY - SPAWN_SIZE);
+        }
+        queueRoom(splitX, houseY, houseW - SPAWN_SIZE, houseH);
+        break;
+      }
+      default: { // top edge — branch down
+        const splitY = spawnY + SPAWN_SIZE;
+        sliceWall(false, splitY, spawnX, spawnX + SPAWN_SIZE, true);
+        if (spawnX > houseX) {
+          sliceWall(true, spawnX, houseY, houseY + houseH, true);
+          queueRoom(houseX, houseY, spawnX - houseX, houseH);
+        }
+        if (spawnX + SPAWN_SIZE < houseX + houseW) {
+          sliceWall(true, spawnX + SPAWN_SIZE, houseY, houseY + houseH, true);
+          queueRoom(spawnX + SPAWN_SIZE, houseY, houseX + houseW - spawnX - SPAWN_SIZE, houseH);
+        }
+        queueRoom(spawnX, splitY, SPAWN_SIZE, houseH - SPAWN_SIZE);
+        break;
+      }
+    }
     
     const minRoomSize = 4; // mathematical width/height minimum
 
@@ -248,7 +333,7 @@ export class MapGenerator {
     // 3. Add random walls and cabinets for cover inside rooms
     for (const room of finalRooms) {
       // Don't clutter the spawn room
-      if (room.x === houseX && room.y === houseY && room.w === 4 && room.h === 4) continue;
+      if (room.x === spawnRoom.x && room.y === spawnRoom.y && room.w === SPAWN_SIZE && room.h === SPAWN_SIZE) continue;
       
       if (room.w >= 4 && room.h >= 4) {
         // Add 1 to 3 random walls or cabinets
@@ -414,6 +499,7 @@ export class MapGenerator {
       width,
       height,
       rooms: finalRooms,
+      spawnRoom,
       playBounds: { x: houseX, y: houseY, w: houseW, h: houseH },
       smallCabinets,
       largeCabinets,
