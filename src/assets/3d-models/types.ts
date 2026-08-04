@@ -3,6 +3,14 @@ export interface WeaponViewConfig {
   padding: number;
   /** Mirror the baked sprite horizontally (vertical axis flip). */
   flipX?: boolean;
+  /** Override orthographic camera position (unit direction, scaled at bake time). */
+  cameraPosition?: [number, number, number];
+  /** Override camera up vector. */
+  cameraUp?: [number, number, number];
+  /** Values > 1 tighten the orthographic frustum so the model appears larger. */
+  zoom?: number;
+  /** Optional Y-axis rotation override for this view (radians). */
+  modelRotation?: number;
 }
 
 /** Hand and body pivot positions for combat and low-ready poses. */
@@ -30,6 +38,8 @@ export interface WeaponRenderConfig {
   abovePivot: [number, number];
   scale: number;
   lengthScale: number;
+  /** Scales sprite height (barrel-axis thickness) independently of length. Defaults to 1. */
+  thicknessScale?: number;
   /** World-space distance from pivot to muzzle tip. */
   gunLength: number;
   /** side sprite height / width ratio for dropped guns and HUD. */

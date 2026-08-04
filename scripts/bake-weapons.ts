@@ -102,11 +102,10 @@ function loadGltf(modelPath: string): Promise<THREE.Group> {
   });
 }
 
-function normalizeModel(root: THREE.Object3D, modelRotation = 0): THREE.Box3 {
-  if (modelRotation !== 0) {
-    root.rotation.y = modelRotation;
-    root.updateMatrixWorld(true);
-  }
+function prepareModel(root: THREE.Object3D, modelRotation = 0): THREE.Box3 {
+  root.rotation.set(0, modelRotation, 0);
+  root.position.set(0, 0, 0);
+  root.updateMatrixWorld(true);
 
   const box = new THREE.Box3().setFromObject(root);
   const center = box.getCenter(new THREE.Vector3());
@@ -168,6 +167,66 @@ function createRenderer(width: number, height: number): {
   };
 }
 
+function boxCorners(box: THREE.Box3): THREE.Vector3[] {
+  const { min, max } = box;
+  return [
+    new THREE.Vector3(min.x, min.y, min.z),
+    new THREE.Vector3(min.x, min.y, max.z),
+    new THREE.Vector3(min.x, max.y, min.z),
+    new THREE.Vector3(min.x, max.y, max.z),
+    new THREE.Vector3(max.x, min.y, min.z),
+    new THREE.Vector3(max.x, min.y, max.z),
+    new THREE.Vector3(max.x, max.y, min.z),
+    new THREE.Vector3(max.x, max.y, max.z),
+  ];
+}
+
+/** Visible width/height of an AABB in an orthographic view aligned with the camera. */
+function getProjectedBounds(
+  box: THREE.Box3,
+  cameraPosition: THREE.Vector3,
+  cameraUp: THREE.Vector3
+): { width: number; height: number } {
+  const tempCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.01, 1000);
+  tempCam.position.copy(cameraPosition.clone().normalize());
+  tempCam.up.copy(cameraUp);
+  tempCam.lookAt(0, 0, 0);
+  tempCam.updateMatrixWorld(true);
+
+  const viewMatrix = tempCam.matrixWorldInverse;
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minY = Infinity;
+  let maxY = -Infinity;
+
+  for (const corner of boxCorners(box)) {
+    const projected = corner.clone().applyMatrix4(viewMatrix);
+    minX = Math.min(minX, projected.x);
+    maxX = Math.max(maxX, projected.x);
+    minY = Math.min(minY, projected.y);
+    maxY = Math.max(maxY, projected.y);
+  }
+
+  return { width: maxX - minX, height: maxY - minY };
+}
+
+/** Fit projected content into the output canvas aspect, with uniform padding. */
+function fitFrustumToContent(
+  contentWidth: number,
+  contentHeight: number,
+  canvasAspect: number,
+  padding: number
+): { frustumWidth: number; frustumHeight: number } {
+  const paddedW = contentWidth * padding;
+  const paddedH = contentHeight * padding;
+  const contentAspect = paddedW / paddedH;
+
+  if (contentAspect > canvasAspect) {
+    return { frustumWidth: paddedW, frustumHeight: paddedW / canvasAspect };
+  }
+  return { frustumHeight: paddedH, frustumWidth: paddedH * canvasAspect };
+}
+
 function renderView(
   root: THREE.Object3D,
   box: THREE.Box3,
@@ -183,9 +242,25 @@ function renderView(
   const size = box.getSize(new THREE.Vector3());
   const maxDim = Math.max(size.x, size.y, size.z);
   const padding = 1 + viewConfig.padding * 2;
-  const frustumHeight = maxDim * padding;
   const aspect = width / height;
-  const frustumWidth = frustumHeight * aspect;
+
+  const cameraPosition = viewConfig.cameraPosition
+    ? new THREE.Vector3(...viewConfig.cameraPosition)
+    : view.cameraPosition;
+  const cameraUp = viewConfig.cameraUp
+    ? new THREE.Vector3(...viewConfig.cameraUp)
+    : view.up;
+
+  const projected = getProjectedBounds(box, cameraPosition, cameraUp);
+  const { frustumWidth: baseFrustumWidth, frustumHeight: baseFrustumHeight } = fitFrustumToContent(
+    projected.width,
+    projected.height,
+    aspect,
+    padding
+  );
+  const zoom = viewConfig.zoom ?? 1;
+  const frustumWidth = baseFrustumWidth / zoom;
+  const frustumHeight = baseFrustumHeight / zoom;
 
   const camera = new THREE.OrthographicCamera(
     -frustumWidth / 2,
@@ -195,8 +270,8 @@ function renderView(
     0.01,
     maxDim * 20
   );
-  camera.position.copy(view.cameraPosition.clone().multiplyScalar(maxDim * 2));
-  camera.up.copy(view.up);
+  camera.position.copy(cameraPosition.clone().normalize().multiplyScalar(maxDim * 2));
+  camera.up.copy(cameraUp);
   camera.lookAt(0, 0, 0);
   camera.updateProjectionMatrix();
 
@@ -237,13 +312,15 @@ async function bakeWeapon(config: WeaponConfig, configDir: string): Promise<void
   const modelPath = path.join(configDir, config.model);
   console.log(`Baking ${config.id} from ${config.model}...`);
 
-  const root = await loadGltf(modelPath);
-  const box = normalizeModel(root, config.modelRotation ?? 0);
+  const baseRoot = await loadGltf(modelPath);
 
   fs.mkdirSync(outputDir, { recursive: true });
 
   for (const view of BAKE_VIEWS) {
     const viewConfig = config.views[view.name];
+    const root = baseRoot.clone(true);
+    const rotation = viewConfig.modelRotation ?? config.modelRotation ?? 0;
+    const box = prepareModel(root, rotation);
     const pngBuffer = renderView(root, box, view, viewConfig);
     const outPath = path.join(outputDir, `${config.id}_${view.name}.png`);
     fs.writeFileSync(outPath, pngBuffer);

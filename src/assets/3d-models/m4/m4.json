@@ -1,12 +1,31 @@
 {
   "id": "m4",
   "displayName": "M4",
+  "model": "scene.gltf",
+  "modelRotation": 3.141592653589793,
+  "views": {
+    "above": {
+      "size": [1200, 800],
+      "padding": 0.01,
+      "zoom": 1.25,
+      "modelRotation": -1.5707963267948966
+    },
+    "side": {
+      "size": [1200, 400],
+      "padding": 0.01,
+      "zoom": 1.25,
+      "flipX": false,
+      "cameraPosition": [1, 0, 0],
+      "cameraUp": [0, 1, 0]
+    }
+  },
   "render": {
     "abovePivot": [-20, -420],
-    "scale": 0.045,
+    "scale": 0.05,
     "lengthScale": 0.5,
-    "gunLength": 18,
-    "sideAspect": 0.291763684,
+    "thicknessScale": 0.5,
+    "gunLength": 20,
+    "sideAspect": 0.333333333,
     "sourceWidth": 1200,
     "sourceHeight": 800
   },

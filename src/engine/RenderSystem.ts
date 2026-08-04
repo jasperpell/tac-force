@@ -118,8 +118,9 @@ export class RenderSystem {
   }
 
   private getWeaponDrawSize(render: WeaponRenderConfig): { imgW: number; imgH: number } {
+    const thicknessScale = render.thicknessScale ?? 1;
     const imgW = render.sourceWidth * render.scale * render.lengthScale;
-    const imgH = render.sourceHeight * render.scale;
+    const imgH = render.sourceHeight * render.scale * thicknessScale;
     return { imgW, imgH };
   }
 
@@ -128,12 +129,13 @@ export class RenderSystem {
     weapon: LoadedWeapon
   ): void {
     const render = weapon.config.render;
+    const thicknessScale = render.thicknessScale ?? 1;
     const { imgW, imgH } = this.getWeaponDrawSize(render);
     const [pivotX, pivotY] = render.abovePivot;
     ctx.drawImage(
       weapon.aboveImage,
       pivotX * render.scale * render.lengthScale,
-      pivotY * render.scale,
+      pivotY * render.scale * thicknessScale,
       imgW,
       imgH
     );

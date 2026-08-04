@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Game } from '../engine/Game';
 import { eventBus } from '../engine/EventBus';
 import { soundSystem } from '../engine/SoundSystem';
-import m4Icon from '../assets/m4.svg';
+import m4Icon from '../assets/m4_side.png';
 import glock17Icon from '../assets/glock17_side.png';
 import glock17Config from '../assets/3d-models/glock_17/glock17.json';
 import { DollarSign } from 'lucide-react';
