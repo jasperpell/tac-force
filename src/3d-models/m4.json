@@ -24,7 +24,14 @@
     "magSize": 30,
     "reserve": 120,
     "fireRate": 0.1,
-    "reloadDuration": 2
+    "reloadDuration": 2,
+    "fireMode": "auto",
+    "damage": 10,
+    "bulletSpeed": 6000,
+    "knockback": 60,
+    "alertRadius": 400,
+    "recoil": 1.0,
+    "accuracySpread": 1.0
   },
   "hudSlot": 1
 }

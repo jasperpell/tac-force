@@ -28,9 +28,16 @@
   },
   "stats": {
     "magSize": 17,
-    "reserve": 75,
-    "fireRate": 0.15,
-    "reloadDuration": 1.5
+    "reserve": 51,
+    "fireRate": 0.14,
+    "reloadDuration": 1.8,
+    "fireMode": "semi",
+    "damage": 7,
+    "bulletSpeed": 3800,
+    "knockback": 35,
+    "alertRadius": 320,
+    "recoil": 0.55,
+    "accuracySpread": 1.75
   },
   "hudSlot": 2
 }

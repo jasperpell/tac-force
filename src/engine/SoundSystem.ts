@@ -84,11 +84,17 @@ export class SoundSystem {
     });
   }
 
-  playGunshot(worldPos: Vector2, listenerPos: Vector2, emitIndicator: boolean = true) {
+  playGunshot(
+    worldPos: Vector2,
+    listenerPos: Vector2,
+    emitIndicator: boolean = true,
+    profile: 'pistol' | 'rifle' = 'rifle'
+  ) {
     if (!this.ctx || !this.noiseBuffer) return;
 
     const distanceFactor = this.distanceFactor(worldPos, listenerPos);
-    const volume = 0.5 * distanceFactor;
+    const isPistol = profile === 'pistol';
+    const volume = (isPistol ? 0.42 : 0.5) * distanceFactor;
     if (volume <= 0) return;
 
     const noiseSource = this.ctx.createBufferSource();
@@ -96,18 +102,19 @@ export class SoundSystem {
 
     const noiseFilter = this.ctx.createBiquadFilter();
     noiseFilter.type = 'lowpass';
-    noiseFilter.frequency.value = 1000;
+    noiseFilter.frequency.value = isPistol ? 2200 : 1000;
 
+    const decay = isPistol ? 0.12 : 0.2;
     const noiseEnvelope = this.ctx.createGain();
     noiseEnvelope.gain.setValueAtTime(volume, this.ctx.currentTime);
-    noiseEnvelope.gain.exponentialRampToValueAtTime(0.01, this.ctx.currentTime + 0.2);
+    noiseEnvelope.gain.exponentialRampToValueAtTime(0.01, this.ctx.currentTime + decay);
 
     noiseSource.connect(noiseFilter);
     noiseFilter.connect(noiseEnvelope);
     noiseEnvelope.connect(this.ctx.destination);
 
     noiseSource.start();
-    noiseSource.stop(this.ctx.currentTime + 0.2);
+    noiseSource.stop(this.ctx.currentTime + decay);
 
     if (emitIndicator) this.emitWorldSound(worldPos, 'gunshot');
   }

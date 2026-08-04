@@ -13,7 +13,7 @@ export function HUD({ gameRef }: { gameRef: React.MutableRefObject<Game | null> 
   const [reserve, setReserve] = useState(120);
   const [glock17Ammo, setGlock17Ammo] = useState(17);
   const [glock17MaxAmmo, setGlock17MaxAmmo] = useState(17);
-  const [glock17Reserve, setGlock17Reserve] = useState(75);
+  const [glock17Reserve, setGlock17Reserve] = useState(51);
   const [isReloading, setIsReloading] = useState(false);
   const [reloadDuration, setReloadDuration] = useState(2);
   const [activeWeapon, setActiveWeapon] = useState<1 | 2>(1);

@@ -26,7 +26,7 @@ export class Player {
   activeWeaponSlot: 1 | 2 = 1;
   private weaponStates: Record<WeaponId, { ammo: number; reserve: number }> = {
     m4: { ammo: 30, reserve: 120 },
-    glock17: { ammo: 17, reserve: 75 },
+    glock17: { ammo: 17, reserve: 51 },
   };
   hasM4: boolean = true;
   ammo: number = 30;
@@ -348,15 +348,22 @@ export class Player {
     if (this.isReloading) return false;
     if (time - this.lastShotTime < this.fireRate) return false;
 
+    const weapon = weaponRegistry.get(this.equippedWeaponId);
+    const recoilMult = weapon.config.stats.recoil;
+
     if (this.ammo > 0) {
       this.ammo--;
       this.lastShotTime = time;
-      this.accuracyPenalty = Math.min(Math.PI / 8, this.accuracyPenalty + Math.PI / 32);
+      this.accuracyPenalty = Math.min(
+        Math.PI / 8,
+        this.accuracyPenalty + (Math.PI / 32) * recoilMult
+      );
 
       this.currentSway = Math.random() * 2 - 1;
       this.gunAngle = this.baseGunAngle + this.currentSway * currentAccuracyAngle;
 
-      soundSystem.playGunshot(this.getGunTipPos(), this.pos, false);
+      const isPistol = this.equippedWeaponId === 'glock17';
+      soundSystem.playGunshot(this.getGunTipPos(), this.pos, false, isPistol ? 'pistol' : 'rifle');
 
       eventBus.emit('weapon:ammoChanged', {
         ammo: this.ammo,

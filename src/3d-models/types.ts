@@ -39,11 +39,28 @@ export interface WeaponRenderConfig {
   sourceHeight: number;
 }
 
+export type FireMode = 'semi' | 'auto';
+
 export interface WeaponStats {
   magSize: number;
   reserve: number;
+  /** Minimum seconds between shots (trigger reset / cyclic rate). */
   fireRate: number;
   reloadDuration: number;
+  /** Semi-auto requires a full trigger release between shots; auto fires while held. */
+  fireMode: FireMode;
+  /** Damage dealt to enemies per hit. */
+  damage: number;
+  /** Bullet travel speed in world pixels per second. */
+  bulletSpeed: number;
+  /** Knockback force applied on enemy hit. */
+  knockback: number;
+  /** Radius within which enemies are alerted to a gunshot. */
+  alertRadius: number;
+  /** Visual and accuracy recoil multiplier (1.0 = rifle baseline). */
+  recoil: number;
+  /** Multiplier applied to base aim spread (higher = less accurate). */
+  accuracySpread: number;
 }
 
 export interface WeaponConfig {

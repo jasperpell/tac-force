@@ -23,6 +23,7 @@ import { GameLoop } from './GameLoop';
 import { RenderSystem } from './RenderSystem';
 import { SoundIndicator } from './SoundIndicator';
 import { weaponRegistry } from '../3d-models/WeaponRegistry';
+import { getWeaponGrip, gunPivotWorld } from '../3d-models/gripPose';
 
 export class Game {
   player: Player;
@@ -63,6 +64,7 @@ export class Game {
 
   private unbindListeners: Array<() => void> = [];
   private startGeneration = 0;
+  private wasMouseDown = false;
 
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
@@ -440,52 +442,49 @@ export class Game {
 
   tryShoot(time: number) {
     if (this.player.shoot(time, this.getAccuracyAngle())) {
-      this.muzzleFlashTimer = 0.05;
-      this.visualRecoil = 1.0;
-      const playerAngle = Math.atan2(this.player.dir.y, this.player.dir.x);
-      const p = this.player.adsProgress;
-      const gunPivotOffsetX = 4 * (1 - p) + 8 * p;
-      const gunPivotOffsetY = 8.5 * (1 - p);
-
-      const cosA = Math.cos(playerAngle);
-      const sinA = Math.sin(playerAngle);
-
-      const gunWorldX = this.player.pos.x + gunPivotOffsetX * cosA - gunPivotOffsetY * sinA;
-      const gunWorldY = this.player.pos.y + gunPivotOffsetX * sinA + gunPivotOffsetY * cosA;
-
-      const gunLength = 18;
+      const weapon = weaponRegistry.get(this.player.equippedWeaponId);
+      const stats = weapon.config.stats;
+      const grip = getWeaponGrip(weapon.config);
+      const gunLength = weapon.config.render.gunLength;
       const gunAngle = this.player.gunAngle;
 
-      const gunTipX = gunWorldX + Math.cos(gunAngle) * (gunLength - this.player.gunPushBack);
-      const gunTipY = gunWorldY + Math.sin(gunAngle) * (gunLength - this.player.gunPushBack);
+      this.muzzleFlashTimer = 0.05;
+      this.visualRecoil = stats.recoil;
 
-      const finalBulletAngle = gunAngle;
-      const bulletDir = new Vector2(Math.cos(finalBulletAngle), Math.sin(finalBulletAngle));
+      const gunPivot = gunPivotWorld(
+        this.player.pos,
+        this.player.playerAngle,
+        this.player.adsProgress,
+        grip
+      );
+      const recoiledPivot = new Vector2(
+        gunPivot.x + Math.cos(gunAngle) * -this.player.gunPushBack,
+        gunPivot.y + Math.sin(gunAngle) * -this.player.gunPushBack
+      );
 
-      const gunRoot = new Vector2(gunWorldX, gunWorldY);
-      let gunTip = new Vector2(gunTipX, gunTipY);
-
-      const gunTipVec = gunTip.sub(gunRoot);
-      const gunTipDist = gunTipVec.mag();
+      let gunTip = this.player.getGunTipPos();
+      const bulletDir = new Vector2(Math.cos(gunAngle), Math.sin(gunAngle));
       const bulletCollisionWalls = this.getEnvironmentSegments();
 
+      const gunTipVec = gunTip.sub(recoiledPivot);
+      const gunTipDist = gunTipVec.mag();
       if (gunTipDist > 0) {
         const gunTipDir = gunTipVec.normalize();
         let minMuzzleParam = gunTipDist;
         for (const wall of bulletCollisionWalls) {
-          const hit = Raycaster.getIntersection(gunRoot, gunTipDir, wall);
+          const hit = Raycaster.getIntersection(recoiledPivot, gunTipDir, wall);
           if (hit && hit.param > 0 && hit.param < minMuzzleParam) {
             minMuzzleParam = hit.param;
           }
         }
         if (minMuzzleParam < gunTipDist) {
-          gunTip = gunRoot.add(gunTipDir.mul(Math.max(0, minMuzzleParam - 0.1)));
+          gunTip = recoiledPivot.add(gunTipDir.mul(Math.max(0, minMuzzleParam - 0.1)));
         }
       }
 
-      this.alertEnemiesToGunshot(this.player.pos, 400);
+      this.alertEnemiesToGunshot(this.player.pos, stats.alertRadius);
 
-      let closestHit: any = null;
+      let closestHit: { x: number; y: number } | null = null;
       let closestWall: LineSegment | null = null;
       let minParam = Infinity;
 
@@ -498,8 +497,6 @@ export class Game {
         }
       }
 
-      // Ray vs enemy circle: find the nearest alive enemy the bullet's path hits
-      // before it would otherwise hit a wall/cabinet.
       let hitEnemy: Enemy | null = null;
       let enemyHitParam = Infinity;
       for (const enemy of this.enemies) {
@@ -518,65 +515,47 @@ export class Game {
         }
       }
 
-      if (hitEnemy && enemyHitParam < minParam) {
-        const hitPos = gunTip.add(bulletDir.mul(enemyHitParam));
-        hitEnemy.takeDamage(10, bulletDir, 60);
-
-        soundSystem.playFleshImpact(hitPos, this.player.pos, false);
-        this.spawnBloodAround(hitEnemy.pos, hitEnemy.radius);
-
-        const bulletSpeed = 6000;
-        this.bullets.push(new Bullet(gunTip, hitPos, bulletSpeed));
-
-        eventBus.emit('bullet:fired', {
-          position: gunTip,
-          direction: bulletDir,
-          speed: bulletSpeed,
-        });
-
+      const ejectCasing = () => {
         const casingEjectAngle = gunAngle + Math.PI / 2 + (Math.random() - 0.5) * 0.5;
         const casingSpeed = 300 + Math.random() * 150;
         const casingVel = new Vector2(Math.cos(casingEjectAngle), Math.sin(casingEjectAngle)).mul(casingSpeed);
-        const casingOriginX = gunWorldX + Math.cos(gunAngle) * (gunLength * 0.3 - this.player.gunPushBack);
-        const casingOriginY = gunWorldY + Math.sin(gunAngle) * (gunLength * 0.3 - this.player.gunPushBack);
-        this.casings.push(new Casing(new Vector2(casingOriginX, casingOriginY), casingVel, this.casingImage, false));
+        const casingOrigin = new Vector2(
+          recoiledPivot.x + Math.cos(gunAngle) * (gunLength * 0.3 - this.player.gunPushBack),
+          recoiledPivot.y + Math.sin(gunAngle) * (gunLength * 0.3 - this.player.gunPushBack)
+        );
+        this.casings.push(new Casing(casingOrigin, casingVel, this.casingImage, false));
+      };
 
-        if (this.player.ammo === 0) {
-          this.triggerReload();
+      const fireBullet = (hitPos: Vector2) => {
+        this.bullets.push(new Bullet(gunTip, hitPos, stats.bulletSpeed));
+        eventBus.emit('bullet:fired', {
+          position: gunTip,
+          direction: bulletDir,
+          speed: stats.bulletSpeed,
+        });
+        ejectCasing();
+      };
+
+      if (hitEnemy && enemyHitParam < minParam) {
+        const hitPos = gunTip.add(bulletDir.mul(enemyHitParam));
+        hitEnemy.takeDamage(stats.damage, bulletDir, stats.knockback);
+        soundSystem.playFleshImpact(hitPos, this.player.pos, false);
+        this.spawnBloodAround(hitEnemy.pos, hitEnemy.radius);
+        fireBullet(hitPos);
+      } else {
+        let hitPos = gunTip.add(bulletDir.mul(2000));
+        if (closestHit && closestWall) {
+          hitPos = new Vector2(closestHit.x, closestHit.y);
+          this.processEnvironmentBulletImpact(hitPos, bulletDir, closestWall, this.player.pos, false);
         }
-        return;
+        fireBullet(hitPos);
       }
-
-      let hitPos = gunTip.add(bulletDir.mul(2000));
-      if (closestHit && closestWall) {
-        hitPos = new Vector2(closestHit.x, closestHit.y);
-        this.processEnvironmentBulletImpact(hitPos, bulletDir, closestWall, this.player.pos, false);
-      }
-
-      const bulletSpeed = 6000;
-      this.bullets.push(new Bullet(gunTip, hitPos, bulletSpeed));
-
-      // Emit EventBus bullet fired event
-      eventBus.emit('bullet:fired', {
-        position: gunTip,
-        direction: bulletDir,
-        speed: bulletSpeed,
-      });
-
-      const casingEjectAngle = gunAngle + Math.PI / 2 + (Math.random() - 0.5) * 0.5;
-      const casingSpeed = 300 + Math.random() * 150;
-      const casingVel = new Vector2(Math.cos(casingEjectAngle), Math.sin(casingEjectAngle)).mul(casingSpeed);
-      const casingOriginX = gunWorldX + Math.cos(gunAngle) * (gunLength * 0.3 - this.player.gunPushBack);
-      const casingOriginY = gunWorldY + Math.sin(gunAngle) * (gunLength * 0.3 - this.player.gunPushBack);
-      this.casings.push(new Casing(new Vector2(casingOriginX, casingOriginY), casingVel, this.casingImage, false));
 
       if (this.player.ammo === 0) {
         this.triggerReload();
       }
-    } else {
-      if (this.player.ammo === 0 && !this.player.isReloading) {
-        this.triggerReload();
-      }
+    } else if (this.player.ammo === 0 && !this.player.isReloading) {
+      this.triggerReload();
     }
   }
 
@@ -597,7 +576,9 @@ export class Game {
   }
 
   getAccuracyAngle(): number {
-    return this.currentBaseAccuracy + this.player.accuracyPenalty;
+    const weapon = weaponRegistry.get(this.player.equippedWeaponId);
+    const spread = weapon.config.stats.accuracySpread;
+    return (this.currentBaseAccuracy + this.player.accuracyPenalty) * spread;
   }
 
   private getEnvironmentSegments(): LineSegment[] {
@@ -819,9 +800,17 @@ export class Game {
 
     const time = performance.now() / 1000;
 
-    if (this.inputManager.input.isMouseDown) {
+    const mouseDown = this.inputManager.input.isMouseDown;
+    const weaponStats = weaponRegistry.get(this.player.equippedWeaponId).config.stats;
+    if (weaponStats.fireMode === 'auto') {
+      if (mouseDown) {
+        this.tryShoot(time);
+      }
+    } else if (mouseDown && !this.wasMouseDown) {
+      // Semi-auto: one shot per trigger pull (Safe Action striker-fired).
       this.tryShoot(time);
     }
+    this.wasMouseDown = mouseDown;
 
     for (const enemy of this.enemies) {
       enemy.update(
