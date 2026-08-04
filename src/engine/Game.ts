@@ -22,8 +22,8 @@ import { InputManager } from './InputManager';
 import { GameLoop } from './GameLoop';
 import { RenderSystem } from './RenderSystem';
 import { SoundIndicator } from './SoundIndicator';
-import { weaponRegistry } from '../3d-models/WeaponRegistry';
-import { getWeaponGrip, gunPivotWorld } from '../3d-models/gripPose';
+import { weaponRegistry } from '../assets/3d-models/WeaponRegistry';
+import { getWeaponGrip, gunPivotWorld } from '../assets/3d-models/gripPose';
 
 export class Game {
   player: Player;

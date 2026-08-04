@@ -1,12 +1,12 @@
 import m4Config from './m4.json';
-import glock17Config from './glock17.json';
+import glock17Config from './glock_17/glock17.json';
 import type { LoadedWeapon, WeaponConfig, WeaponId } from './types';
 
 // Runtime sprites (Vite-bundled). GLTF sources live under ./glock_17/ etc.
-import m4AboveUrl from '../assets/m4_above.svg';
-import m4SideUrl from '../assets/m4.svg';
-import glock17AboveUrl from '../assets/glock17_above.png';
-import glock17SideUrl from '../assets/glock17_side.png';
+import m4AboveUrl from '../m4_above.svg';
+import m4SideUrl from '../m4.svg';
+import glock17AboveUrl from '../glock17_above.png';
+import glock17SideUrl from '../glock17_side.png';
 
 const CONFIGS: Record<WeaponId, WeaponConfig> = {
   m4: m4Config as WeaponConfig,

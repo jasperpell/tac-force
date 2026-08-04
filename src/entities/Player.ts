@@ -4,9 +4,9 @@ import { Raycaster } from '../engine/Raycaster';
 import type { LineSegment } from '../engine/Raycaster';
 import type { Map } from '../engine/Map';
 import { eventBus } from '../engine/EventBus';
-import { getWeaponIdForSlot, weaponRegistry } from '../3d-models/WeaponRegistry';
-import type { WeaponId } from '../3d-models/types';
-import { getWeaponGrip, gunLocalToWorld, gunPivotWorld, resolveCombatGrip } from '../3d-models/gripPose';
+import { getWeaponIdForSlot, weaponRegistry } from '../assets/3d-models/WeaponRegistry';
+import type { WeaponId } from '../assets/3d-models/types';
+import { getWeaponGrip, gunLocalToWorld, gunPivotWorld, resolveCombatGrip } from '../assets/3d-models/gripPose';
 
 export class Player {
   pos: Vector2;

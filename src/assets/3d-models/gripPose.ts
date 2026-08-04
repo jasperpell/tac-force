@@ -1,4 +1,4 @@
-import { Vector2 } from '../engine/Vector2';
+import { Vector2 } from '../../engine/Vector2';
 import type { WeaponConfig, WeaponGripConfig } from './types';
 
 /** Rifle-style grip used when a weapon omits its own grip config. */

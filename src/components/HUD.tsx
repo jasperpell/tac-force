@@ -4,7 +4,7 @@ import { eventBus } from '../engine/EventBus';
 import { soundSystem } from '../engine/SoundSystem';
 import m4Icon from '../assets/m4.svg';
 import glock17Icon from '../assets/glock17_side.png';
-import glock17Config from '../3d-models/glock17.json';
+import glock17Config from '../assets/3d-models/glock_17/glock17.json';
 import { DollarSign } from 'lucide-react';
 
 export function HUD({ gameRef }: { gameRef: React.MutableRefObject<Game | null> }) {

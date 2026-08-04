@@ -66,7 +66,7 @@ export interface WeaponStats {
 export interface WeaponConfig {
   id: string;
   displayName: string;
-  /** GLTF path relative to src/3d-models/ (omit for SVG-only weapons). */
+  /** GLTF path relative to the weapon JSON file's directory (omit for SVG-only weapons). */
   model?: string;
   /** Optional Y-axis rotation in radians applied before baking. */
   modelRotation?: number;

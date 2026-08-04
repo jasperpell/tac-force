@@ -1,7 +1,7 @@
 {
   "id": "glock17",
   "displayName": "Glock 17",
-  "model": "glock_17/scene.gltf",
+  "model": "scene.gltf",
   "modelRotation": 3.141592653589793,
   "views": {
     "above": { "size": [512, 512], "padding": 0.05 },

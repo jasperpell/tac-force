@@ -6,7 +6,7 @@ import createGL from 'gl';
 import { PNG } from 'pngjs';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import type { WeaponConfig, WeaponViewConfig } from '../src/3d-models/types.ts';
+import type { WeaponConfig, WeaponViewConfig } from '../src/assets/3d-models/types.ts';
 
 (globalThis as typeof globalThis & { self: typeof globalThis }).self = globalThis;
 if (typeof globalThis.requestAnimationFrame !== 'function') {
@@ -53,8 +53,8 @@ patchThreeFileLoading();
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const rootDir = path.resolve(__dirname, '..');
 /** Weapon JSON configs and GLTF sources. */
-const modelsDir = path.join(rootDir, 'src', '3d-models');
-/** Baked PNG sprites imported by Vite at runtime (see src/3d-models/README.md). */
+const modelsDir = path.join(rootDir, 'src', 'assets', '3d-models');
+/** Baked PNG sprites imported by Vite at runtime (see src/assets/3d-models/README.md). */
 const outputDir = path.join(rootDir, 'src', 'assets');
 
 interface BakeView {
@@ -68,14 +68,24 @@ const BAKE_VIEWS: BakeView[] = [
   { name: 'side', cameraPosition: new THREE.Vector3(0, 0, 1), up: new THREE.Vector3(0, 1, 0) },
 ];
 
-function loadWeaponConfigs(): WeaponConfig[] {
-  const configs: WeaponConfig[] = [];
-  for (const file of fs.readdirSync(modelsDir)) {
-    if (!file.endsWith('.json')) continue;
-    const raw = fs.readFileSync(path.join(modelsDir, file), 'utf8');
-    const config = JSON.parse(raw) as WeaponConfig;
-    if (config.model) configs.push(config);
+function loadWeaponConfigs(): { config: WeaponConfig; configDir: string }[] {
+  const configs: { config: WeaponConfig; configDir: string }[] = [];
+
+  function scan(dir: string): void {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const fullPath = path.join(dir, entry.name);
+      if (entry.isDirectory()) {
+        scan(fullPath);
+        continue;
+      }
+      if (!entry.name.endsWith('.json')) continue;
+      const raw = fs.readFileSync(fullPath, 'utf8');
+      const config = JSON.parse(raw) as WeaponConfig;
+      if (config.model) configs.push({ config, configDir: dir });
+    }
   }
+
+  scan(modelsDir);
   return configs;
 }
 
@@ -221,10 +231,10 @@ function renderView(
   return PNG.sync.write(png);
 }
 
-async function bakeWeapon(config: WeaponConfig): Promise<void> {
+async function bakeWeapon(config: WeaponConfig, configDir: string): Promise<void> {
   if (!config.model || !config.views) return;
 
-  const modelPath = path.join(modelsDir, config.model);
+  const modelPath = path.join(configDir, config.model);
   console.log(`Baking ${config.id} from ${config.model}...`);
 
   const root = await loadGltf(modelPath);
@@ -248,8 +258,8 @@ async function main(): Promise<void> {
     return;
   }
 
-  for (const config of configs) {
-    await bakeWeapon(config);
+  for (const { config, configDir } of configs) {
+    await bakeWeapon(config, configDir);
   }
 
   console.log('Done.');

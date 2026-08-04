@@ -4,7 +4,7 @@ import type { LineSegment } from '../engine/Raycaster';
 import type { Player } from './Player';
 import type { LargeCabinet } from './LargeCabinet';
 import { isPointInFOV } from './Cash';
-import type { LoadedWeapon } from '../3d-models/WeaponRegistry';
+import type { LoadedWeapon } from '../assets/3d-models/WeaponRegistry';
 
 // A dropped gun, left behind by a dead enemy. Static pickup — no physics.
 export class GunDrop {
