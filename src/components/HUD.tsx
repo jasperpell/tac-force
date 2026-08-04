@@ -3,12 +3,17 @@ import { Game } from '../engine/Game';
 import { eventBus } from '../engine/EventBus';
 import { soundSystem } from '../engine/SoundSystem';
 import m4Icon from '../assets/m4.svg';
+import glock17Icon from '../assets/glock17_side.png';
+import glock17Config from '../3d-models/glock17.json';
 import { DollarSign } from 'lucide-react';
 
 export function HUD({ gameRef }: { gameRef: React.MutableRefObject<Game | null> }) {
   const [ammo, setAmmo] = useState(30);
   const [maxAmmo, setMaxAmmo] = useState(30);
   const [reserve, setReserve] = useState(120);
+  const [glock17Ammo, setGlock17Ammo] = useState(17);
+  const [glock17MaxAmmo, setGlock17MaxAmmo] = useState(17);
+  const [glock17Reserve, setGlock17Reserve] = useState(75);
   const [isReloading, setIsReloading] = useState(false);
   const [reloadDuration, setReloadDuration] = useState(2);
   const [activeWeapon, setActiveWeapon] = useState<1 | 2>(1);
@@ -16,26 +21,29 @@ export function HUD({ gameRef }: { gameRef: React.MutableRefObject<Game | null> 
   const [maxHealth, setMaxHealth] = useState(100);
   const [money, setMoney] = useState(0);
 
+  const syncWeaponAmmoFromGame = () => {
+    const player = gameRef.current?.player;
+    if (!player) return;
+    const m4 = player.getWeaponAmmo('m4');
+    const glock17 = player.getWeaponAmmo('glock17');
+    setAmmo(m4.ammo);
+    setMaxAmmo(m4.maxAmmo);
+    setReserve(m4.reserve);
+    setGlock17Ammo(glock17.ammo);
+    setGlock17MaxAmmo(glock17.maxAmmo);
+    setGlock17Reserve(glock17.reserve);
+    setActiveWeapon(player.activeWeaponSlot);
+  };
+
   // Sync initial state if game instance is ready
   useEffect(() => {
-    if (gameRef.current) {
-      setAmmo(gameRef.current.player.ammo);
-      setMaxAmmo(gameRef.current.player.maxAmmo);
-      setReserve(gameRef.current.player.reserveAmmo);
-      setIsReloading(gameRef.current.player.isReloading);
-      setReloadDuration(gameRef.current.player.reloadDuration || 2);
-      setHealth(gameRef.current.player.health);
-      setMaxHealth(gameRef.current.player.maxHealth);
-      setMoney(gameRef.current.player.money || 0);
-    }
+    syncWeaponAmmoFromGame();
   }, [gameRef]);
 
   // Event-driven reactive updates via EventBus (no setInterval polling!)
   useEffect(() => {
     const unbindAmmo = eventBus.on('weapon:ammoChanged', (data) => {
-      setAmmo(data.ammo);
-      setMaxAmmo(data.maxAmmo);
-      setReserve(data.reserveAmmo);
+      syncWeaponAmmoFromGame();
       setIsReloading(data.isReloading);
       setReloadDuration(data.reloadDuration);
     });
@@ -51,6 +59,7 @@ export function HUD({ gameRef }: { gameRef: React.MutableRefObject<Game | null> 
 
     const unbindWeaponSwitch = eventBus.on('weapon:switched', (data) => {
       setActiveWeapon(data.activeWeapon);
+      syncWeaponAmmoFromGame();
     });
 
     return () => {
@@ -59,17 +68,7 @@ export function HUD({ gameRef }: { gameRef: React.MutableRefObject<Game | null> 
       unbindMoney();
       unbindWeaponSwitch();
     };
-  }, []);
-
-  // Keyboard weapon selection fallback listener
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === '1') setActiveWeapon(1);
-      if (e.key === '2') setActiveWeapon(2);
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, []);
+  }, [gameRef]);
 
   // Ensure Audio Context starts on user interaction
   useEffect(() => {
@@ -91,8 +90,17 @@ export function HUD({ gameRef }: { gameRef: React.MutableRefObject<Game | null> 
   const targetAmmo = ammo + Math.min(maxAmmo - ammo, reserve);
   const targetPercent = maxAmmo > 0 ? targetAmmo / maxAmmo : 0;
 
-  const displayPercent = isReloading ? targetPercent : currentPercent;
-  const transitionDuration = isReloading ? `${reloadDuration}s` : '0.15s';
+  const displayPercent = isReloading && activeWeapon === 1 ? targetPercent : currentPercent;
+  const transitionDuration = isReloading && activeWeapon === 1 ? `${reloadDuration}s` : '0.15s';
+
+  const glock17CurrentPercent =
+    glock17MaxAmmo > 0 ? Math.max(0, Math.min(1, glock17Ammo / glock17MaxAmmo)) : 0;
+  const glock17TargetAmmo = glock17Ammo + Math.min(glock17MaxAmmo - glock17Ammo, glock17Reserve);
+  const glock17TargetPercent = glock17MaxAmmo > 0 ? glock17TargetAmmo / glock17MaxAmmo : 0;
+  const glock17DisplayPercent =
+    isReloading && activeWeapon === 2 ? glock17TargetPercent : glock17CurrentPercent;
+  const glock17TransitionDuration =
+    isReloading && activeWeapon === 2 ? `${reloadDuration}s` : '0.15s';
 
   const renderWeaponBox = (
     weaponName: string,
@@ -194,7 +202,16 @@ export function HUD({ gameRef }: { gameRef: React.MutableRefObject<Game | null> 
 
       <div className="hud-bottom-right">
         {renderWeaponBox('M4', 1, activeWeapon === 1, ammo, reserve, displayPercent, transitionDuration, m4Icon)}
-        {renderWeaponBox('Pistol', 2, activeWeapon === 2, 75, 0, 1.0, '0.15s')}
+        {renderWeaponBox(
+          glock17Config.displayName,
+          2,
+          activeWeapon === 2,
+          glock17Ammo,
+          glock17Reserve,
+          glock17DisplayPercent,
+          glock17TransitionDuration,
+          glock17Icon
+        )}
       </div>
     </div>
   );

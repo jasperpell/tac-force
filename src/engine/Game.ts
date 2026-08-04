@@ -9,7 +9,6 @@ import type { LineSegment } from './Raycaster';
 import m4MagSvgUrl from '../assets/m4_magazine.svg';
 import m4MagLoadedSvgUrl from '../assets/m4_magazine_loaded.svg';
 import casingSvgUrl from '../assets/casing.svg';
-import m4SvgUrl from '../assets/m4.svg';
 import { MagazineDrop } from '../entities/MagazineDrop';
 import { GunDrop } from '../entities/GunDrop';
 import { BloodSplatter } from '../entities/BloodSplatter';
@@ -23,6 +22,7 @@ import { InputManager } from './InputManager';
 import { GameLoop } from './GameLoop';
 import { RenderSystem } from './RenderSystem';
 import { SoundIndicator } from './SoundIndicator';
+import { weaponRegistry } from '../3d-models/WeaponRegistry';
 
 export class Game {
   player: Player;
@@ -49,7 +49,8 @@ export class Game {
   m4MagImage: HTMLImageElement;
   m4MagLoadedImage: HTMLImageElement;
   casingImage: HTMLImageElement;
-  m4Image: HTMLImageElement;
+
+  weaponsReady: Promise<void>;
 
   cameraPos: Vector2 = new Vector2(0, 0);
   cameraZoom: number = 3;
@@ -61,6 +62,7 @@ export class Game {
   soundIndicator: SoundIndicator = new SoundIndicator();
 
   private unbindListeners: Array<() => void> = [];
+  private startGeneration = 0;
 
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
@@ -85,8 +87,7 @@ export class Game {
     this.m4MagLoadedImage.src = m4MagLoadedSvgUrl;
     this.casingImage = new Image();
     this.casingImage.src = casingSvgUrl;
-    this.m4Image = new Image();
-    this.m4Image.src = m4SvgUrl;
+    this.weaponsReady = weaponRegistry.whenReady();
 
     this.walls = this.map.getSegments();
     this.smallCabinets = this.map.smallCabinetsData.map(c => new SmallCabinet(c.x, c.y, c.w, c.h, c.wallSide));
@@ -164,6 +165,10 @@ export class Game {
       this.triggerReload();
     });
 
+    const unbindWeaponSwitch = eventBus.on('weapon:switched', ({ activeWeapon }) => {
+      this.player.switchWeapon(activeWeapon);
+    });
+
     const unbindDevMode = eventBus.on('game:toggleDevMode', () => {
       this.devMode = !this.devMode;
       eventBus.emit('game:devModeToggled', { devMode: this.devMode });
@@ -178,7 +183,7 @@ export class Game {
       this.soundIndicator.spawn(pos, loudness, type, delay ?? 0);
     });
 
-    this.unbindListeners.push(unbindInteract, unbindReload, unbindDevMode, unbindFootstep, unbindSound);
+    this.unbindListeners.push(unbindInteract, unbindReload, unbindWeaponSwitch, unbindDevMode, unbindFootstep, unbindSound);
   }
 
   tryDoorInteract(): boolean {
@@ -235,10 +240,15 @@ export class Game {
 
   start() {
     this.inputManager.init(this.canvas);
-    this.gameLoop.start();
+    const generation = ++this.startGeneration;
+    void this.weaponsReady.then(() => {
+      if (generation !== this.startGeneration) return;
+      this.gameLoop.start();
+    });
   }
 
   stop() {
+    this.startGeneration++;
     this.gameLoop.stop();
     this.inputManager.destroy();
     this.unbindListeners.forEach(unbind => unbind());
@@ -826,7 +836,7 @@ export class Game {
       if (enemy.isDead && !enemy.hasDroppedGun) {
         enemy.hasDroppedGun = true;
         this.spawnBloodAround(enemy.pos, enemy.radius, 1.4);
-        this.gunDrops.push(new GunDrop(enemy.pos.clone(), this.m4Image));
+        this.gunDrops.push(new GunDrop(enemy.pos.clone(), weaponRegistry.get('m4')));
       }
 
       if (isPointInFOV(this.player, enemy.pos, this.walls, this.largeCabinets)) {
@@ -1086,6 +1096,8 @@ export class Game {
         devMode: this.devMode,
         accuracyAngle: this.getAccuracyAngle(),
         soundFlashes: this.soundIndicator.flashes,
+        playerWeapon: weaponRegistry.get(this.player.equippedWeaponId),
+        enemyWeapon: weaponRegistry.get('m4'),
       },
       alpha
     );

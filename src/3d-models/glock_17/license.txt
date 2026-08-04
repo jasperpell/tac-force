@@ -1,0 +1,11 @@
+Model Information:
+* title:	Hand Gun
+* source:	https://sketchfab.com/3d-models/hand-gun-8aaf25a14f034014bfc3b83a69ad26be
+* author:	Danny-firth (https://sketchfab.com/Danny-firth)
+
+Model License:
+* license type:	CC-BY-NC-4.0 (http://creativecommons.org/licenses/by-nc/4.0/)
+* requirements:	Author must be credited. No commercial use.
+
+If you use this 3D model in your project be sure to copy paste this credit wherever you share it:
+This work is based on "Hand Gun" (https://sketchfab.com/3d-models/hand-gun-8aaf25a14f034014bfc3b83a69ad26be) by Danny-firth (https://sketchfab.com/Danny-firth) licensed under CC-BY-NC-4.0 (http://creativecommons.org/licenses/by-nc/4.0/)

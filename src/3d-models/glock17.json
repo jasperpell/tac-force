@@ -1,0 +1,36 @@
+{
+  "id": "glock17",
+  "displayName": "Glock 17",
+  "model": "glock_17/scene.gltf",
+  "modelRotation": 3.141592653589793,
+  "views": {
+    "above": { "size": [512, 512], "padding": 0.05 },
+    "side": { "size": [512, 256], "padding": 0.05, "flipX": true }
+  },
+  "render": {
+    "abovePivot": [-2, -256],
+    "scale": 0.042,
+    "lengthScale": 1.0,
+    "gunLength": 19,
+    "sideAspect": 0.5,
+    "sourceWidth": 512,
+    "sourceHeight": 512
+  },
+  "grip": {
+    "mainHand": [5, 0],
+    "offHandHip": [7, 1.5],
+    "offHandADS": [7, 0],
+    "pivotHip": [1, 6],
+    "pivotADS": [8, 0],
+    "restMainHand": [6, -3],
+    "restOffHand": [8, 2],
+    "restGripLocal": 5
+  },
+  "stats": {
+    "magSize": 17,
+    "reserve": 75,
+    "fireRate": 0.15,
+    "reloadDuration": 1.5
+  },
+  "hudSlot": 2
+}

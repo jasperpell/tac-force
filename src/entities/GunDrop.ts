@@ -4,17 +4,18 @@ import type { LineSegment } from '../engine/Raycaster';
 import type { Player } from './Player';
 import type { LargeCabinet } from './LargeCabinet';
 import { isPointInFOV } from './Cash';
+import type { LoadedWeapon } from '../3d-models/WeaponRegistry';
 
-// A dropped M4, left behind by a dead enemy. Static pickup — no physics.
+// A dropped gun, left behind by a dead enemy. Static pickup — no physics.
 export class GunDrop {
   pos: Vector2;
   rotation: number;
   isPlayerNearby: boolean = false;
-  image: HTMLImageElement;
+  weapon: LoadedWeapon;
 
-  constructor(pos: Vector2, image: HTMLImageElement, rotation: number = Math.random() * Math.PI * 2) {
+  constructor(pos: Vector2, weapon: LoadedWeapon, rotation: number = Math.random() * Math.PI * 2) {
     this.pos = pos;
-    this.image = image;
+    this.weapon = weapon;
     this.rotation = rotation;
   }
 
@@ -39,10 +40,10 @@ export class GunDrop {
     ctx.translate(this.pos.x, this.pos.y);
     ctx.rotate(this.rotation);
 
-    // Match in-hand M4 length: 1200 * 0.045 * 0.5 (see RenderSystem.drawCharacter)
-    const drawWidth = 27;
-    const drawHeight = drawWidth * (469.74353 / 1610);
-    ctx.drawImage(this.image, -drawWidth / 2, -drawHeight / 2, drawWidth, drawHeight);
+    const { render } = this.weapon.config;
+    const drawWidth = render.sourceWidth * render.scale * render.lengthScale;
+    const drawHeight = drawWidth * render.sideAspect;
+    ctx.drawImage(this.weapon.sideImage, -drawWidth / 2, -drawHeight / 2, drawWidth, drawHeight);
 
     ctx.restore();
   }

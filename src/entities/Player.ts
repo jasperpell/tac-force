@@ -4,6 +4,9 @@ import { Raycaster } from '../engine/Raycaster';
 import type { LineSegment } from '../engine/Raycaster';
 import type { Map } from '../engine/Map';
 import { eventBus } from '../engine/EventBus';
+import { getWeaponIdForSlot, weaponRegistry } from '../3d-models/WeaponRegistry';
+import type { WeaponId } from '../3d-models/types';
+import { getWeaponGrip, gunLocalToWorld, gunPivotWorld, resolveCombatGrip } from '../3d-models/gripPose';
 
 export class Player {
   pos: Vector2;
@@ -19,15 +22,19 @@ export class Player {
   // Money
   money: number = 0;
 
-  // Weapon stats (M4)
+  // Weapon state
+  activeWeaponSlot: 1 | 2 = 1;
+  private weaponStates: Record<WeaponId, { ammo: number; reserve: number }> = {
+    m4: { ammo: 30, reserve: 120 },
+    glock17: { ammo: 17, reserve: 75 },
+  };
   hasM4: boolean = true;
   ammo: number = 30;
   maxAmmo: number = 30;
   reserveAmmo: number = 120;
   isReloading: boolean = false;
   lastShotTime: number = 0;
-  fireRate: number = 0.1; // seconds between shots
-
+  fireRate: number = 0.1;
   reloadTimer: number = 0;
   reloadDuration: number = 2.0;
 
@@ -101,6 +108,54 @@ export class Player {
   constructor(x: number, y: number) {
     this.pos = new Vector2(x, y);
     this.dir = new Vector2(1, 0);
+  }
+
+  get equippedWeaponId(): WeaponId {
+    return getWeaponIdForSlot(this.activeWeaponSlot);
+  }
+
+  getWeaponAmmo(id: WeaponId): { ammo: number; reserve: number; maxAmmo: number } {
+    const weapon = weaponRegistry.get(id);
+    if (id === this.equippedWeaponId) {
+      return { ammo: this.ammo, reserve: this.reserveAmmo, maxAmmo: this.maxAmmo };
+    }
+    const state = this.weaponStates[id];
+    return { ammo: state.ammo, reserve: state.reserve, maxAmmo: weapon.config.stats.magSize };
+  }
+
+  private saveCurrentWeaponState(): void {
+    this.weaponStates[this.equippedWeaponId] = {
+      ammo: this.ammo,
+      reserve: this.reserveAmmo,
+    };
+  }
+
+  private applyWeaponStats(id: WeaponId): void {
+    const weapon = weaponRegistry.get(id);
+    const state = this.weaponStates[id];
+    this.maxAmmo = weapon.config.stats.magSize;
+    this.fireRate = weapon.config.stats.fireRate;
+    this.reloadDuration = weapon.config.stats.reloadDuration;
+    this.ammo = state.ammo;
+    this.reserveAmmo = state.reserve;
+  }
+
+  switchWeapon(slot: 1 | 2): void {
+    if (slot === this.activeWeaponSlot) return;
+    if (this.isReloading) {
+      this.isReloading = false;
+      this.reloadTimer = 0;
+    }
+    this.saveCurrentWeaponState();
+    this.activeWeaponSlot = slot;
+    this.applyWeaponStats(this.equippedWeaponId);
+    eventBus.emit('weapon:ammoChanged', {
+      ammo: this.ammo,
+      maxAmmo: this.maxAmmo,
+      reserveAmmo: this.reserveAmmo,
+      isReloading: this.isReloading,
+      reloadDuration: this.reloadDuration,
+    });
   }
 
   update(
@@ -218,15 +273,17 @@ export class Player {
     this.playerAngle = this.moveTowardsAngle(this.playerAngle, targetPlayerAngle, this.playerTurnSpeed * dt);
     this.dir = new Vector2(Math.cos(this.playerAngle), Math.sin(this.playerAngle));
 
-    const p = this.adsProgress;
-    const gunPivotOffsetX = 8 * p;
-    const gunPivotOffsetY = 8.5 * (1 - p);
+    const weapon = weaponRegistry.get(this.equippedWeaponId);
+    const grip = getWeaponGrip(weapon.config);
+    const combatGrip = resolveCombatGrip(grip, this.adsProgress);
+    const gunPivotOffsetX = combatGrip.pivotOffsetX;
+    const gunPivotOffsetY = combatGrip.pivotOffsetY;
     const cosA = Math.cos(this.playerAngle);
     const sinA = Math.sin(this.playerAngle);
     const gunWorldX = this.pos.x + gunPivotOffsetX * cosA - gunPivotOffsetY * sinA;
     const gunWorldY = this.pos.y + gunPivotOffsetX * sinA + gunPivotOffsetY * cosA;
 
-    const gunLength = 18;
+    const gunLength = weapon.config.render.gunLength;
     const minAimDist = gunPivotOffsetX + Math.sqrt(gunLength * gunLength - gunPivotOffsetY * gunPivotOffsetY);
     const distToMouse = Math.sqrt(targetAimDir.magSq());
     const targetDist = Math.max(distToMouse, minAimDist);
@@ -276,19 +333,14 @@ export class Player {
   }
 
   getGunTipPos(): Vector2 {
-    const playerAngle = this.playerAngle;
-    const p = this.adsProgress;
-    const gunPivotOffsetX = 4 * (1 - p) + 8 * p;
-    const gunPivotOffsetY = 8.5 * (1 - p);
-    const cosA = Math.cos(playerAngle);
-    const sinA = Math.sin(playerAngle);
-    const gunWorldX = this.pos.x + gunPivotOffsetX * cosA - gunPivotOffsetY * sinA;
-    const gunWorldY = this.pos.y + gunPivotOffsetX * sinA + gunPivotOffsetY * cosA;
-    const gunLength = 18;
+    const weapon = weaponRegistry.get(this.equippedWeaponId);
+    const grip = getWeaponGrip(weapon.config);
+    const gunLength = weapon.config.render.gunLength;
+    const gunPivot = gunPivotWorld(this.pos, this.playerAngle, this.adsProgress, grip);
     const gunAngle = this.gunAngle;
     return new Vector2(
-      gunWorldX + Math.cos(gunAngle) * (gunLength - this.gunPushBack),
-      gunWorldY + Math.sin(gunAngle) * (gunLength - this.gunPushBack)
+      gunPivot.x + Math.cos(gunAngle) * (gunLength - this.gunPushBack),
+      gunPivot.y + Math.sin(gunAngle) * (gunLength - this.gunPushBack)
     );
   }
 
@@ -362,27 +414,19 @@ export class Player {
   // World-space resting position of the front/off hand (the hand gripping the
   // forward hand-guard of the gun), matching the geometry used in RenderSystem.
   getFrontHandWorldPos(): Vector2 {
-    const p = this.adsProgress;
-    const gunPivotOffsetX = 8 * p;
-    const gunPivotOffsetY = 8.5 * (1 - p);
-
-    const cosA = Math.cos(this.playerAngle);
-    const sinA = Math.sin(this.playerAngle);
-
-    const gunWorldX = this.pos.x + gunPivotOffsetX * cosA - gunPivotOffsetY * sinA;
-    const gunWorldY = this.pos.y + gunPivotOffsetX * sinA + gunPivotOffsetY * cosA;
-
-    const gunAngle = this.gunAngle;
-    const recoiledGunWorldX = gunWorldX + Math.cos(gunAngle) * -this.gunPushBack;
-    const recoiledGunWorldY = gunWorldY + Math.sin(gunAngle) * -this.gunPushBack;
-
-    const offHandY = -1 * (1 - p);
-    const cosG = Math.cos(gunAngle);
-    const sinG = Math.sin(gunAngle);
-
-    return new Vector2(
-      recoiledGunWorldX + 16 * cosG - offHandY * sinG,
-      recoiledGunWorldY + 16 * sinG + offHandY * cosG
+    const weapon = weaponRegistry.get(this.equippedWeaponId);
+    const grip = getWeaponGrip(weapon.config);
+    const combatGrip = resolveCombatGrip(grip, this.adsProgress);
+    const gunPivot = gunPivotWorld(this.pos, this.playerAngle, this.adsProgress, grip);
+    const recoiledGunPivot = new Vector2(
+      gunPivot.x + Math.cos(this.gunAngle) * -this.gunPushBack,
+      gunPivot.y + Math.sin(this.gunAngle) * -this.gunPushBack
+    );
+    return gunLocalToWorld(
+      recoiledGunPivot,
+      this.gunAngle,
+      combatGrip.offHandX,
+      combatGrip.offHandY
     );
   }
 

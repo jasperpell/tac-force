@@ -1,0 +1,30 @@
+{
+  "id": "m4",
+  "displayName": "M4",
+  "render": {
+    "abovePivot": [-20, -420],
+    "scale": 0.045,
+    "lengthScale": 0.5,
+    "gunLength": 18,
+    "sideAspect": 0.291763684,
+    "sourceWidth": 1200,
+    "sourceHeight": 800
+  },
+  "grip": {
+    "mainHand": [6, 0],
+    "offHandHip": [16, -1],
+    "offHandADS": [16, 0],
+    "pivotHip": [0, 8.5],
+    "pivotADS": [8, 0],
+    "restMainHand": [8, -5],
+    "restOffHand": [12, 5],
+    "restGripLocal": 6
+  },
+  "stats": {
+    "magSize": 30,
+    "reserve": 120,
+    "fireRate": 0.1,
+    "reloadDuration": 2
+  },
+  "hudSlot": 1
+}
