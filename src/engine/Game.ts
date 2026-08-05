@@ -1078,6 +1078,7 @@ export class Game {
         cashes: this.cashes,
         walls: this.walls,
         doorTooltipPositions: this.map.doorTooltipPositions,
+        doorProximityPositions: this.map.doorProximityPositions,
         cameraPos: this.cameraPos,
         cameraZoom: this.cameraZoom,
         muzzleFlashTimer: this.muzzleFlashTimer,

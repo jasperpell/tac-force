@@ -7,6 +7,7 @@ import { soundSystem } from './SoundSystem';
 import { isPointInFOV } from '../entities/Cash';
 import type { Player } from '../entities/Player';
 import type { LargeCabinet } from '../entities/LargeCabinet';
+import { INTERACT_PROXIMITY_FADE_TILES } from './InteractTooltip';
 
 export function getDoorHandlePos(seg: LineSegment): Vector2 {
   const dx = seg.p2.x - seg.p1.x;
@@ -67,6 +68,7 @@ export class Map {
   public doorIsBroken: Record<string, boolean> = {};
   public damagedSpots: DamagedSpot[] = [];
   public doorTooltipPositions: Vector2[] = [];
+  public doorProximityPositions: Vector2[] = [];
 
   constructor(width: number, height: number) {
     const data = MapGenerator.generate(width, height, this.tileSize);
@@ -634,6 +636,29 @@ export class Map {
     largeCabinets: LargeCabinet[] = []
   ) {
     this.doorTooltipPositions = [];
+    this.doorProximityPositions = [];
+
+    const proximityRange = this.tileSize * INTERACT_PROXIMITY_FADE_TILES;
+    let nearestProximityHandle: Vector2 | null = null;
+    let nearestProximityDist = Infinity;
+
+    for (const seg of this.getSegments()) {
+      if (!seg.isDoor || !(seg.doorId || seg.id)) continue;
+
+      const handlePos = getDoorHandlePos(seg);
+      const dist = player.pos.dist(handlePos);
+      if (dist > proximityRange) continue;
+      if (!isPointInFOV(player, handlePos, walls, largeCabinets)) continue;
+
+      if (dist < nearestProximityDist) {
+        nearestProximityDist = dist;
+        nearestProximityHandle = handlePos;
+      }
+    }
+
+    if (nearestProximityHandle) {
+      this.doorProximityPositions.push(nearestProximityHandle);
+    }
 
     const nearest = this.findNearestDoor(player.pos.x, player.pos.y, 20);
     if (!nearest) return;

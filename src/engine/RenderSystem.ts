@@ -9,7 +9,7 @@ import { BloodSplatter } from '../entities/BloodSplatter';
 import { SmallCabinet } from '../entities/SmallCabinet';
 import { LargeCabinet } from '../entities/LargeCabinet';
 import { Cash, VISION_FOV_HALF_ANGLE_DEG } from '../entities/Cash';
-import { drawInteractTooltip } from './InteractTooltip';
+import { drawInteractTooltip, drawInteractProximityCircle } from './InteractTooltip';
 import { Vector2 } from './Vector2';
 import { Raycaster } from './Raycaster';
 import type { LineSegment } from './Raycaster';
@@ -71,6 +71,7 @@ export interface RenderState {
   cashes: Cash[];
   walls: LineSegment[];
   doorTooltipPositions: Vector2[];
+  doorProximityPositions: Vector2[];
   cameraPos: Vector2;
   cameraZoom: number;
   muzzleFlashTimer: number;
@@ -912,11 +913,16 @@ export class RenderSystem {
       pickupHandWorldPos
     );
 
+    for (const pos of state.doorProximityPositions) {
+      drawInteractProximityCircle(ctx, pos, state.player.pos);
+    }
     for (const gun of state.gunDrops) {
+      drawInteractProximityCircle(ctx, gun.pos, state.player.pos);
       gun.drawTooltip(ctx);
     }
     for (const cash of state.cashes) {
       if (cash.isBeingPickedUp) continue;
+      drawInteractProximityCircle(ctx, cash.pos, state.player.pos);
       cash.drawTooltip(ctx);
     }
     for (const pos of state.doorTooltipPositions) {

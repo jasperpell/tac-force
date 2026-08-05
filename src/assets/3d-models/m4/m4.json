@@ -20,7 +20,7 @@
     }
   },
   "render": {
-    "abovePivot": [-20, -420],
+    "abovePivot": [-20, -398],
     "scale": 0.05,
     "lengthScale": 0.5,
     "thicknessScale": 0.5,
@@ -34,7 +34,7 @@
     "offHandHip": [16, -1],
     "offHandADS": [16, 0],
     "pivotHip": [0, 8.5],
-    "pivotADS": [8, 0],
+    "pivotADS": [3, 0],
     "restMainHand": [8, -5],
     "restOffHand": [12, 5],
     "restGripLocal": 6
