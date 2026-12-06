@@ -1,4 +1,4 @@
-# Tactical Shooter
+# Tac Force
 
 A top-down stealth shooter in the browser: move through a procedurally generated facility, stay quiet, and fight when the fog of war gives you away.
 
