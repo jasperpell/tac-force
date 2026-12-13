@@ -103,7 +103,7 @@ Dev mode starts enabled. Press H if you want the grid and accuracy cone gone. Th
 
 ## Third-party assets
 
-The game code in this repository has no license file yet. The assets below keep their own licenses, which a later project license would not replace.
+These assets keep their own licenses. The MIT License for the source code, described under [License](#license), does not replace them.
 
 The in-game rifle sprite is baked from this model:
 
@@ -118,3 +118,9 @@ Full copies of those license notes are in [`src/assets/3d-models/ATTRIBUTION.md`
 `src/assets/casing.svg` and `src/assets/bullet_no_casing.svg` (spent casings and in-flight bullets) carry an SVG Repo export comment. `src/assets/bullet.svg` has the same comment and is not imported. No license for those files is recorded in the repo.
 
 The tab icon (`public/favicon.svg`) is the Vite logo from the Vite React template. `src/assets/hero.png`, `src/assets/react.svg`, `src/assets/vite.svg`, `public/icons.svg`, and `src/App.css` are unused leftovers from that template.
+
+## License
+
+Source code in this repository is licensed under the [MIT License](LICENSE) (Copyright (c) 2026 Aiden Pell). The MIT License applies to that source code only.
+
+Third-party assets under `src/assets/` are governed by their own licenses, documented in [`src/assets/3d-models/ATTRIBUTION.md`](src/assets/3d-models/ATTRIBUTION.md). The pistol model and the sprite baked from it ("Hand Gun" by Danny-firth) are licensed under [CC-BY-NC-4.0](http://creativecommons.org/licenses/by-nc/4.0/) and are non-commercial only.
