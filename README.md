@@ -21,7 +21,7 @@ You spawn at the edge of a new building every run, with an automatic Assault Rif
 - Two weapons, driven by JSON configs: an automatic Assault Rifle (30-round magazine, 120 in reserve) and a semi-automatic Pistol (17-round magazine, 51 in reserve). Aiming down sights slows movement and tightens the pose. Reloads eject a magazine. Shots produce recoil, casings, and debris.
 - Doors, cash, and dropped guns are used with the same interact key. The off hand reaches for a door handle or a stack of bills, and cash can ride on a cabinet if that cabinet is pushed.
 - A React HUD for health, cash, and both weapons. Ammo, health, and money update from game events rather than a polling timer.
-- Dev mode draws a grid, an accuracy cone, and cabinet names. It is on when the page loads.
+- Dev mode draws a grid, an accuracy cone, and cabinet names when enabled.
 
 ## Tech stack
 
@@ -99,7 +99,7 @@ npm run bake-weapons  # re-render weapon PNGs from the glTF sources
 | E | Open a door, pick up cash, or pick up a dropped gun, when the handle or item is in reach and in view |
 | H | Toggle dev mode |
 
-Dev mode starts enabled. Press H if you want the grid and accuracy cone gone. The control list in the top-left does not mention E or the weapon number keys. Those still work.
+Dev mode is off by default. Press H to toggle the debug overlays. The control list in the top-left does not mention E or the weapon number keys. Those still work.
 
 ## Third-party assets
 

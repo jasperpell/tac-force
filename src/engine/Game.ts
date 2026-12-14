@@ -59,7 +59,7 @@ export class Game {
 
   muzzleFlashTimer: number = 0;
   visualRecoil: number = 0;
-  devMode: boolean = true;
+  devMode: boolean = false;
   soundIndicator: SoundIndicator = new SoundIndicator();
 
   private unbindListeners: Array<() => void> = [];
