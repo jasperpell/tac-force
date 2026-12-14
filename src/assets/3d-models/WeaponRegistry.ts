@@ -1,16 +1,16 @@
-import m4Config from './m4/m4.json';
-import glock17Config from './glock_17/glock17.json';
+import assaultRifleConfig from './assault_rifle/assault_rifle.json';
+import pistolConfig from './pistol/pistol.json';
 import type { LoadedWeapon, WeaponConfig, WeaponId } from './types';
 
-// Runtime sprites (Vite-bundled). GLTF sources live under ./glock_17/ etc.
-import m4AboveUrl from '../m4_above.png';
-import m4SideUrl from '../m4_side.png';
-import glock17AboveUrl from '../glock17_above.png';
-import glock17SideUrl from '../glock17_side.png';
+// Runtime sprites (Vite-bundled).
+import assaultRifleAboveUrl from '../assault_rifle_above.png';
+import assaultRifleSideUrl from '../assault_rifle_side.png';
+import pistolAboveUrl from '../pistol_above.png';
+import pistolSideUrl from '../pistol_side.png';
 
 const CONFIGS: Record<WeaponId, WeaponConfig> = {
-  m4: m4Config as WeaponConfig,
-  glock17: glock17Config as WeaponConfig,
+  assault_rifle: assaultRifleConfig as WeaponConfig,
+  pistol: pistolConfig as WeaponConfig,
 };
 
 function loadImage(src: string): Promise<HTMLImageElement> {
@@ -23,8 +23,8 @@ function loadImage(src: string): Promise<HTMLImageElement> {
 }
 
 const IMAGE_SOURCES: Record<WeaponId, { above: string; side: string }> = {
-  m4: { above: m4AboveUrl, side: m4SideUrl },
-  glock17: { above: glock17AboveUrl, side: glock17SideUrl },
+  assault_rifle: { above: assaultRifleAboveUrl, side: assaultRifleSideUrl },
+  pistol: { above: pistolAboveUrl, side: pistolSideUrl },
 };
 
 class WeaponRegistryImpl {
@@ -77,5 +77,5 @@ export const weaponRegistry = new WeaponRegistryImpl();
 export type { LoadedWeapon, WeaponId } from './types';
 
 export function getWeaponIdForSlot(slot: 1 | 2): WeaponId {
-  return slot === 1 ? 'm4' : 'glock17';
+  return slot === 1 ? 'assault_rifle' : 'pistol';
 }

@@ -1501,8 +1501,8 @@
     "extras": {
       "author": "Danny-firth (https://sketchfab.com/Danny-firth)",
       "license": "CC-BY-NC-4.0 (http://creativecommons.org/licenses/by-nc/4.0/)",
-      "source": "https://sketchfab.com/3d-models/hand-gun-8aaf25a14f034014bfc3b83a69ad26be",
-      "title": "Hand Gun"
+      "attribution": "../ATTRIBUTION.md#pistol",
+      "title": "Pistol"
     },
     "generator": "Sketchfab-12.68.0",
     "version": "2.0"
@@ -1547,28 +1547,28 @@
   ],
   "images": [
     {
-      "uri": "textures/Glock_17_Top_Section_baseColor.png"
+      "uri": "textures/pistol_top_baseColor.png"
     },
     {
-      "uri": "textures/Glock_17_Top_Section_metallicRoughness.png"
+      "uri": "textures/pistol_top_metallicRoughness.png"
     },
     {
-      "uri": "textures/Glock_17_Top_Section_normal.png"
+      "uri": "textures/pistol_top_normal.png"
     },
     {
-      "uri": "textures/Glock_17_Bottom_Section_baseColor.png"
+      "uri": "textures/pistol_bottom_baseColor.png"
     },
     {
-      "uri": "textures/Glock_17_Bottom_Section_metallicRoughness.png"
+      "uri": "textures/pistol_bottom_metallicRoughness.png"
     },
     {
-      "uri": "textures/Glock_17_Bottom_Section_normal.png"
+      "uri": "textures/pistol_bottom_normal.png"
     }
   ],
   "materials": [
     {
       "doubleSided": true,
-      "name": "Glock_17_Top_Section",
+      "name": "pistol_top",
       "normalTexture": {
         "index": 2
       },
@@ -1583,7 +1583,7 @@
     },
     {
       "doubleSided": true,
-      "name": "Glock_17_Bottom_Section",
+      "name": "pistol_bottom",
       "normalTexture": {
         "index": 5
       },
@@ -1599,7 +1599,7 @@
   ],
   "meshes": [
     {
-      "name": "Box016_Glock 17 Top Section_0",
+      "name": "Box016_Pistol Top Section_0",
       "primitives": [
         {
           "attributes": {
@@ -1615,7 +1615,7 @@
       ]
     },
     {
-      "name": "Box017_Glock 17 Top Section_0",
+      "name": "Box017_Pistol Top Section_0",
       "primitives": [
         {
           "attributes": {
@@ -1631,7 +1631,7 @@
       ]
     },
     {
-      "name": "Cylinder007_Glock 17 Top Section_0",
+      "name": "Cylinder007_Pistol Top Section_0",
       "primitives": [
         {
           "attributes": {
@@ -1647,7 +1647,7 @@
       ]
     },
     {
-      "name": "Box018_Glock 17 Top Section_0",
+      "name": "Box018_Pistol Top Section_0",
       "primitives": [
         {
           "attributes": {
@@ -1663,7 +1663,7 @@
       ]
     },
     {
-      "name": "Cylinder008_Glock 17 Top Section_0",
+      "name": "Cylinder008_Pistol Top Section_0",
       "primitives": [
         {
           "attributes": {
@@ -1679,7 +1679,7 @@
       ]
     },
     {
-      "name": "Cylinder009_Glock 17 Top Section_0",
+      "name": "Cylinder009_Pistol Top Section_0",
       "primitives": [
         {
           "attributes": {
@@ -1695,7 +1695,7 @@
       ]
     },
     {
-      "name": "Cylinder010_Glock 17 Top Section_0",
+      "name": "Cylinder010_Pistol Top Section_0",
       "primitives": [
         {
           "attributes": {
@@ -1711,7 +1711,7 @@
       ]
     },
     {
-      "name": "Box019_Glock 17 Bottom Section_0",
+      "name": "Box019_Pistol Bottom Section_0",
       "primitives": [
         {
           "attributes": {
@@ -1727,7 +1727,7 @@
       ]
     },
     {
-      "name": "Box020_Glock 17 Top Section_0",
+      "name": "Box020_Pistol Top Section_0",
       "primitives": [
         {
           "attributes": {
@@ -1743,7 +1743,7 @@
       ]
     },
     {
-      "name": "Box021_Glock 17 Top Section_0",
+      "name": "Box021_Pistol Top Section_0",
       "primitives": [
         {
           "attributes": {
@@ -1759,7 +1759,7 @@
       ]
     },
     {
-      "name": "Box022_Glock 17 Top Section_0",
+      "name": "Box022_Pistol Top Section_0",
       "primitives": [
         {
           "attributes": {
@@ -1775,7 +1775,7 @@
       ]
     },
     {
-      "name": "Box023_Glock 17 Bottom Section_0",
+      "name": "Box023_Pistol Bottom Section_0",
       "primitives": [
         {
           "attributes": {
@@ -1791,7 +1791,7 @@
       ]
     },
     {
-      "name": "Box025_Glock 17 Bottom Section_0",
+      "name": "Box025_Pistol Bottom Section_0",
       "primitives": [
         {
           "attributes": {
@@ -1807,7 +1807,7 @@
       ]
     },
     {
-      "name": "Box026_Glock 17 Bottom Section_0",
+      "name": "Box026_Pistol Bottom Section_0",
       "primitives": [
         {
           "attributes": {
@@ -1823,7 +1823,7 @@
       ]
     },
     {
-      "name": "Box027_Glock 17 Bottom Section_0",
+      "name": "Box027_Pistol Bottom Section_0",
       "primitives": [
         {
           "attributes": {
@@ -1839,7 +1839,7 @@
       ]
     },
     {
-      "name": "Box028_Glock 17 Bottom Section_0",
+      "name": "Box028_Pistol Bottom Section_0",
       "primitives": [
         {
           "attributes": {
@@ -1855,7 +1855,7 @@
       ]
     },
     {
-      "name": "Box029_Glock 17 Bottom Section_0",
+      "name": "Box029_Pistol Bottom Section_0",
       "primitives": [
         {
           "attributes": {
@@ -1871,7 +1871,7 @@
       ]
     },
     {
-      "name": "Box030_Glock 17 Top Section_0",
+      "name": "Box030_Pistol Top Section_0",
       "primitives": [
         {
           "attributes": {
@@ -1887,7 +1887,7 @@
       ]
     },
     {
-      "name": "SlideV005_Glock 17 Top Section_0",
+      "name": "SlideV005_Pistol Top Section_0",
       "primitives": [
         {
           "attributes": {
@@ -1903,7 +1903,7 @@
       ]
     },
     {
-      "name": "Box046_Glock 17 Bottom Section_0",
+      "name": "Box046_Pistol Bottom Section_0",
       "primitives": [
         {
           "attributes": {
@@ -2019,7 +2019,7 @@
     },
     {
       "mesh": 0,
-      "name": "Box016_Glock 17 Top Section_0"
+      "name": "Box016_Pistol Top Section_0"
     },
     {
       "children": [
@@ -2047,7 +2047,7 @@
     },
     {
       "mesh": 1,
-      "name": "Box017_Glock 17 Top Section_0"
+      "name": "Box017_Pistol Top Section_0"
     },
     {
       "children": [
@@ -2075,7 +2075,7 @@
     },
     {
       "mesh": 2,
-      "name": "Cylinder007_Glock 17 Top Section_0"
+      "name": "Cylinder007_Pistol Top Section_0"
     },
     {
       "children": [
@@ -2103,7 +2103,7 @@
     },
     {
       "mesh": 3,
-      "name": "Box018_Glock 17 Top Section_0"
+      "name": "Box018_Pistol Top Section_0"
     },
     {
       "children": [
@@ -2131,7 +2131,7 @@
     },
     {
       "mesh": 4,
-      "name": "Cylinder008_Glock 17 Top Section_0"
+      "name": "Cylinder008_Pistol Top Section_0"
     },
     {
       "children": [
@@ -2159,7 +2159,7 @@
     },
     {
       "mesh": 5,
-      "name": "Cylinder009_Glock 17 Top Section_0"
+      "name": "Cylinder009_Pistol Top Section_0"
     },
     {
       "children": [
@@ -2187,7 +2187,7 @@
     },
     {
       "mesh": 6,
-      "name": "Cylinder010_Glock 17 Top Section_0"
+      "name": "Cylinder010_Pistol Top Section_0"
     },
     {
       "children": [
@@ -2215,7 +2215,7 @@
     },
     {
       "mesh": 7,
-      "name": "Box019_Glock 17 Bottom Section_0"
+      "name": "Box019_Pistol Bottom Section_0"
     },
     {
       "children": [
@@ -2243,7 +2243,7 @@
     },
     {
       "mesh": 8,
-      "name": "Box020_Glock 17 Top Section_0"
+      "name": "Box020_Pistol Top Section_0"
     },
     {
       "children": [
@@ -2271,7 +2271,7 @@
     },
     {
       "mesh": 9,
-      "name": "Box021_Glock 17 Top Section_0"
+      "name": "Box021_Pistol Top Section_0"
     },
     {
       "children": [
@@ -2299,7 +2299,7 @@
     },
     {
       "mesh": 10,
-      "name": "Box022_Glock 17 Top Section_0"
+      "name": "Box022_Pistol Top Section_0"
     },
     {
       "children": [
@@ -2327,7 +2327,7 @@
     },
     {
       "mesh": 11,
-      "name": "Box023_Glock 17 Bottom Section_0"
+      "name": "Box023_Pistol Bottom Section_0"
     },
     {
       "children": [
@@ -2355,7 +2355,7 @@
     },
     {
       "mesh": 12,
-      "name": "Box025_Glock 17 Bottom Section_0"
+      "name": "Box025_Pistol Bottom Section_0"
     },
     {
       "children": [
@@ -2383,7 +2383,7 @@
     },
     {
       "mesh": 13,
-      "name": "Box026_Glock 17 Bottom Section_0"
+      "name": "Box026_Pistol Bottom Section_0"
     },
     {
       "children": [
@@ -2411,7 +2411,7 @@
     },
     {
       "mesh": 14,
-      "name": "Box027_Glock 17 Bottom Section_0"
+      "name": "Box027_Pistol Bottom Section_0"
     },
     {
       "children": [
@@ -2439,7 +2439,7 @@
     },
     {
       "mesh": 15,
-      "name": "Box028_Glock 17 Bottom Section_0"
+      "name": "Box028_Pistol Bottom Section_0"
     },
     {
       "children": [
@@ -2467,7 +2467,7 @@
     },
     {
       "mesh": 16,
-      "name": "Box029_Glock 17 Bottom Section_0"
+      "name": "Box029_Pistol Bottom Section_0"
     },
     {
       "children": [
@@ -2495,7 +2495,7 @@
     },
     {
       "mesh": 17,
-      "name": "Box030_Glock 17 Top Section_0"
+      "name": "Box030_Pistol Top Section_0"
     },
     {
       "children": [
@@ -2523,7 +2523,7 @@
     },
     {
       "mesh": 18,
-      "name": "SlideV005_Glock 17 Top Section_0"
+      "name": "SlideV005_Pistol Top Section_0"
     },
     {
       "children": [
@@ -2551,7 +2551,7 @@
     },
     {
       "mesh": 19,
-      "name": "Box046_Glock 17 Bottom Section_0"
+      "name": "Box046_Pistol Bottom Section_0"
     }
   ],
   "samplers": [

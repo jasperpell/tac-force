@@ -2,7 +2,7 @@
 
 A top-down stealth shooter in the browser: move through a procedurally generated facility, stay quiet, and fight when the fog of war gives you away.
 
-You spawn at the edge of a new building every run, with an automatic rifle and a semi-automatic pistol. Walls block sight, gunshots and footsteps carry, and patrolling enemies escalate from idle to investigating to shooting back. There is no mission-complete or game-over screen. Health can fall to zero and play continues. It is a gameplay prototype built around a small custom engine.
+You spawn at the edge of a new building every run, with an automatic Assault Rifle and a semi-automatic Pistol. Walls block sight, gunshots and footsteps carry, and patrolling enemies escalate from idle to investigating to shooting back. There is no mission-complete or game-over screen. Health can fall to zero and play continues. It is a gameplay prototype built around a small custom engine.
 
 ![Spawn room with the field-of-view cone, health bar, and both weapons](docs/screenshots/spawn.png)
 
@@ -18,7 +18,7 @@ You spawn at the edge of a new building every run, with an automatic rifle and a
 - Fog of war from a 160° field of view. Solid walls and tall cabinets block vision. Windows do not. Space you have already seen stays on screen, darkened, instead of turning transparent, and an enemy you lose sight of leaves a dim marker at the last place you saw them.
 - Sound is part of stealth. Footsteps and gunshots raise enemy suspicion. Events you cannot see still flash in the fog, scaled by how loud they are.
 - Up to twelve enemies wander the rooms (a spawn is skipped if no open spot is found). They show a suspicion indicator, investigate noises, and shoot once they are engaged. Killing one drops a rifle and leaves blood splatter.
-- Two weapons, driven by JSON configs: an automatic rifle (30-round magazine, 120 in reserve) and a semi-automatic pistol (17-round magazine, 51 in reserve). Aiming down sights slows movement and tightens the pose. Reloads eject a magazine. Shots produce recoil, casings, and debris.
+- Two weapons, driven by JSON configs: an automatic Assault Rifle (30-round magazine, 120 in reserve) and a semi-automatic Pistol (17-round magazine, 51 in reserve). Aiming down sights slows movement and tightens the pose. Reloads eject a magazine. Shots produce recoil, casings, and debris.
 - Doors, cash, and dropped guns are used with the same interact key. The off hand reaches for a door handle or a stack of bills, and cash can ride on a cabinet if that cabinet is pushed.
 - A React HUD for health, cash, and both weapons. Ammo, health, and money update from game events rather than a polling timer.
 - Dev mode draws a grid, an accuracy cone, and cabinet names. It is on when the page loads.
@@ -95,7 +95,7 @@ npm run bake-weapons  # re-render weapon PNGs from the glTF sources
 | Left mouse | Shoot. The rifle is automatic, the pistol fires once per click |
 | Right mouse | Aim down sights. Movement slows |
 | R | Reload |
-| 1 / 2 | Rifle / pistol |
+| 1 / 2 | Assault Rifle / Pistol |
 | E | Open a door, pick up cash, or pick up a dropped gun, when the handle or item is in reach and in view |
 | H | Toggle dev mode |
 
@@ -105,15 +105,7 @@ Dev mode starts enabled. Press H if you want the grid and accuracy cone gone. Th
 
 These assets keep their own licenses. The MIT License for the source code, described under [License](#license), does not replace them.
 
-The in-game rifle sprite is baked from this model:
-
-> This work is based on "M16 Assault Rifle" (https://sketchfab.com/3d-models/m16-assault-rifle-339d0f7b21024387853dd926a5d51b50) by Mateusz Woliński (https://sketchfab.com/jeandiz) licensed under CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)
-
-The in-game pistol is labeled "Glock 17". The upstream model is titled "Hand Gun":
-
-> This work is based on "Hand Gun" (https://sketchfab.com/3d-models/hand-gun-8aaf25a14f034014bfc3b83a69ad26be) by Danny-firth (https://sketchfab.com/Danny-firth) licensed under CC-BY-NC-4.0 (http://creativecommons.org/licenses/by-nc/4.0/)
-
-Full copies of those license notes are in [`src/assets/3d-models/ATTRIBUTION.md`](src/assets/3d-models/ATTRIBUTION.md). CC-BY-NC-4.0 does not allow commercial use.
+The Assault Rifle and Pistol sprites are baked from third-party models. See [3D model attribution](src/assets/3d-models/ATTRIBUTION.md) for the original credits and license terms. The Pistol model and sprite are non-commercial only.
 
 `src/assets/casing.svg` and `src/assets/bullet_no_casing.svg` (spent casings and in-flight bullets) carry an SVG Repo export comment. `src/assets/bullet.svg` has the same comment and is not imported. No license for those files is recorded in the repo.
 
@@ -123,4 +115,4 @@ The tab icon (`public/favicon.svg`) is the Vite logo from the Vite React templat
 
 Source code in this repository is licensed under the [MIT License](LICENSE) (Copyright (c) 2026 Aiden Pell). The MIT License applies to that source code only.
 
-Third-party assets under `src/assets/` are governed by their own licenses, documented in [`src/assets/3d-models/ATTRIBUTION.md`](src/assets/3d-models/ATTRIBUTION.md). The pistol model and the sprite baked from it ("Hand Gun" by Danny-firth) are licensed under [CC-BY-NC-4.0](http://creativecommons.org/licenses/by-nc/4.0/) and are non-commercial only.
+Third-party assets under `src/assets/` are governed by their own licenses, documented in [`src/assets/3d-models/ATTRIBUTION.md`](src/assets/3d-models/ATTRIBUTION.md). The pistol model and the sprite baked from it are licensed under [CC-BY-NC-4.0](http://creativecommons.org/licenses/by-nc/4.0/) and are non-commercial only.

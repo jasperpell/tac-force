@@ -25,10 +25,10 @@ export class Player {
   // Weapon state
   activeWeaponSlot: 1 | 2 = 1;
   private weaponStates: Record<WeaponId, { ammo: number; reserve: number }> = {
-    m4: { ammo: 30, reserve: 120 },
-    glock17: { ammo: 17, reserve: 51 },
+    assault_rifle: { ammo: 30, reserve: 120 },
+    pistol: { ammo: 17, reserve: 51 },
   };
-  hasM4: boolean = true;
+  hasAssaultRifle: boolean = true;
   ammo: number = 30;
   maxAmmo: number = 30;
   reserveAmmo: number = 120;
@@ -362,7 +362,7 @@ export class Player {
       this.currentSway = Math.random() * 2 - 1;
       this.gunAngle = this.baseGunAngle + this.currentSway * currentAccuracyAngle;
 
-      const isPistol = this.equippedWeaponId === 'glock17';
+      const isPistol = this.equippedWeaponId === 'pistol';
       soundSystem.playGunshot(this.getGunTipPos(), this.pos, false, isPistol ? 'pistol' : 'rifle');
 
       eventBus.emit('weapon:ammoChanged', {
@@ -383,11 +383,11 @@ export class Player {
     }
   }
 
-  pickupDroppedM4(): void {
-    if (this.hasM4) {
+  pickupDroppedAssaultRifle(): void {
+    if (this.hasAssaultRifle) {
       this.reserveAmmo += 60;
     } else {
-      this.hasM4 = true;
+      this.hasAssaultRifle = true;
       this.ammo = this.maxAmmo;
       this.reserveAmmo = 60;
     }

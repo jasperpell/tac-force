@@ -96,4 +96,4 @@ export interface LoadedWeapon {
   sideImage: HTMLImageElement;
 }
 
-export type WeaponId = 'm4' | 'glock17';
+export type WeaponId = 'assault_rifle' | 'pistol';

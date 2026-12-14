@@ -4,8 +4,8 @@
 
 | Path | Purpose |
 |------|---------|
-| `glock_17/glock17.json` | Glock 17 weapon config + GLTF source (used by `npm run bake-weapons`) |
-| `m4/m4.json` | M4 weapon config + GLTF source |
+| `pistol/pistol.json` | Pistol weapon config, next to its GLTF source |
+| `assault_rifle/assault_rifle.json` | Assault Rifle weapon config, next to its GLTF source |
 | `WeaponRegistry.ts` | Loads configs + runtime sprites at game start |
 | `types.ts` | Shared weapon types |
 
@@ -13,10 +13,10 @@ Baked runtime sprites live in [`../`](../):
 
 | Path | Purpose |
 |------|---------|
-| `glock17_above.png`, `glock17_side.png` | Baked PNGs from GLTF configs |
-| `m4_above.png`, `m4_side.png` | Baked PNGs from GLTF configs |
+| `pistol_above.png`, `pistol_side.png` | Baked PNGs from the Pistol config |
+| `assault_rifle_above.png`, `assault_rifle_side.png` | Baked PNGs from the Assault Rifle config |
 
-Magazine SVGs (`m4_magazine.svg`, `m4_magazine_loaded.svg`) remain SVG-only.
+Magazine SVGs (`assault_rifle_magazine.svg`, `assault_rifle_magazine_loaded.svg`) remain SVG-only.
 
 ## Adding a GLTF weapon
 

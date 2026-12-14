@@ -2,18 +2,19 @@ import { useEffect, useState } from 'react';
 import { Game } from '../engine/Game';
 import { eventBus } from '../engine/EventBus';
 import { soundSystem } from '../engine/SoundSystem';
-import m4Icon from '../assets/m4_side.png';
-import glock17Icon from '../assets/glock17_side.png';
-import glock17Config from '../assets/3d-models/glock_17/glock17.json';
+import assaultRifleIcon from '../assets/assault_rifle_side.png';
+import pistolIcon from '../assets/pistol_side.png';
+import assaultRifleConfig from '../assets/3d-models/assault_rifle/assault_rifle.json';
+import pistolConfig from '../assets/3d-models/pistol/pistol.json';
 import { DollarSign } from 'lucide-react';
 
 export function HUD({ gameRef }: { gameRef: React.MutableRefObject<Game | null> }) {
   const [ammo, setAmmo] = useState(30);
   const [maxAmmo, setMaxAmmo] = useState(30);
   const [reserve, setReserve] = useState(120);
-  const [glock17Ammo, setGlock17Ammo] = useState(17);
-  const [glock17MaxAmmo, setGlock17MaxAmmo] = useState(17);
-  const [glock17Reserve, setGlock17Reserve] = useState(51);
+  const [pistolAmmo, setPistolAmmo] = useState(17);
+  const [pistolMaxAmmo, setPistolMaxAmmo] = useState(17);
+  const [pistolReserve, setPistolReserve] = useState(51);
   const [isReloading, setIsReloading] = useState(false);
   const [reloadDuration, setReloadDuration] = useState(2);
   const [activeWeapon, setActiveWeapon] = useState<1 | 2>(1);
@@ -24,14 +25,14 @@ export function HUD({ gameRef }: { gameRef: React.MutableRefObject<Game | null> 
   const syncWeaponAmmoFromGame = () => {
     const player = gameRef.current?.player;
     if (!player) return;
-    const m4 = player.getWeaponAmmo('m4');
-    const glock17 = player.getWeaponAmmo('glock17');
-    setAmmo(m4.ammo);
-    setMaxAmmo(m4.maxAmmo);
-    setReserve(m4.reserve);
-    setGlock17Ammo(glock17.ammo);
-    setGlock17MaxAmmo(glock17.maxAmmo);
-    setGlock17Reserve(glock17.reserve);
+    const assaultRifle = player.getWeaponAmmo('assault_rifle');
+    const pistol = player.getWeaponAmmo('pistol');
+    setAmmo(assaultRifle.ammo);
+    setMaxAmmo(assaultRifle.maxAmmo);
+    setReserve(assaultRifle.reserve);
+    setPistolAmmo(pistol.ammo);
+    setPistolMaxAmmo(pistol.maxAmmo);
+    setPistolReserve(pistol.reserve);
     setActiveWeapon(player.activeWeaponSlot);
   };
 
@@ -93,13 +94,13 @@ export function HUD({ gameRef }: { gameRef: React.MutableRefObject<Game | null> 
   const displayPercent = isReloading && activeWeapon === 1 ? targetPercent : currentPercent;
   const transitionDuration = isReloading && activeWeapon === 1 ? `${reloadDuration}s` : '0.15s';
 
-  const glock17CurrentPercent =
-    glock17MaxAmmo > 0 ? Math.max(0, Math.min(1, glock17Ammo / glock17MaxAmmo)) : 0;
-  const glock17TargetAmmo = glock17Ammo + Math.min(glock17MaxAmmo - glock17Ammo, glock17Reserve);
-  const glock17TargetPercent = glock17MaxAmmo > 0 ? glock17TargetAmmo / glock17MaxAmmo : 0;
-  const glock17DisplayPercent =
-    isReloading && activeWeapon === 2 ? glock17TargetPercent : glock17CurrentPercent;
-  const glock17TransitionDuration =
+  const pistolCurrentPercent =
+    pistolMaxAmmo > 0 ? Math.max(0, Math.min(1, pistolAmmo / pistolMaxAmmo)) : 0;
+  const pistolTargetAmmo = pistolAmmo + Math.min(pistolMaxAmmo - pistolAmmo, pistolReserve);
+  const pistolTargetPercent = pistolMaxAmmo > 0 ? pistolTargetAmmo / pistolMaxAmmo : 0;
+  const pistolDisplayPercent =
+    isReloading && activeWeapon === 2 ? pistolTargetPercent : pistolCurrentPercent;
+  const pistolTransitionDuration =
     isReloading && activeWeapon === 2 ? `${reloadDuration}s` : '0.15s';
 
   const renderWeaponBox = (
@@ -201,16 +202,25 @@ export function HUD({ gameRef }: { gameRef: React.MutableRefObject<Game | null> 
       </div>
 
       <div className="hud-bottom-right">
-        {renderWeaponBox('M4', 1, activeWeapon === 1, ammo, reserve, displayPercent, transitionDuration, m4Icon)}
         {renderWeaponBox(
-          glock17Config.displayName,
+          assaultRifleConfig.displayName,
+          1,
+          activeWeapon === 1,
+          ammo,
+          reserve,
+          displayPercent,
+          transitionDuration,
+          assaultRifleIcon
+        )}
+        {renderWeaponBox(
+          pistolConfig.displayName,
           2,
           activeWeapon === 2,
-          glock17Ammo,
-          glock17Reserve,
-          glock17DisplayPercent,
-          glock17TransitionDuration,
-          glock17Icon
+          pistolAmmo,
+          pistolReserve,
+          pistolDisplayPercent,
+          pistolTransitionDuration,
+          pistolIcon
         )}
       </div>
     </div>

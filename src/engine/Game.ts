@@ -6,8 +6,8 @@ import { Casing } from '../entities/Casing';
 import { Vector2 } from './Vector2';
 import { Raycaster } from './Raycaster';
 import type { LineSegment } from './Raycaster';
-import m4MagSvgUrl from '../assets/m4_magazine.svg';
-import m4MagLoadedSvgUrl from '../assets/m4_magazine_loaded.svg';
+import rifleMagazineUrl from '../assets/assault_rifle_magazine.svg';
+import rifleLoadedMagazineUrl from '../assets/assault_rifle_magazine_loaded.svg';
 import casingSvgUrl from '../assets/casing.svg';
 import { MagazineDrop } from '../entities/MagazineDrop';
 import { GunDrop } from '../entities/GunDrop';
@@ -47,8 +47,8 @@ export class Game {
   gameLoop: GameLoop;
   renderSystem: RenderSystem;
 
-  m4MagImage: HTMLImageElement;
-  m4MagLoadedImage: HTMLImageElement;
+  rifleMagazineImage: HTMLImageElement;
+  rifleLoadedMagazineImage: HTMLImageElement;
   casingImage: HTMLImageElement;
 
   weaponsReady: Promise<void>;
@@ -83,10 +83,10 @@ export class Game {
       (alpha) => this.render(alpha)
     );
 
-    this.m4MagImage = new Image();
-    this.m4MagImage.src = m4MagSvgUrl;
-    this.m4MagLoadedImage = new Image();
-    this.m4MagLoadedImage.src = m4MagLoadedSvgUrl;
+    this.rifleMagazineImage = new Image();
+    this.rifleMagazineImage.src = rifleMagazineUrl;
+    this.rifleLoadedMagazineImage = new Image();
+    this.rifleLoadedMagazineImage.src = rifleLoadedMagazineUrl;
     this.casingImage = new Image();
     this.casingImage.src = casingSvgUrl;
     this.weaponsReady = weaponRegistry.whenReady();
@@ -313,7 +313,7 @@ export class Game {
     const dropSpeed = 80 + Math.random() * 40;
     const dropVel = new Vector2(Math.cos(dropAngle), Math.sin(dropAngle)).mul(dropSpeed);
 
-    const dropImage = wasEmpty ? this.m4MagImage : this.m4MagLoadedImage;
+    const dropImage = wasEmpty ? this.rifleMagazineImage : this.rifleLoadedMagazineImage;
     this.magazines.push(new MagazineDrop(new Vector2(magOriginX, magOriginY), dropVel, dropImage));
 
     soundSystem.playMagDrop(new Vector2(magOriginX, magOriginY), this.player.pos, 0.4, emitIndicator);
@@ -825,7 +825,7 @@ export class Game {
       if (enemy.isDead && !enemy.hasDroppedGun) {
         enemy.hasDroppedGun = true;
         this.spawnBloodAround(enemy.pos, enemy.radius, 1.4);
-        this.gunDrops.push(new GunDrop(enemy.pos.clone(), weaponRegistry.get('m4')));
+        this.gunDrops.push(new GunDrop(enemy.pos.clone(), weaponRegistry.get('assault_rifle')));
       }
 
       if (isPointInFOV(this.player, enemy.pos, this.walls, this.largeCabinets)) {
@@ -846,7 +846,7 @@ export class Game {
     }
 
     if (itemReached && this.pendingPickupGun) {
-      this.player.pickupDroppedM4();
+      this.player.pickupDroppedAssaultRifle();
       this.gunDrops = this.gunDrops.filter((gun) => gun !== this.pendingPickupGun);
       this.pendingPickupGun = null;
       const handPos = this.player.getPickupHandWorldPos();
@@ -1087,7 +1087,7 @@ export class Game {
         accuracyAngle: this.getAccuracyAngle(),
         soundFlashes: this.soundIndicator.flashes,
         playerWeapon: weaponRegistry.get(this.player.equippedWeaponId),
-        enemyWeapon: weaponRegistry.get('m4'),
+        enemyWeapon: weaponRegistry.get('assault_rifle'),
       },
       alpha
     );

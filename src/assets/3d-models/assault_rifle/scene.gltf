@@ -991,8 +991,8 @@
     "extras": {
       "author": "Mateusz Woliński (https://sketchfab.com/jeandiz)",
       "license": "CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)",
-      "source": "https://sketchfab.com/3d-models/m16-assault-rifle-339d0f7b21024387853dd926a5d51b50",
-      "title": "M16 Assault Rifle"
+      "attribution": "../ATTRIBUTION.md#assault-rifle",
+      "title": "Assault Rifle"
     },
     "generator": "Sketchfab-16.62.0",
     "version": "2.0"
@@ -1037,19 +1037,19 @@
   ],
   "images": [
     {
-      "uri": "textures/M16A3_baseColor.png"
+      "uri": "textures/assault_rifle_baseColor.png"
     },
     {
-      "uri": "textures/M16A3_metallicRoughness.png"
+      "uri": "textures/assault_rifle_metallicRoughness.png"
     },
     {
-      "uri": "textures/M16A3_normal.png"
+      "uri": "textures/assault_rifle_normal.png"
     }
   ],
   "materials": [
     {
       "doubleSided": true,
-      "name": "M16A3",
+      "name": "ASSAULT_RIFLE",
       "normalTexture": {
         "index": 2
       },
@@ -1069,7 +1069,7 @@
   ],
   "meshes": [
     {
-      "name": "BODY_M16A3_0",
+      "name": "BODY_ASSAULT_RIFLE_0",
       "primitives": [
         {
           "attributes": {
@@ -1089,7 +1089,7 @@
       ]
     },
     {
-      "name": "BOLT CARRIER_M16A3_0",
+      "name": "BOLT CARRIER_ASSAULT_RIFLE_0",
       "primitives": [
         {
           "attributes": {
@@ -1105,7 +1105,7 @@
       ]
     },
     {
-      "name": "DUST COVER_M16A3_0",
+      "name": "DUST COVER_ASSAULT_RIFLE_0",
       "primitives": [
         {
           "attributes": {
@@ -1121,7 +1121,7 @@
       ]
     },
     {
-      "name": "RAIL_M16A3_0",
+      "name": "RAIL_ASSAULT_RIFLE_0",
       "primitives": [
         {
           "attributes": {
@@ -1141,7 +1141,7 @@
       ]
     },
     {
-      "name": "MAGAZINE_M16A3_0",
+      "name": "MAGAZINE_ASSAULT_RIFLE_0",
       "primitives": [
         {
           "attributes": {
@@ -1157,7 +1157,7 @@
       ]
     },
     {
-      "name": "FRONT SIGHT_M16A3_0",
+      "name": "FRONT SIGHT_ASSAULT_RIFLE_0",
       "primitives": [
         {
           "attributes": {
@@ -1173,7 +1173,7 @@
       ]
     },
     {
-      "name": "BARREL_M16A3_0",
+      "name": "BARREL_ASSAULT_RIFLE_0",
       "primitives": [
         {
           "attributes": {
@@ -1189,7 +1189,7 @@
       ]
     },
     {
-      "name": "REAR SIGHT_M16A3_0",
+      "name": "REAR SIGHT_ASSAULT_RIFLE_0",
       "primitives": [
         {
           "attributes": {
@@ -1205,7 +1205,7 @@
       ]
     },
     {
-      "name": "PISTOL GRIP_M16A3_0",
+      "name": "PISTOL GRIP_ASSAULT_RIFLE_0",
       "primitives": [
         {
           "attributes": {
@@ -1225,7 +1225,7 @@
       ]
     },
     {
-      "name": "CHANRIGN HANDLE_M16A3_0",
+      "name": "CHANRIGN HANDLE_ASSAULT_RIFLE_0",
       "primitives": [
         {
           "attributes": {
@@ -1335,7 +1335,7 @@
     },
     {
       "mesh": 0,
-      "name": "BODY_M16A3_0"
+      "name": "BODY_ASSAULT_RIFLE_0"
     },
     {
       "children": [
@@ -1363,7 +1363,7 @@
     },
     {
       "mesh": 1,
-      "name": "BOLT CARRIER_M16A3_0"
+      "name": "BOLT CARRIER_ASSAULT_RIFLE_0"
     },
     {
       "children": [
@@ -1391,7 +1391,7 @@
     },
     {
       "mesh": 2,
-      "name": "DUST COVER_M16A3_0"
+      "name": "DUST COVER_ASSAULT_RIFLE_0"
     },
     {
       "children": [
@@ -1419,7 +1419,7 @@
     },
     {
       "mesh": 3,
-      "name": "RAIL_M16A3_0"
+      "name": "RAIL_ASSAULT_RIFLE_0"
     },
     {
       "children": [
@@ -1447,7 +1447,7 @@
     },
     {
       "mesh": 4,
-      "name": "MAGAZINE_M16A3_0"
+      "name": "MAGAZINE_ASSAULT_RIFLE_0"
     },
     {
       "children": [
@@ -1475,7 +1475,7 @@
     },
     {
       "mesh": 5,
-      "name": "FRONT SIGHT_M16A3_0"
+      "name": "FRONT SIGHT_ASSAULT_RIFLE_0"
     },
     {
       "children": [
@@ -1503,7 +1503,7 @@
     },
     {
       "mesh": 6,
-      "name": "BARREL_M16A3_0"
+      "name": "BARREL_ASSAULT_RIFLE_0"
     },
     {
       "children": [
@@ -1531,7 +1531,7 @@
     },
     {
       "mesh": 7,
-      "name": "REAR SIGHT_M16A3_0"
+      "name": "REAR SIGHT_ASSAULT_RIFLE_0"
     },
     {
       "children": [
@@ -1559,7 +1559,7 @@
     },
     {
       "mesh": 8,
-      "name": "PISTOL GRIP_M16A3_0"
+      "name": "PISTOL GRIP_ASSAULT_RIFLE_0"
     },
     {
       "children": [
@@ -1587,7 +1587,7 @@
     },
     {
       "mesh": 9,
-      "name": "CHANRIGN HANDLE_M16A3_0"
+      "name": "CHANRIGN HANDLE_ASSAULT_RIFLE_0"
     }
   ],
   "samplers": [

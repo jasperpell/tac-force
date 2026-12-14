@@ -1,6 +1,6 @@
 {
-  "id": "glock17",
-  "displayName": "Glock 17",
+  "id": "pistol",
+  "displayName": "Pistol",
   "model": "scene.gltf",
   "modelRotation": 3.141592653589793,
   "views": {

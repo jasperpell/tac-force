@@ -1,0 +1,5 @@
+Assault Rifle model by Mateusz Woliński (https://sketchfab.com/jeandiz).
+Licensed under CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/).
+Author must be credited. Commercial use is allowed.
+
+See ../ATTRIBUTION.md#assault-rifle for the original model title, source, and credit.

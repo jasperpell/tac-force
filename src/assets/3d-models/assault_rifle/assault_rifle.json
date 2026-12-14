@@ -1,6 +1,6 @@
 {
-  "id": "m4",
-  "displayName": "M4",
+  "id": "assault_rifle",
+  "displayName": "Assault Rifle",
   "model": "scene.gltf",
   "modelRotation": 3.141592653589793,
   "views": {
