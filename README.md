@@ -103,16 +103,14 @@ Dev mode is off by default. Press H to toggle the debug overlays. The control li
 
 ## Third-party assets
 
-These assets keep their own licenses. The MIT License for the source code, described under [License](#license), does not replace them.
+These assets keep their own licenses. The MIT License described under [License](#license) does not replace them.
 
 The Assault Rifle and Pistol sprites are baked from third-party models. See [3D model attribution](src/assets/3d-models/ATTRIBUTION.md) for the original credits and license terms. The Pistol model and sprite are non-commercial only.
-
-`src/assets/casing.svg` and `src/assets/bullet_no_casing.svg` (spent casings and in-flight bullets) carry an SVG Repo export comment. `src/assets/bullet.svg` has the same comment and is not imported. No license for those files is recorded in the repo.
 
 The tab icon (`public/favicon.svg`) is the Vite logo from the Vite React template. `src/assets/hero.png`, `src/assets/react.svg`, `src/assets/vite.svg`, `public/icons.svg`, and `src/App.css` are unused leftovers from that template.
 
 ## License
 
-Source code in this repository is licensed under the [MIT License](LICENSE) (Copyright (c) 2026 Aiden Pell). The MIT License applies to that source code only.
+The source code and original [spent casing](src/assets/casing.svg) and [in-flight bullet](src/assets/bullet_no_casing.svg) sprites are licensed under the [MIT License](LICENSE) (Copyright (c) 2026 Aiden Pell).
 
 Third-party assets under `src/assets/` are governed by their own licenses, documented in [`src/assets/3d-models/ATTRIBUTION.md`](src/assets/3d-models/ATTRIBUTION.md). The pistol model and the sprite baked from it are licensed under [CC-BY-NC-4.0](http://creativecommons.org/licenses/by-nc/4.0/) and are non-commercial only.

@@ -22,7 +22,8 @@ SOFTWARE.
 
 Scope
 
-The MIT License above applies to the source code in this repository only.
+The MIT License above applies to the source code and these original sprites:
+src/assets/bullet_no_casing.svg and src/assets/casing.svg.
 
 Third-party assets under src/assets/ are not covered by the MIT License. They
 are governed by their own licenses, as documented in

@@ -1,26 +1,12 @@
-<?xml version="1.0" ?>
-<!-- Uploaded to: SVG Repo, www.svgrepo.com, Generator: SVG Repo Mixer Tools -->
-<svg width="800px" height="800px" viewBox="0 0 64 64" id="Layer_1" version="1.1" xml:space="preserve" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
-<style type="text/css">
-	.st0{fill:#B4E6DD;}
-	.st1{fill:#80D4C4;}
-	.st2{fill:#D2F0EA;}
-	.st3{fill:#FFFFFF;}
-	.st4{fill:#FBD872;}
-	.st5{fill:#DB7767;}
-	.st6{fill:#F38E7A;}
-	.st7{fill:#F6AF62;}
-	.st8{fill:#32A48E;}
-	.st9{fill:#A38FD8;}
-	.st10{fill:#7C64BD;}
-	.st11{fill:#EAA157;}
-	.st12{fill:#9681CF;}
-	.st13{fill:#F9C46A;}
-	.st14{fill:#CE6B61;}
-</style>
-<g>
-<g transform="translate(7.92, 0)">
-<path class="st7" d="M27.85,25.27h-7.54c0-16,3.77-17.27,3.77-17.27S27.85,9.27,27.85,25.27z"/>
-</g>
-</g>
+<!-- SPDX-License-Identifier: MIT -->
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
+  <defs>
+    <linearGradient id="copper">
+      <stop stop-color="#a55630"/>
+      <stop offset=".45" stop-color="#ffd39a"/>
+      <stop offset="1" stop-color="#c27843"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#copper)" d="M32 7c2 2 4.5 6.5 4.5 11v6l-1 2h-7l-1-2v-6C27.5 13.5 30 9 32 7Z"/>
+  <path fill="#9b5738" d="M27.5 22h9v1.5h-9z"/>
 </svg>
