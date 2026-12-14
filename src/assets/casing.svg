@@ -1,29 +1,14 @@
-<?xml version="1.0" ?>
-<!-- Uploaded to: SVG Repo, www.svgrepo.com, Generator: SVG Repo Mixer Tools -->
-<svg width="800px" height="800px" viewBox="0 0 64 64" id="Layer_1" version="1.1" xml:space="preserve" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
-<style type="text/css">
-	.st0{fill:#B4E6DD;}
-	.st1{fill:#80D4C4;}
-	.st2{fill:#D2F0EA;}
-	.st3{fill:#FFFFFF;}
-	.st4{fill:#FBD872;}
-	.st5{fill:#DB7767;}
-	.st6{fill:#F38E7A;}
-	.st7{fill:#F6AF62;}
-	.st8{fill:#32A48E;}
-	.st9{fill:#A38FD8;}
-	.st10{fill:#7C64BD;}
-	.st11{fill:#EAA157;}
-	.st12{fill:#9681CF;}
-	.st13{fill:#F9C46A;}
-	.st14{fill:#CE6B61;}
-</style>
-<g>
-<g transform="translate(7.92, 0)">
-<rect class="st4" height="18.62" width="9.44" x="19.36" y="32.99"/>
-<polygon class="st7" points="27.95,30.33 20.21,30.33 19.36,32.99 28.8,32.99   "/>
-<rect class="st7" height="2.23" width="8.58" x="19.79" y="51.61"/>
-<rect class="st4" height="2.16" width="9.44" x="19.36" y="53.84"/>
-</g>
-</g>
+<!-- SPDX-License-Identifier: MIT -->
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
+  <defs>
+    <linearGradient id="brass">
+      <stop stop-color="#9e672a"/>
+      <stop offset=".4" stop-color="#ffe18c"/>
+      <stop offset="1" stop-color="#ba8b40"/>
+    </linearGradient>
+  </defs>
+  <rect x="27" y="30" width="10" height="25" rx="1.5" fill="url(#brass)"/>
+  <path fill="#765021" d="M28 31h8v2.5h-8z"/>
+  <path fill="#9e672a" d="M27 50h10v2h-10z"/>
+  <rect x="26" y="53" width="12" height="3" rx="1" fill="url(#brass)"/>
 </svg>
