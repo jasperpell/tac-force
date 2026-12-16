@@ -86,6 +86,14 @@ npm run bake-weapons  # re-render weapon PNGs from the glTF sources
 
 `bake-weapons` needs the native `canvas` and `gl` packages. You do not need it to play. The PNGs it writes are already committed under `src/assets/`.
 
+### Publishing to the portfolio site
+
+The portfolio site serves the production build at `/tac-force/`. Asset URLs have to start with that path, so the publish workflow builds with `--base=/tac-force/`. A build whose `index.html` points at `/assets/` is rejected and is not copied to the site.
+
+`.github/workflows/publish-tac-force.yml` runs on every push to `main` and from a manual run. The build job runs `npm ci`, `npm run build -- --base=/tac-force/`, and `node scripts/write-third-party-notices.mjs`. That script writes `dist/third-party-notices.txt` from the production dependency licenses. The `public/` directory does not contain it. The publish job replaces only `public/tac-force/` on the site, deletes stale hashed files, and skips the commit when nothing changed. It does not touch the resume PDF, the preview image, or any other site file. A failed build never reaches that job.
+
+Publishing needs a `SITE_DEPLOY_KEY` Actions secret in this repository: the private half of a write-enabled deploy key on the site. The workflow does not publish until that secret exists.
+
 ### Controls
 
 | Input | Action |
