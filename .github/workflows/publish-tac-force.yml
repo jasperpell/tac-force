@@ -1,0 +1,136 @@
+name: Publish Tac Force to site
+
+# The site serves this game at https://jasperpell.com/tac-force/.
+# Vite's base has to be /tac-force/ or index.html requests /assets/ and those
+# files 404. Node 22 satisfies Vite 8 (^20.19.0 or >=22.12.0).
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-tac-force-to-site
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Build for /tac-force/
+        run: npm run build -- --base=/tac-force/
+      - name: Write third-party notices into the build
+        env:
+          SOURCE_SHA: ${{ github.sha }}
+        run: node scripts/write-third-party-notices.mjs
+      - name: Require a non-empty site build
+        run: |
+          set -euo pipefail
+          test -s dist/index.html
+          test -s dist/third-party-notices.txt
+          grep -q '/tac-force/' dist/index.html
+          if grep -Eq '(src|href)="/assets/' dist/index.html; then
+            echo "::error::Asset URLs are rooted at /assets/ instead of /tac-force/."
+            exit 1
+          fi
+          find dist/assets -type f ! -empty | grep -q .
+          node --input-type=module <<'EOF'
+          import { existsSync, readFileSync, readdirSync } from 'node:fs';
+          import { join } from 'node:path';
+          const textFiles = ['dist/index.html', ...readdirSync('dist/assets').filter((name) => /\.(html|css|js|svg|txt)$/.test(name)).map((name) => join('dist/assets', name))];
+          const files = textFiles;
+          const text = files.map((file) => readFileSync(file, 'utf8')).join('\n');
+          const missing = [];
+          for (const match of text.matchAll(/\/tac-force\/[^"'`)\s]+/g)) {
+            const rel = match[0].replace(/^\/tac-force\//, 'dist/');
+            if (!existsSync(rel)) missing.push(match[0]);
+          }
+          if (missing.length) {
+            console.error('::error::Build references files that were not emitted:', [...new Set(missing)].join(', '));
+            process.exit(1);
+          }
+          EOF
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tac-force
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check out the site with its dedicated deploy key
+        uses: actions/checkout@v4
+        with:
+          repository: jasperpell/Bagginsite
+          ref: main
+          ssh-key: ${{ secrets.SITE_DEPLOY_KEY }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: tac-force
+          path: ${{ runner.temp }}/tac-force
+      - name: Replace public/tac-force only
+        env:
+          SOURCE_SHA: ${{ github.sha }}
+          SOURCE_REPO: ${{ github.repository }}
+          ARTIFACT: ${{ runner.temp }}/tac-force
+        run: |
+          set -euo pipefail
+          if [ -f "$ARTIFACT/index.html" ]; then
+            BUILD="$ARTIFACT"
+          elif [ -f "$ARTIFACT/dist/index.html" ]; then
+            BUILD="$ARTIFACT/dist"
+          else
+            echo "::error::Tac Force artifact has no index.html, so nothing was published."
+            exit 1
+          fi
+          test -s "$BUILD/index.html"
+          test -s "$BUILD/third-party-notices.txt"
+          grep -q '/tac-force/' "$BUILD/index.html"
+          if grep -Eq '(src|href)="/assets/' "$BUILD/index.html"; then
+            echo "::error::Refusing to publish a build whose assets are not under /tac-force/."
+            exit 1
+          fi
+          find "$BUILD/assets" -type f ! -empty | grep -q .
+
+          rm -rf public/tac-force
+          mkdir -p public/tac-force
+          cp -a "$BUILD/." public/tac-force/
+          test -s public/tac-force/index.html
+          grep -q '/tac-force/' public/tac-force/index.html
+          test -s public/tac-force/third-party-notices.txt
+          find public/tac-force/assets -type f ! -empty | grep -q .
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A -- public/tac-force
+          if git diff --cached --quiet; then
+            echo "The site already has this Tac Force build."
+            exit 0
+          fi
+          git commit -m "Update Tac Force from ${SOURCE_REPO}@${SOURCE_SHA:0:7}"
+          set +e
+          for attempt in 1 2 3; do
+            if git push origin HEAD:main; then
+              exit 0
+            fi
+            git pull --rebase origin main
+          done
+          echo "::error::Could not push the Tac Force update to the site."
+          exit 1
