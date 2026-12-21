@@ -19,15 +19,3 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
-
-Scope
-
-The MIT License above applies to the source code and these original sprites:
-src/assets/bullet_no_casing.svg and src/assets/casing.svg.
-
-Third-party assets under src/assets/ are not covered by the MIT License. They
-are governed by their own licenses, as documented in
-src/assets/3d-models/ATTRIBUTION.md.
-
-The pistol model and the sprite baked from it are licensed under CC-BY-NC-4.0
-(http://creativecommons.org/licenses/by-nc/4.0/) and are non-commercial only.
