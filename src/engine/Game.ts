@@ -22,6 +22,7 @@ import { InputManager } from './InputManager';
 import { GameLoop } from './GameLoop';
 import { RenderSystem } from './RenderSystem';
 import { SoundIndicator } from './SoundIndicator';
+import { Pathfinder } from './Pathfinder';
 import { weaponRegistry } from '../assets/3d-models/WeaponRegistry';
 import { getWeaponGrip, gunPivotWorld } from '../assets/3d-models/gripPose';
 
@@ -223,7 +224,11 @@ export class Game {
           run: () => {
             const approachPos = getDoorApproachPos(nearestDoor.seg, this.player.pos);
             const handlePosAtStart = getDoorHandlePos(nearestDoor.seg);
-            return this.player.startDoorAnimation(nearestDoor.doorId, approachPos, handlePosAtStart);
+            if (!this.player.startDoorAnimation(nearestDoor.doorId, approachPos, handlePosAtStart)) {
+              return false;
+            }
+            this.alertEnemies(handlePosAtStart, 95, 0.14);
+            return true;
           },
         });
       }
@@ -272,6 +277,7 @@ export class Game {
     const approachPos = getDoorApproachPos(nearest.seg, this.player.pos);
     const handlePosAtStart = getDoorHandlePos(nearest.seg);
     if (!this.player.startDoorAnimation(nearest.doorId, approachPos, handlePosAtStart)) return false;
+    this.alertEnemies(handlePosAtStart, 95, 0.14);
     return true;
   }
 
@@ -377,7 +383,9 @@ export class Game {
     for (const enemy of this.enemies) {
       if (enemy.isDead) continue;
       if (enemy.pos.dist(pos) <= radius) {
-        enemy.alertToGunshot(pos);
+        const wallCount = Pathfinder.countObstructingWalls(pos, enemy.pos, this.walls);
+        const bump = wallCount === 0 ? 0.5 : wallCount === 1 ? 0.35 : 0.2;
+        enemy.alertToGunshot(pos, bump);
       }
     }
   }
@@ -743,10 +751,12 @@ export class Game {
         if (totalLen <= lengthThreshold) {
           detachedChunks = this.map.shatterWindow(baseId);
           soundSystem.playGlassShatter(hitPos, listenerPos, emitIndicator);
+          this.alertEnemies(hitPos, 340, 0.45);
         } else {
           const res = this.map.breakWallChunk(closestWall, hitPos, 2);
           detachedChunks = res.detachedChunks;
           soundSystem.playGlassCrack(hitPos, listenerPos, emitIndicator);
+          this.alertEnemies(hitPos, 180, 0.25);
         }
       } else {
         const res = this.map.damageWallOrDoorSpot(closestWall, hitPos, bulletDir, 15);
@@ -862,6 +872,8 @@ export class Game {
     }
     this.wasMouseDown = mouseDown;
 
+    const allCabinets = [...this.smallCabinets, ...this.largeCabinets];
+
     for (const enemy of this.enemies) {
       enemy.update(
         dt,
@@ -869,7 +881,9 @@ export class Game {
         this.player,
         this.largeCabinets,
         time,
-        () => this.enemyTryShoot(enemy, time)
+        () => this.enemyTryShoot(enemy, time),
+        this.map,
+        allCabinets
       );
 
       if (enemy.isDead && !enemy.hasDroppedGun) {

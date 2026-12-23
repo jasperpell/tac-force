@@ -14,6 +14,9 @@ import {
 } from './Cash';
 
 import { soundSystem } from '../engine/SoundSystem';
+import type { Map as GameMap } from '../engine/Map';
+import { Pathfinder } from '../engine/Pathfinder';
+import type { CabinetObstacle } from '../engine/Pathfinder';
 
 
 
@@ -140,9 +143,24 @@ export class Enemy {
   private combatStrafeDir: number = Math.random() < 0.5 ? 1 : -1;
   private combatStrafeTimer: number = 0;
 
-  constructor(x: number, y: number) {
+  private path: Vector2[] = [];
+  private pathTimer: number = 0;
+  private lastPathGoal: Vector2 | null = null;
+  private stuckTimer: number = 0;
+  private lastStuckPos: Vector2;
+  private doorOpenCooldown: number = 0;
+  private isSearching: boolean = false;
+  private searchTimer: number = 0;
+  private searchLookDir: number = Math.random() < 0.5 ? 1 : -1;
+  private onEngaged?: () => void;
+
+  constructor(x: number, y: number, onEngaged?: () => void) {
 
     this.pos = new Vector2(x, y);
+
+    this.lastStuckPos = this.pos.clone();
+
+    this.onEngaged = onEngaged;
 
     this.dir = new Vector2(Math.cos(this.wanderAngle), Math.sin(this.wanderAngle));
 
@@ -194,11 +212,31 @@ export class Enemy {
 
     if (this.awarenessState !== state) {
 
+      const prevState = this.awarenessState;
+
       this.awarenessState = state;
 
       if (state === 'engaged') {
 
         this.statusIndicatorTimer = Enemy.STATUS_INDICATOR_DURATION;
+
+        this.isSearching = false;
+
+        if (prevState !== 'engaged') {
+
+          this.onEngaged?.();
+
+        }
+
+      }
+
+      if (state === 'idle') {
+
+        this.path = [];
+
+        this.lastPathGoal = null;
+
+        this.isSearching = false;
 
       }
 
@@ -222,6 +260,8 @@ export class Enemy {
 
     this.investigateTarget = pos.clone();
 
+    this.isSearching = false;
+
     this.suspicionMeter = Math.min(1, this.suspicionMeter + meterBump);
 
 
@@ -238,11 +278,13 @@ export class Enemy {
 
 
 
-  alertToGunshot(pos: Vector2) {
+  alertToGunshot(pos: Vector2, bump: number = Enemy.GUNSHOT_SUSPICION_BUMP) {
 
     if (this.isDead) return;
 
     this.investigateTarget = pos.clone();
+
+    this.isSearching = false;
 
     if (this.awarenessState === 'idle') {
 
@@ -250,7 +292,7 @@ export class Enemy {
 
     }
 
-    this.suspicionMeter = Math.min(1, this.suspicionMeter + Enemy.GUNSHOT_SUSPICION_BUMP);
+    this.suspicionMeter = Math.min(1, this.suspicionMeter + bump);
 
     this.gunshotAlertTimer = Enemy.GUNSHOT_ALERT_GRACE;
 
@@ -334,7 +376,7 @@ export class Enemy {
 
 
 
-  private resolveWallCollisions(walls: LineSegment[]): boolean {
+  private resolveWallCollisions(walls: LineSegment[], map?: GameMap): boolean {
 
     let hitWall = false;
 
@@ -342,9 +384,13 @@ export class Enemy {
 
       const ab = wall.p2.sub(wall.p1);
 
+      const abMagSq = ab.magSq();
+
+      if (abMagSq === 0) continue;
+
       const p_a = this.pos.sub(wall.p1);
 
-      let t = p_a.dot(ab) / ab.magSq();
+      let t = p_a.dot(ab) / abMagSq;
 
       t = Math.max(0, Math.min(1, t));
 
@@ -363,6 +409,12 @@ export class Enemy {
         const pushDir = this.pos.sub(closestPoint).normalize();
 
         this.pos = this.pos.add(pushDir.mul(pushDist));
+
+        if (map && wall.isDoor && wall.id) {
+
+          map.pushDoor(wall.id, pushDir, pushDist, closestPoint);
+
+        }
 
         hitWall = true;
 
@@ -392,19 +444,17 @@ export class Enemy {
 
       this.losLostTimer = 0;
 
+      this.isSearching = false;
+
       this.investigateTarget = player.pos.clone();
 
-      if (this.gunshotAlertTimer <= 0) {
+      this.suspicionMeter = Math.min(
 
-        this.suspicionMeter = Math.min(
+        1,
 
-          1,
+        this.suspicionMeter + Enemy.VISUAL_SUSPICION_BUILD_RATE * dt
 
-          this.suspicionMeter + Enemy.VISUAL_SUSPICION_BUILD_RATE * dt
-
-        );
-
-      }
+      );
 
       if (this.suspicionMeter > 0 && this.awarenessState === 'idle') {
 
@@ -547,27 +597,45 @@ export class Enemy {
 
     } else if (this.awarenessState === 'investigating' && this.investigateTarget) {
 
-      const targetAngle = Math.atan2(
+      if (this.isSearching) {
 
-        this.investigateTarget.y - this.pos.y,
+        const sweepAngle = this.playerAngle + this.searchLookDir * this.playerTurnSpeed * 0.45 * dt;
 
-        this.investigateTarget.x - this.pos.x
+        this.playerAngle = sweepAngle;
 
-      );
+        this.dir = new Vector2(Math.cos(this.playerAngle), Math.sin(this.playerAngle));
 
-      this.playerAngle = this.moveTowardsAngle(this.playerAngle, targetAngle, this.playerTurnSpeed * dt);
+        this.baseGunAngle = this.playerAngle;
 
-      this.dir = new Vector2(Math.cos(this.playerAngle), Math.sin(this.playerAngle));
+        this.gunAngle = this.moveTowardsAngle(this.gunAngle, this.playerAngle, this.gunTurnSpeed * dt);
+
+      } else {
+
+        const lookTarget = this.path.length > 0 ? this.path[0] : this.investigateTarget;
+
+        const targetAngle = Math.atan2(
+
+          lookTarget.y - this.pos.y,
+
+          lookTarget.x - this.pos.x
+
+        );
+
+        this.playerAngle = this.moveTowardsAngle(this.playerAngle, targetAngle, this.playerTurnSpeed * dt);
+
+        this.dir = new Vector2(Math.cos(this.playerAngle), Math.sin(this.playerAngle));
+
+        this.baseGunAngle = targetAngle;
+
+        this.gunAngle = this.moveTowardsAngle(this.gunAngle, targetAngle, this.gunTurnSpeed * dt);
+
+      }
 
       if (this.adsProgress < 1) {
 
         this.adsProgress = Math.min(1, this.adsProgress + adsSpeed * dt);
 
       }
-
-      this.baseGunAngle = targetAngle;
-
-      this.gunAngle = this.moveTowardsAngle(this.gunAngle, targetAngle, this.gunTurnSpeed * dt);
 
     } else {
 
@@ -593,7 +661,85 @@ export class Enemy {
 
 
 
-  private updateMovement(dt: number, walls: LineSegment[], player: Player, canSeePlayer: boolean) {
+  private followTargetWithPath(
+    dt: number,
+    target: Vector2,
+    speed: number,
+    walls: LineSegment[],
+    map?: GameMap,
+    cabinets: CabinetObstacle[] = []
+  ): boolean {
+    const distToGoal = target.dist(this.pos);
+    if (distToGoal <= 10) {
+      this.path = [];
+      return false;
+    }
+
+    let moveDir = target.sub(this.pos).mul(1 / distToGoal);
+
+    if (map) {
+      this.pathTimer -= dt;
+      const goalMoved = !this.lastPathGoal || this.lastPathGoal.dist(target) > map.tileSize * 0.75;
+      if (this.path.length === 0 || this.pathTimer <= 0 || goalMoved) {
+        this.path = Pathfinder.findPath(this.pos, target, map, walls, cabinets);
+        this.lastPathGoal = target.clone();
+        this.pathTimer = 0.45 + Math.random() * 0.2;
+      }
+
+      while (this.path.length > 0 && this.path[0].dist(this.pos) < 10) {
+        this.path.shift();
+      }
+
+      if (this.path.length > 0) {
+        const toWp = this.path[0].sub(this.pos);
+        const wpDist = toWp.mag();
+        if (wpDist > 0.001) {
+          moveDir = toWp.mul(1 / wpDist);
+        }
+      }
+
+      if (this.doorOpenCooldown <= 0) {
+        const doorId = Pathfinder.findBlockingClosedDoor(this.pos, moveDir, 26, walls, map);
+        if (doorId) {
+          map.interactDoorById(doorId, this.pos.x, this.pos.y);
+          this.doorOpenCooldown = 0.65;
+        }
+      }
+    }
+
+    this.pos = this.pos.add(moveDir.mul(speed * dt));
+    this.pushingCabinetSpeedMult = 1.0;
+    this.resolveWallCollisions(walls, map);
+
+    // Stuck watchdog forces a fresh path if geometry blocks progress
+    this.stuckTimer += dt;
+    if (this.stuckTimer >= 0.6) {
+      if (this.pos.dist(this.lastStuckPos) < 3) {
+        this.path = [];
+        this.pathTimer = 0;
+        if (map && this.doorOpenCooldown <= 0) {
+          const nearest = map.findNearestDoor(this.pos.x, this.pos.y, 26);
+          if (nearest && map.isDoorClosed(nearest.doorId)) {
+            map.interactDoorById(nearest.doorId, this.pos.x, this.pos.y);
+            this.doorOpenCooldown = 0.65;
+          }
+        }
+      }
+      this.lastStuckPos = this.pos.clone();
+      this.stuckTimer = 0;
+    }
+
+    return true;
+  }
+
+  private updateMovement(
+    dt: number,
+    walls: LineSegment[],
+    player: Player,
+    canSeePlayer: boolean,
+    map?: GameMap,
+    cabinets: CabinetObstacle[] = []
+  ) {
 
     const startPos = this.pos;
 
@@ -621,13 +767,27 @@ export class Enemy {
 
         currentSpeed = Enemy.WALK_SPEED * this.pushingCabinetSpeedMult;
 
+        if (map && this.doorOpenCooldown <= 0) {
+
+          const doorId = Pathfinder.findBlockingClosedDoor(this.pos, moveDir, 22, walls, map);
+
+          if (doorId) {
+
+            map.interactDoorById(doorId, this.pos.x, this.pos.y);
+
+            this.doorOpenCooldown = 0.8;
+
+          }
+
+        }
+
         this.pos = this.pos.add(moveDir.mul(currentSpeed * dt));
 
         this.pushingCabinetSpeedMult = 1.0;
 
 
 
-        if (this.resolveWallCollisions(walls)) {
+        if (this.resolveWallCollisions(walls, map)) {
 
           this.pickNewWanderState();
 
@@ -647,33 +807,27 @@ export class Enemy {
 
     } else if (this.awarenessState === 'investigating' && this.investigateTarget) {
 
-      const toTarget = this.investigateTarget.sub(this.pos);
+      const dist = this.investigateTarget.dist(this.pos);
 
-      const dist = toTarget.mag();
-
-
-
-      if (dist > 8) {
-
-        const moveDir = toTarget.mul(1 / dist);
+      if (dist > 12 && !this.isSearching) {
 
         currentSpeed = Enemy.WALK_SPEED * Enemy.ADS_WALK_SPEED_MULT * this.pushingCabinetSpeedMult;
 
-        this.pos = this.pos.add(moveDir.mul(currentSpeed * dt));
-
-        this.pushingCabinetSpeedMult = 1.0;
-
-        this.resolveWallCollisions(walls);
-
-        moved = true;
+        moved = this.followTargetWithPath(dt, this.investigateTarget, currentSpeed, walls, map, cabinets);
 
       } else {
 
-        this.pickNewWanderState();
+        this.isSearching = true;
 
-        this.isIdle = true;
+        this.searchTimer -= dt;
 
-        this.wanderTimer = 1.0 + Math.random() * 2.0;
+        if (this.searchTimer <= 0) {
+
+          this.searchLookDir *= -1;
+
+          this.searchTimer = 0.8 + Math.random() * 0.7;
+
+        }
 
       }
 
@@ -681,27 +835,19 @@ export class Enemy {
 
       if (!canSeePlayer && this.investigateTarget) {
 
-        const toTarget = this.investigateTarget.sub(this.pos);
+        currentSpeed = Enemy.WALK_SPEED * Enemy.CHASE_SPEED_MULT * this.pushingCabinetSpeedMult;
 
-        const dist = toTarget.mag();
+        moved = this.followTargetWithPath(dt, this.investigateTarget, currentSpeed, walls, map, cabinets);
 
-        if (dist > 8) {
+        if (!moved) {
 
-          const moveDir = toTarget.mul(1 / dist);
-
-          currentSpeed = Enemy.WALK_SPEED * Enemy.CHASE_SPEED_MULT * this.pushingCabinetSpeedMult;
-
-          this.pos = this.pos.add(moveDir.mul(currentSpeed * dt));
-
-          this.pushingCabinetSpeedMult = 1.0;
-
-          this.resolveWallCollisions(walls);
-
-          moved = true;
+          this.losLostTimer += dt * 0.5;
 
         }
 
       } else if (canSeePlayer) {
+
+        this.path = [];
 
         const toPlayer = player.pos.sub(this.pos);
 
@@ -721,7 +867,7 @@ export class Enemy {
 
             this.pushingCabinetSpeedMult = 1.0;
 
-            this.resolveWallCollisions(walls);
+            this.resolveWallCollisions(walls, map);
 
             moved = true;
 
@@ -749,7 +895,7 @@ export class Enemy {
 
             this.pushingCabinetSpeedMult = 1.0;
 
-            if (this.resolveWallCollisions(walls)) {
+            if (this.resolveWallCollisions(walls, map)) {
 
               this.combatStrafeDir *= -1;
 
@@ -767,7 +913,7 @@ export class Enemy {
 
             this.pushingCabinetSpeedMult = 1.0;
 
-            this.resolveWallCollisions(walls);
+            this.resolveWallCollisions(walls, map);
 
             moved = true;
 
@@ -821,7 +967,11 @@ export class Enemy {
 
     time: number,
 
-    tryShoot: () => void
+    tryShoot: () => void,
+
+    map?: GameMap,
+
+    allCabinets: CabinetObstacle[] = largeCabinets
 
   ) {
 
@@ -831,7 +981,7 @@ export class Enemy {
 
       this.knockbackVel = this.knockbackVel.mul(Math.max(0, 1 - 10 * dt));
 
-      this.resolveWallCollisions(walls);
+      this.resolveWallCollisions(walls, map);
 
     } else {
 
@@ -864,6 +1014,14 @@ export class Enemy {
     if (this.gunshotAlertTimer > 0) {
 
       this.gunshotAlertTimer = Math.max(0, this.gunshotAlertTimer - dt);
+
+    }
+
+
+
+    if (this.doorOpenCooldown > 0) {
+
+      this.doorOpenCooldown = Math.max(0, this.doorOpenCooldown - dt);
 
     }
 
@@ -918,7 +1076,7 @@ export class Enemy {
 
     this.updateReload(dt);
 
-    this.updateMovement(dt, walls, player, canSeePlayer);
+    this.updateMovement(dt, walls, player, canSeePlayer, map, allCabinets);
 
     this.updateCombat(dt, player, canSeePlayer, time, tryShoot);
 
@@ -936,7 +1094,7 @@ export class Enemy {
     if (this.isDead || this.awarenessState === 'idle') return;
 
     const isEngaged = this.awarenessState === 'engaged';
-    if (isEngaged && this.statusIndicatorTimer <= 0) return;
+    const isDimBadge = isEngaged && this.statusIndicatorTimer <= 0;
 
     const symbol = isEngaged ? '!' : '?';
     const meterFill = Math.max(0, Math.min(1, this.suspicionMeter));
@@ -949,12 +1107,13 @@ export class Enemy {
     const snapX = (Math.round(screenX) - cx) / cameraZoom + cameraPos.x;
     const snapY = (Math.round(screenY) - cy) / cameraZoom + cameraPos.y;
 
-    const screenFontSize = 40;
+    const screenFontSize = isDimBadge ? 22 : 40;
     const fontSize = screenFontSize / cameraZoom;
     const lineWidth = 1 / cameraZoom;
 
     ctx.save();
-    ctx.translate(snapX, snapY);
+    ctx.translate(snapX, isDimBadge ? snapY - 14 : snapY);
+    if (isDimBadge) ctx.globalAlpha = 0.78;
     ctx.font = `700 ${fontSize}px "JetBrains Mono", monospace`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'alphabetic';

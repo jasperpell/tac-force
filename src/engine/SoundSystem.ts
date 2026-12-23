@@ -40,7 +40,7 @@ export const SOUND_LOUDNESS: Record<SoundType, number> = {
 export const SOUND_FLASH_STYLE: Partial<
   Record<SoundType, { radiusScale: number; alphaScale: number }>
 > = {
-  gunshot: { radiusScale: 0.15, alphaScale: 0.45 },
+  gunshot: { radiusScale: 0.4, alphaScale: 0.7 },
   footstep: { radiusScale: 2.8, alphaScale: 0.3 },
   enemyFootstep: { radiusScale: 3.2, alphaScale: 0.25 },
 };
