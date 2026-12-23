@@ -697,6 +697,56 @@ export class SoundSystem {
 
     if (emitIndicator) this.emitWorldSound(worldPos, 'fleshImpact');
   }
+
+  playHitmarker(isKill: boolean = false) {
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+
+    const tick = this.ctx.createOscillator();
+    const tickGain = this.ctx.createGain();
+    tick.type = 'triangle';
+    tick.frequency.setValueAtTime(isKill ? 1850 : 2400, now);
+    tickGain.gain.setValueAtTime(isKill ? 0.11 : 0.08, now);
+    tickGain.gain.exponentialRampToValueAtTime(0.001, now + 0.035);
+    tick.connect(tickGain);
+    tickGain.connect(this.ctx.destination);
+    tick.start(now);
+    tick.stop(now + 0.035);
+
+    if (isKill) {
+      const thud = this.ctx.createOscillator();
+      const thudGain = this.ctx.createGain();
+      thud.type = 'sine';
+      thud.frequency.setValueAtTime(160, now);
+      thud.frequency.exponentialRampToValueAtTime(52, now + 0.14);
+      thudGain.gain.setValueAtTime(0.18, now);
+      thudGain.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
+      thud.connect(thudGain);
+      thudGain.connect(this.ctx.destination);
+      thud.start(now);
+      thud.stop(now + 0.15);
+    }
+  }
+
+  playPlayerHurt() {
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(115, now);
+    osc.frequency.exponentialRampToValueAtTime(42, now + 0.12);
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.value = 320;
+    gain.gain.setValueAtTime(0.18, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.13);
+    osc.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.13);
+  }
 }
 
 export const soundSystem = new SoundSystem();

@@ -57,6 +57,14 @@ const CHARACTER_PALETTES: Record<CharacterStyle, CharacterPalette> = {
   },
 };
 
+export interface FloatingText {
+  pos: Vector2;
+  text: string;
+  color: string;
+  timer: number;
+  duration: number;
+}
+
 export interface RenderState {
   player: Player;
   enemies: Enemy[];
@@ -72,6 +80,7 @@ export interface RenderState {
   walls: LineSegment[];
   doorTooltipPositions: Vector2[];
   doorProximityPositions: Vector2[];
+  floatingTexts: FloatingText[];
   cameraPos: Vector2;
   cameraZoom: number;
   muzzleFlashTimer: number;
@@ -81,6 +90,11 @@ export interface RenderState {
   soundFlashes: SoundFlash[];
   playerWeapon: LoadedWeapon;
   enemyWeapon: LoadedWeapon;
+  hitmarkerTimer: number;
+  hitmarkerIsKill: boolean;
+  damageFlashTimer: number;
+  screenMousePos: Vector2;
+  simTime: number;
 }
 
 export class RenderSystem {
@@ -913,6 +927,29 @@ export class RenderSystem {
       pickupHandWorldPos
     );
 
+    if (state.player.isReloading && state.player.reloadDuration > 0) {
+      const progress = Math.max(0, Math.min(1, 1 - state.player.reloadTimer / state.player.reloadDuration));
+      ctx.save();
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.25)';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.arc(state.player.pos.x, state.player.pos.y, state.player.radius + 5, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.arc(
+        state.player.pos.x,
+        state.player.pos.y,
+        state.player.radius + 5,
+        -Math.PI / 2,
+        -Math.PI / 2 + Math.PI * 2 * progress
+      );
+      ctx.stroke();
+      ctx.restore();
+    }
+
     for (const pos of state.doorProximityPositions) {
       drawInteractProximityCircle(ctx, pos, state.player.pos);
     }
@@ -927,6 +964,21 @@ export class RenderSystem {
     }
     for (const pos of state.doorTooltipPositions) {
       drawInteractTooltip(ctx, pos);
+    }
+
+    // Floating world popups (+$200, +60 AR)
+    for (const ft of state.floatingTexts) {
+      const alpha = Math.max(0, Math.min(1, ft.timer / ft.duration));
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.font = '700 6.5px "JetBrains Mono", monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.7)';
+      ctx.fillText(ft.text, ft.pos.x + 0.5, ft.pos.y + 0.5);
+      ctx.fillStyle = ft.color;
+      ctx.fillText(ft.text, ft.pos.x, ft.pos.y);
+      ctx.restore();
     }
 
     const gunTip = this.getCharacterGunTip(
@@ -1005,5 +1057,44 @@ export class RenderSystem {
     }
 
     ctx.restore();
+
+    // Screen-space damage vignette (flash on hit + subtle low-health pulse)
+    const lowHealthRatio = state.player.health < 35 ? (35 - state.player.health) / 35 : 0;
+    const lowHealthPulse = lowHealthRatio > 0
+      ? lowHealthRatio * (0.14 + 0.08 * Math.sin(state.simTime * 5.5))
+      : 0;
+    const hitFlashAlpha = state.damageFlashTimer > 0 ? Math.min(0.45, state.damageFlashTimer * 1.8) : 0;
+    const vignetteAlpha = Math.max(hitFlashAlpha, lowHealthPulse);
+    if (vignetteAlpha > 0.01) {
+      const innerR = Math.min(this.canvas.width, this.canvas.height) * 0.28;
+      const outerR = Math.max(this.canvas.width, this.canvas.height) * 0.72;
+      const vig = ctx.createRadialGradient(cx, cy, innerR, cx, cy, outerR);
+      vig.addColorStop(0, 'rgba(180, 20, 20, 0)');
+      vig.addColorStop(1, `rgba(180, 20, 20, ${vignetteAlpha})`);
+      ctx.fillStyle = vig;
+      ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
+    }
+
+    // Screen-space crosshair hitmarker
+    if (state.hitmarkerTimer > 0) {
+      const alpha = Math.min(1, state.hitmarkerTimer / 0.12);
+      const mx = state.screenMousePos.x;
+      const my = state.screenMousePos.y;
+      const inner = state.hitmarkerIsKill ? 5 : 4;
+      const outer = state.hitmarkerIsKill ? 12 : 9;
+      ctx.save();
+      ctx.strokeStyle = state.hitmarkerIsKill
+        ? `rgba(255, 70, 70, ${alpha})`
+        : `rgba(255, 255, 255, ${alpha})`;
+      ctx.lineWidth = state.hitmarkerIsKill ? 2.2 : 1.7;
+      ctx.lineCap = 'round';
+      for (const [dx, dy] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) {
+        ctx.beginPath();
+        ctx.moveTo(mx + dx * inner, my + dy * inner);
+        ctx.lineTo(mx + dx * outer, my + dy * outer);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
   }
 }

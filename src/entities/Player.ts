@@ -630,12 +630,13 @@ export class Player {
     }
   }
 
-  takeDamage(amount: number) {
+  takeDamage(amount: number, sourcePos?: Vector2) {
     this.health = Math.max(0, this.health - amount);
     eventBus.emit('player:damaged', {
       health: this.health,
       maxHealth: this.maxHealth,
       amount,
+      sourcePos,
     });
     eventBus.emit('player:healthChanged', {
       health: this.health,

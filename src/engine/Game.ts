@@ -21,6 +21,7 @@ import { eventBus } from './EventBus';
 import { InputManager } from './InputManager';
 import { GameLoop } from './GameLoop';
 import { RenderSystem } from './RenderSystem';
+import type { FloatingText } from './RenderSystem';
 import { SoundIndicator } from './SoundIndicator';
 import { Pathfinder } from './Pathfinder';
 import { weaponRegistry } from '../assets/3d-models/WeaponRegistry';
@@ -38,6 +39,7 @@ export class Game {
   smallCabinets: SmallCabinet[] = [];
   largeCabinets: LargeCabinet[] = [];
   cashes: Cash[] = [];
+  floatingTexts: FloatingText[] = [];
   pendingPickupCash: Cash | null = null;
   pendingPickupGun: GunDrop | null = null;
   walls: LineSegment[] = [];
@@ -60,6 +62,10 @@ export class Game {
 
   muzzleFlashTimer: number = 0;
   visualRecoil: number = 0;
+  cameraShake: number = 0;
+  hitmarkerTimer: number = 0;
+  hitmarkerIsKill: boolean = false;
+  damageFlashTimer: number = 0;
   devMode: boolean = false;
   soundIndicator: SoundIndicator = new SoundIndicator();
 
@@ -179,6 +185,16 @@ export class Game {
     this.hasSnappedCamera = this.canvas.width > 0 && this.canvas.height > 0;
   }
 
+  private spawnFloatingText(pos: Vector2, text: string, color: string) {
+    this.floatingTexts.push({
+      pos: pos.clone(),
+      text,
+      color,
+      timer: 0.9,
+      duration: 0.9,
+    });
+  }
+
   private setupEvents() {
     const unbindInteract = eventBus.on('game:interact', () => {
       this.tryInteract();
@@ -206,7 +222,13 @@ export class Game {
       this.soundIndicator.spawn(pos, loudness, type, delay ?? 0);
     });
 
-    this.unbindListeners.push(unbindInteract, unbindReload, unbindWeaponSwitch, unbindDevMode, unbindFootstep, unbindSound);
+    const unbindDamaged = eventBus.on('player:damaged', () => {
+      this.damageFlashTimer = 0.28;
+      this.cameraShake = Math.max(this.cameraShake, 3.8);
+      soundSystem.playPlayerHurt();
+    });
+
+    this.unbindListeners.push(unbindInteract, unbindReload, unbindWeaponSwitch, unbindDevMode, unbindFootstep, unbindSound, unbindDamaged);
   }
 
   tryInteract(): boolean {
@@ -471,7 +493,7 @@ export class Game {
 
     if (playerHitParam < minParam) {
       const hitPos = gunTip.add(bulletDir.mul(playerHitParam));
-      this.player.takeDamage(8);
+      this.player.takeDamage(8, enemy.pos.clone());
       soundSystem.playFleshImpact(hitPos, this.player.pos);
       this.spawnBloodAround(this.player.pos, this.player.radius, 0.8);
 
@@ -495,6 +517,7 @@ export class Game {
 
       this.muzzleFlashTimer = 0.05;
       this.visualRecoil = stats.recoil;
+      this.cameraShake = Math.max(this.cameraShake, 0.7 * stats.recoil);
 
       const gunPivot = gunPivotWorld(
         this.player.pos,
@@ -588,6 +611,9 @@ export class Game {
       if (hitEnemy && enemyHitParam < minParam) {
         const hitPos = gunTip.add(bulletDir.mul(enemyHitParam));
         hitEnemy.takeDamage(stats.damage, bulletDir, stats.knockback);
+        this.hitmarkerTimer = 0.12;
+        this.hitmarkerIsKill = hitEnemy.isDead;
+        soundSystem.playHitmarker(hitEnemy.isDead);
         soundSystem.playFleshImpact(hitPos, this.player.pos, false);
         this.spawnBloodAround(hitEnemy.pos, hitEnemy.radius);
         fireBullet(hitPos);
@@ -839,6 +865,24 @@ export class Game {
     if (this.muzzleFlashTimer > 0) {
       this.muzzleFlashTimer -= dt;
     }
+    if (this.hitmarkerTimer > 0) {
+      this.hitmarkerTimer = Math.max(0, this.hitmarkerTimer - dt);
+    }
+    if (this.damageFlashTimer > 0) {
+      this.damageFlashTimer = Math.max(0, this.damageFlashTimer - dt);
+    }
+    if (this.cameraShake > 0) {
+      this.cameraShake = Math.max(0, this.cameraShake - this.cameraShake * 14 * dt - 0.5 * dt);
+    }
+
+    for (let i = this.floatingTexts.length - 1; i >= 0; i--) {
+      const ft = this.floatingTexts[i];
+      ft.pos.y -= 18 * dt;
+      ft.timer -= dt;
+      if (ft.timer <= 0) {
+        this.floatingTexts.splice(i, 1);
+      }
+    }
 
     this.soundIndicator.update(dt);
 
@@ -910,11 +954,13 @@ export class Game {
     }
 
     if (itemReached && this.pendingPickupGun) {
+      const gunPos = this.pendingPickupGun.pos.clone();
       this.player.pickupDroppedWeapon('assault_rifle', 60);
       this.gunDrops = this.gunDrops.filter((gun) => gun !== this.pendingPickupGun);
       this.pendingPickupGun = null;
       const handPos = this.player.getPickupHandWorldPos();
       soundSystem.playMagDrop(handPos ?? this.player.pos, this.player.pos, 0.35, false);
+      this.spawnFloatingText(gunPos, '+60 AR', '#f5f5f5');
     }
 
     if (itemReached && this.pendingPickupCash) {
@@ -927,11 +973,13 @@ export class Game {
     }
 
     if (bodyReached && this.pendingPickupCash) {
-      this.player.money += this.pendingPickupCash.getValue();
+      const value = this.pendingPickupCash.getValue();
+      this.player.money += value;
       this.cashes = this.cashes.filter((cash) => cash !== this.pendingPickupCash);
       this.pendingPickupCash = null;
       soundSystem.playCashPickup();
       eventBus.emit('player:moneyChanged', { money: this.player.money });
+      this.spawnFloatingText(this.player.pos.add(new Vector2(0, -14)), `+$${value}`, '#8de086');
     }
 
     if (this.pendingPickupCash?.isBeingPickedUp) {
@@ -1162,6 +1210,8 @@ export class Game {
   }
 
   render(alpha: number) {
+    const shakeX = this.cameraShake > 0.05 ? (Math.random() - 0.5) * 2 * this.cameraShake : 0;
+    const shakeY = this.cameraShake > 0.05 ? (Math.random() - 0.5) * 2 * this.cameraShake : 0;
     this.renderSystem.render(
       {
         player: this.player,
@@ -1178,7 +1228,8 @@ export class Game {
         walls: this.walls,
         doorTooltipPositions: this.map.doorTooltipPositions,
         doorProximityPositions: this.map.doorProximityPositions,
-        cameraPos: this.cameraPos,
+        floatingTexts: this.floatingTexts,
+        cameraPos: new Vector2(this.cameraPos.x + shakeX, this.cameraPos.y + shakeY),
         cameraZoom: this.cameraZoom,
         muzzleFlashTimer: this.muzzleFlashTimer,
         visualRecoil: this.visualRecoil,
@@ -1187,6 +1238,11 @@ export class Game {
         soundFlashes: this.soundIndicator.flashes,
         playerWeapon: weaponRegistry.get(this.player.equippedWeaponId),
         enemyWeapon: weaponRegistry.get('assault_rifle'),
+        hitmarkerTimer: this.hitmarkerTimer,
+        hitmarkerIsKill: this.hitmarkerIsKill,
+        damageFlashTimer: this.damageFlashTimer,
+        screenMousePos: this.inputManager.screenMousePos,
+        simTime: this.simulationTime,
       },
       alpha
     );

@@ -3,7 +3,7 @@ import type { SoundType } from './SoundSystem';
 
 export type GameEventMap = {
   'bullet:fired': { position: Vector2; direction: Vector2; speed: number };
-  'player:damaged': { health: number; maxHealth: number; amount: number };
+  'player:damaged': { health: number; maxHealth: number; amount: number; sourcePos?: Vector2 };
   'player:healthChanged': { health: number; maxHealth: number };
   'player:moneyChanged': { money: number };
   'weapon:reloadRequested': {};
