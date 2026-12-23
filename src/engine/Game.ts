@@ -748,7 +748,7 @@ export class Game {
       };
 
       if (hitEnemy) {
-        hitEnemy.takeDamage(stats.damage, bulletDir, stats.knockback);
+        hitEnemy.takeDamage(stats.damage, bulletDir, stats.knockback, this.player.pos);
         this.shotsHit++;
         this.hitmarkerDuration = hitEnemy.isDead ? 0.26 : 0.16;
         this.hitmarkerTimer = this.hitmarkerDuration;

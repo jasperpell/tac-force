@@ -6,13 +6,7 @@ import type { LargeCabinet } from './LargeCabinet';
 
 import type { Player } from './Player';
 
-import {
-  canEnemySeePlayer,
-  hasLineOfSightToPoint,
-  isPointInFOVOf,
-  VISION_FOV_HALF_ANGLE_DEG,
-} from './Cash';
-
+import { canEnemySeePlayer } from './Cash';
 import { soundSystem } from '../engine/SoundSystem';
 import type { Map as GameMap } from '../engine/Map';
 import { Pathfinder } from '../engine/Pathfinder';
@@ -112,15 +106,13 @@ export class Enemy {
 
   suspicionMeter: number = 0;
 
-  engagementMeter: number = 0;
-
   investigateTarget: Vector2 | null = null;
 
   private losLostTimer: number = 0;
 
   private statusIndicatorTimer: number = 0;
 
-  private gunshotAlertTimer: number = 0;
+  private soundAlertTimer = 0;
 
   lastShotTime = -Infinity;
 
@@ -188,7 +180,7 @@ export class Enemy {
 
     this.dir = new Vector2(Math.cos(this.wanderAngle), Math.sin(this.wanderAngle));
 
-    this.playerAngle = this.wanderAngle;
+    this.playerAngle = this.gunAngle = this.baseGunAngle = this.wanderAngle;
 
   }
 
@@ -233,134 +225,46 @@ export class Enemy {
 
 
   private setAwarenessState(state: AwarenessState) {
-
-    if (this.awarenessState !== state) {
-
-      const prevState = this.awarenessState;
-
-      this.awarenessState = state;
-
-      if (state === 'engaged') {
-
-        this.statusIndicatorTimer = Enemy.STATUS_INDICATOR_DURATION;
-
-        this.isSearching = false;
-
-        if (prevState !== 'engaged') {
-
-          this.onEngaged?.();
-
-        }
-
-      }
-
-      if (state === 'idle') {
-
-        this.path = [];
-
-        this.lastPathGoal = null;
-
-        this.isSearching = false;
-
-      }
-
+    if (this.awarenessState === state) return;
+    this.awarenessState = state;
+    if (state === 'engaged') {
+      this.statusIndicatorTimer = Enemy.STATUS_INDICATOR_DURATION;
+      this.isSearching = false;
+      this.onEngaged?.();
+    } else if (state === 'idle') {
+      this.path = [];
+      this.lastPathGoal = null;
+      this.investigateTarget = null;
+      this.isSearching = false;
     }
-
   }
 
-
-
-  alertTo(pos: Vector2, meterBump: number) {
-
+  /** Hearing gives a location to search. Only visual contact confirms a target. */
+  alertTo(pos: Vector2, meterBump: number, graceSeconds = 0.65) {
     if (this.isDead) return;
-
-
-
-    if (this.awarenessState === 'idle') {
-
-      this.setAwarenessState('investigating');
-
-    }
-
+    if (this.awarenessState === 'idle') this.setAwarenessState('investigating');
     this.investigateTarget = pos.clone();
-
     this.isSearching = false;
-
     this.suspicionMeter = Math.min(1, this.suspicionMeter + meterBump);
-
-
-
-    if (this.suspicionMeter >= 1) {
-
-      this.setAwarenessState('engaged');
-
-      this.engagementMeter = 1;
-
-    }
-
+    this.soundAlertTimer = Math.max(this.soundAlertTimer, graceSeconds);
   }
-
-
 
   alertToGunshot(pos: Vector2, bump: number = Enemy.GUNSHOT_SUSPICION_BUMP) {
-
-    if (this.isDead) return;
-
-    this.investigateTarget = pos.clone();
-
-    this.isSearching = false;
-
-    if (this.awarenessState === 'idle') {
-
-      this.setAwarenessState('investigating');
-
-    }
-
-    this.suspicionMeter = Math.min(1, this.suspicionMeter + bump);
-
-    this.gunshotAlertTimer = Enemy.GUNSHOT_ALERT_GRACE;
-
-    if (this.suspicionMeter >= 1) {
-
-      this.setAwarenessState('engaged');
-
-      this.engagementMeter = 1;
-
-    }
-
+    this.alertTo(pos, bump, Enemy.GUNSHOT_ALERT_GRACE);
   }
 
-
-
-  takeDamage(amount: number, knockbackDir: Vector2, knockbackForce: number = 60) {
-
+  takeDamage(amount: number, knockbackDir: Vector2, knockbackForce = 60, source?: Vector2) {
     if (this.isDead) return;
-
-
-
     this.health = Math.max(0, this.health - amount);
-
     this.knockbackVel = this.knockbackVel.add(knockbackDir.mul(knockbackForce));
-
-
-
-    this.setAwarenessState('engaged');
-
-    this.suspicionMeter = 1;
-
-    this.engagementMeter = 1;
-
-
-
     if (this.health <= 0) {
-
       this.isDead = true;
-
+      return;
     }
 
+    // Turn toward the shot even when it came from outside hearing range.
+    this.alertToGunshot(source ?? this.pos.sub(knockbackDir.mul(80)), 1);
   }
-
-
 
   startReload(): boolean {
 
@@ -452,238 +356,71 @@ export class Enemy {
 
 
 
-  private updateAwareness(
-
-    dt: number,
-
-    player: Player,
-
-    canSee: boolean,
-
-    hasLosToPlayer: boolean
-
-  ) {
-
+  private updateAwareness(dt: number, player: Player, canSee: boolean) {
     if (canSee) {
-
       this.losLostTimer = 0;
-
       this.isSearching = false;
-
       this.investigateTarget = player.pos.clone();
-
-      this.suspicionMeter = Math.min(
-
-        1,
-
-        this.suspicionMeter + Enemy.VISUAL_SUSPICION_BUILD_RATE * dt
-
-      );
-
-      if (this.suspicionMeter > 0 && this.awarenessState === 'idle') {
-
-        this.setAwarenessState('investigating');
-
-      }
-
+      this.suspicionMeter = Math.min(1, this.suspicionMeter + Enemy.VISUAL_SUSPICION_BUILD_RATE * dt);
       if (this.suspicionMeter >= 1) {
-
         this.setAwarenessState('engaged');
-
-        this.engagementMeter = 1;
-
-      }
-
-    } else if (this.awarenessState === 'engaged') {
-
-      this.losLostTimer += dt;
-
-      if (this.losLostTimer >= Enemy.INVESTIGATE_AFTER_LOS_TIME) {
-
+      } else if (this.awarenessState === 'idle') {
         this.setAwarenessState('investigating');
-
+      }
+    } else if (this.awarenessState === 'engaged') {
+      this.losLostTimer += dt;
+      if (this.losLostTimer >= Enemy.INVESTIGATE_AFTER_LOS_TIME) {
+        this.setAwarenessState('investigating');
         this.suspicionMeter = Math.min(this.suspicionMeter, 0.85);
-
         this.losLostTimer = 0;
-
       }
-
-    } else if (this.awarenessState === 'investigating') {
-
-      const pursuingPlayer =
-        hasLosToPlayer &&
-        this.investigateTarget !== null &&
-        this.investigateTarget.dist(player.pos) < 50;
-
-      if (!pursuingPlayer && this.gunshotAlertTimer <= 0) {
-
-        this.suspicionMeter = Math.max(0, this.suspicionMeter - Enemy.SUSPICION_DECAY * dt);
-
-        if (this.suspicionMeter <= 0) {
-
-          this.setAwarenessState('idle');
-
-          this.investigateTarget = null;
-
-        }
-
-      }
-
+    } else if (this.awarenessState === 'investigating' && this.soundAlertTimer <= 0) {
+      this.suspicionMeter = Math.max(0, this.suspicionMeter - Enemy.SUSPICION_DECAY * dt);
+      if (this.suspicionMeter <= 0) this.setAwarenessState('idle');
     }
-
   }
-
-
 
   private updateCombat(
-
     dt: number,
-
     player: Player,
-
     canSee: boolean,
-
     time: number,
-
     tryShoot: () => void
-
   ) {
-
-    const adsSpeed = 1 / 0.075;
-
-
-
-    if (this.awarenessState === 'engaged') {
-
-      const targetAngle = Math.atan2(player.pos.y - this.pos.y, player.pos.x - this.pos.x);
-
-      this.playerAngle = this.moveTowardsAngle(this.playerAngle, targetAngle, this.playerTurnSpeed * dt);
-
-      this.dir = new Vector2(Math.cos(this.playerAngle), Math.sin(this.playerAngle));
-
-
-
-      if (canSee) {
-
-        const dist = player.pos.sub(this.pos).mag();
-
-        let adsTarget = 0;
-
-        if (dist < Enemy.COMBAT_CLOSE_RANGE) {
-
-          adsTarget = 0;
-
-        } else if (dist <= Enemy.COMBAT_MEDIUM_MAX) {
-
-          adsTarget = this.isCombatMoving ? 0 : 1;
-
-        } else {
-
-          adsTarget = 1;
-
-        }
-
-
-
-        if (this.adsProgress < adsTarget) {
-
-          this.adsProgress = Math.min(adsTarget, this.adsProgress + adsSpeed * dt);
-
-        } else if (this.adsProgress > adsTarget) {
-
-          this.adsProgress = Math.max(adsTarget, this.adsProgress - adsSpeed * dt);
-
-        }
-
-
-
-        this.baseGunAngle = targetAngle;
-
-        this.gunAngle = this.moveTowardsAngle(this.gunAngle, targetAngle, this.gunTurnSpeed * dt);
-
-
-
-        const canHipFire = this.adsProgress < 0.35;
-
-        const canAdsFire = this.adsProgress > 0.65;
-
-        if ((canHipFire || canAdsFire) && !this.isReloading) {
-
-          tryShoot();
-
-        }
-
-      } else {
-
-        this.adsProgress = Math.max(0, this.adsProgress - adsSpeed * dt);
-
-      }
-
-    } else if (this.awarenessState === 'investigating' && this.investigateTarget) {
-
-      if (this.isSearching) {
-
-        const sweepAngle = this.playerAngle + this.searchLookDir * this.playerTurnSpeed * 0.45 * dt;
-
-        this.playerAngle = sweepAngle;
-
-        this.dir = new Vector2(Math.cos(this.playerAngle), Math.sin(this.playerAngle));
-
-        this.baseGunAngle = this.playerAngle;
-
-        this.gunAngle = this.moveTowardsAngle(this.gunAngle, this.playerAngle, this.gunTurnSpeed * dt);
-
-      } else {
-
-        const lookTarget = this.path.length > 0 ? this.path[0] : this.investigateTarget;
-
-        const targetAngle = Math.atan2(
-
-          lookTarget.y - this.pos.y,
-
-          lookTarget.x - this.pos.x
-
-        );
-
-        this.playerAngle = this.moveTowardsAngle(this.playerAngle, targetAngle, this.playerTurnSpeed * dt);
-
-        this.dir = new Vector2(Math.cos(this.playerAngle), Math.sin(this.playerAngle));
-
-        this.baseGunAngle = targetAngle;
-
-        this.gunAngle = this.moveTowardsAngle(this.gunAngle, targetAngle, this.gunTurnSpeed * dt);
-
-      }
-
-      if (this.adsProgress < 1) {
-
-        this.adsProgress = Math.min(1, this.adsProgress + adsSpeed * dt);
-
-      }
-
-    } else {
-
-      this.adsProgress = Math.max(0, this.adsProgress - adsSpeed * dt);
-
-      this.gunPushBack = Math.max(0, this.gunPushBack - 30 * dt);
-
+    const adsStep = dt / 0.075;
+    const engaged = this.awarenessState === 'engaged';
+    const target = canSee ? player.pos : this.path[0] ?? this.investigateTarget;
+    let lookAngle = this.playerAngle;
+    if (this.awarenessState === 'investigating' && this.isSearching && !canSee) {
+      lookAngle += this.searchLookDir * this.playerTurnSpeed * 0.45 * dt;
+    } else if (this.awarenessState !== 'idle' && target) {
+      lookAngle = Math.atan2(target.y - this.pos.y, target.x - this.pos.x);
     }
+    this.playerAngle = this.moveTowardsAngle(this.playerAngle, lookAngle, this.playerTurnSpeed * dt);
+    this.dir = new Vector2(Math.cos(this.playerAngle), Math.sin(this.playerAngle));
+    this.baseGunAngle = lookAngle;
+    this.gunAngle = this.moveTowardsAngle(this.gunAngle, lookAngle, this.gunTurnSpeed * dt);
 
-
-
-    if (time - this.lastShotTime < 0.1) {
-
-      this.gunPushBack = Math.min(3, this.gunPushBack + 60 * dt);
-
-    } else {
-
-      this.gunPushBack = Math.max(0, this.gunPushBack - 30 * dt);
-
+    let aimDownSights = this.awarenessState === 'investigating';
+    if (engaged && canSee) {
+      const distance = this.pos.dist(player.pos);
+      aimDownSights = distance >= Enemy.COMBAT_CLOSE_RANGE &&
+        (distance > Enemy.COMBAT_MEDIUM_MAX || !this.isCombatMoving);
     }
+    this.adsProgress = aimDownSights
+      ? Math.min(1, this.adsProgress + adsStep)
+      : Math.max(0, this.adsProgress - adsStep);
 
+    // A guard turning toward a noise can't shoot sideways as soon as the
+    // player enters the very edge of their field of view.
+    const settled = this.adsProgress < 0.35 || this.adsProgress > 0.65;
+    const aligned = Math.cos(this.gunAngle - lookAngle) >= Math.cos(Math.PI / 36);
+    if (engaged && canSee && settled && aligned && !this.isReloading) tryShoot();
+
+    this.gunPushBack = time - this.lastShotTime < 0.1
+      ? Math.min(3, this.gunPushBack + 60 * dt)
+      : Math.max(0, this.gunPushBack - 30 * dt);
   }
-
-
 
   private followTargetWithPath(
     dt: number,
@@ -863,12 +600,6 @@ export class Enemy {
 
         moved = this.followTargetWithPath(dt, this.investigateTarget, currentSpeed, walls, map, cabinets);
 
-        if (!moved) {
-
-          this.losLostTimer += dt * 0.5;
-
-        }
-
       } else if (canSeePlayer) {
 
         this.path = [];
@@ -1035,9 +766,9 @@ export class Enemy {
 
 
 
-    if (this.gunshotAlertTimer > 0) {
+    if (this.soundAlertTimer > 0) {
 
-      this.gunshotAlertTimer = Math.max(0, this.gunshotAlertTimer - dt);
+      this.soundAlertTimer = Math.max(0, this.soundAlertTimer - dt);
 
     }
 
@@ -1051,53 +782,10 @@ export class Enemy {
 
 
 
-    const eyePos = this.pos.add(this.dir.mul(this.radius * 0.5));
-
-    const hasLosToPlayer = hasLineOfSightToPoint(eyePos, player.pos, walls, largeCabinets);
-
-    let canSeePlayer = canEnemySeePlayer(
-
-      this.pos,
-
-      this.dir,
-
-      this.radius,
-
-      this.playerAngle,
-
-      player.pos,
-
-      walls,
-
-      largeCabinets
-
+    const canSeePlayer = !player.isDead && canEnemySeePlayer(
+      this.pos, this.dir, this.radius, this.playerAngle, player.pos, walls, largeCabinets
     );
-
-    if (
-      !canSeePlayer &&
-      this.awarenessState === 'investigating' &&
-      this.investigateTarget &&
-      hasLosToPlayer &&
-      this.investigateTarget.dist(player.pos) < 50
-    ) {
-      const angleToTarget = Math.atan2(
-        this.investigateTarget.y - this.pos.y,
-        this.investigateTarget.x - this.pos.x
-      );
-      canSeePlayer = isPointInFOVOf(
-        eyePos,
-        angleToTarget,
-        player.pos,
-        VISION_FOV_HALF_ANGLE_DEG,
-        walls,
-        largeCabinets
-      );
-    }
-
-
-
-    this.updateAwareness(dt, player, canSeePlayer, hasLosToPlayer);
-
+    this.updateAwareness(dt, player, canSeePlayer);
     this.updateReload(dt);
 
     this.updateMovement(dt, walls, player, canSeePlayer, map, allCabinets);

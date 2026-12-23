@@ -27,24 +27,8 @@ export function isPointInFOVOf(
   while (diff <= -Math.PI) diff += Math.PI * 2;
 
   const fovHalfAngle = (halfAngleDeg * Math.PI) / 180;
-  if (Math.abs(diff) > fovHalfAngle) {
-    return false;
-  }
-
-  const dir = toTarget.mul(1 / dist);
-  const visionWalls = [...walls.filter(w => !w.isWindow)];
-  for (const cab of largeCabinets) {
-    visionWalls.push(...cab.getVisionSegments(eyePos));
-  }
-
-  for (const wall of visionWalls) {
-    const hit = Raycaster.getIntersection(eyePos, dir, wall);
-    if (hit && hit.param > 0.1 && hit.param < dist - 1.0) {
-      return false;
-    }
-  }
-
-  return true;
+  if (Math.abs(diff) > fovHalfAngle) return false;
+  return hasLineOfSightToPoint(eyePos, targetPos, walls, largeCabinets);
 }
 
 export function hasLineOfSightToPoint(

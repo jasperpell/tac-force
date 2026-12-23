@@ -432,6 +432,46 @@ describe('Interaction prompts', () => {
   });
 });
 
+describe('Stealth scoring', () => {
+  it('reports the first confirmed sighting on extraction, with no points for noise alone', async () => {
+    game.stop();
+    game = new Game(game.canvas, { seed: 0 });
+    await game.weaponsReady;
+    const guard = game.enemies[0];
+    game.enemies = [guard];
+    game.smallCabinets = [];
+    game.largeCabinets = [];
+    game.player = new Player(180, 200, Math.PI);
+    game.snapCameraToPlayer();
+    guard.pos = new Vector2(300, 200);
+    guard.dir = new Vector2(-1, 0);
+    guard.playerAngle = guard.gunAngle = Math.PI;
+    game.walls = [{ p1: new Vector2(240, 100), p2: new Vector2(240, 300) }];
+    vi.spyOn(game.map, 'getSegments').mockImplementation(() => game.walls);
+
+    for (let i = 0; i < 4; i++) {
+      game.tryShoot(i * 0.1);
+      for (let j = 0; j < 6; j++) game.update(1 / 60);
+    }
+    expect(game.shotsFired).toBe(4);
+    expect(guard.suspicionMeter).toBe(1);
+    expect(game.getRunStats().timesSpotted).toBe(0);
+    expect(game.player.health).toBe(100);
+
+    game.walls = [];
+    for (let i = 0; i < 8; i++) game.update(1 / 60);
+    expect(game.getRunStats().timesSpotted).toBe(1);
+    const onEnd = vi.fn();
+    const unbind = eventBus.on('game:runEnded', onEnd);
+    game.player.pos = game.extractionZone.center.clone();
+    expect(game.tryInteract()).toBe(true);
+    unbind();
+    expect(onEnd).toHaveBeenCalledWith({
+      outcome: 'extracted', stats: expect.objectContaining({ timesSpotted: 1 }),
+    });
+  });
+});
+
 describe('Close combat', () => {
   it.each([1, 2] as const)('hits a touching opponent before the muzzle in slot %i', slot => {
     game.player.switchWeapon(slot);
