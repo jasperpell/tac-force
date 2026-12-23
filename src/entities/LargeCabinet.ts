@@ -18,6 +18,7 @@ export class LargeCabinet {
   h: number;
   wallSide: number;
   localSegments: LineSegment[];
+  shapeVersion = 0;
 
   constructor(x: number, y: number, w: number, h: number, wallSide: number = 0) {
     this.pos = new Vector2(x + w / 2, y + h / 2); // store center
@@ -61,6 +62,7 @@ export class LargeCabinet {
     const hw = this.w / 2;
     const hh = this.h / 2;
     const maxDepth = Math.min(4, Math.min(hw, hh) * 0.25);
+    this.shapeVersion++;
     dentSegmentList(this.localSegments, localSeg, localHitPos, bulletDir, radius, depth, hw, hh, maxDepth);
   }
 

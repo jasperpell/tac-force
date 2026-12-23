@@ -8,7 +8,8 @@ import { GunDrop } from '../entities/GunDrop';
 import { BloodSplatter } from '../entities/BloodSplatter';
 import { SmallCabinet } from '../entities/SmallCabinet';
 import { LargeCabinet } from '../entities/LargeCabinet';
-import { Cash, VISION_FOV_HALF_ANGLE_DEG } from '../entities/Cash';
+import type { Cash } from '../entities/Cash';
+import { PlayerView } from './PlayerView';
 import { Medkit } from '../entities/Medkit';
 import type { NoiseDecoy } from '../entities/NoiseDecoy';
 import { drawDecoy, drawDecoyAim } from './DrawDecoy';
@@ -123,8 +124,6 @@ export interface RenderState {
 }
 
 const DEFAULT_FOW_MAP_SIZE = 1280;
-const FOW_POS_EPSILON = 0.1;
-const FOW_ANGLE_EPSILON = 0.002;
 const SOUND_OFFSCREEN_MARGIN = 20;
 const LOUD_SOUND_INDICATOR_THRESHOLD = 0.45;
 
@@ -144,12 +143,7 @@ export class RenderSystem {
 
   readonly supplyMemory = new SupplyMemory();
   private guardMemory = new GuardMemory();
-  private lastFowStamp: {
-    eyeX: number;
-    eyeY: number;
-    facingAngle: number;
-    wallsVersion: number;
-  } | null = null;
+  private view: PlayerView | null = null;
   private lastSimTime: number = -1;
 
   constructor(canvas: HTMLCanvasElement) {
@@ -646,10 +640,10 @@ export class RenderSystem {
     if (this.fowMaskCanvas.width !== mapWidthPx || this.fowMaskCanvas.height !== mapHeightPx) {
       this.fowMaskCanvas.width = mapWidthPx;
       this.fowMaskCanvas.height = mapHeightPx;
-      this.lastFowStamp = null;
+      this.view = null;
     } else if (state.simTime < this.lastSimTime) {
       this.fowMaskCtx.clearRect(0, 0, this.fowMaskCanvas.width, this.fowMaskCanvas.height);
-      this.lastFowStamp = null;
+      this.view = null;
     }
     this.lastSimTime = state.simTime;
 
@@ -663,91 +657,31 @@ export class RenderSystem {
     const viewHeight = this.canvas.height / state.cameraZoom;
     const boundLeft = state.cameraPos.x + cx - viewWidth / 2;
     const boundTop = state.cameraPos.y + cy - viewHeight / 2;
-    const boundRight = boundLeft + viewWidth;
-    const boundBottom = boundTop + viewHeight;
     const startX = Math.floor(boundLeft / gridSpacing) * gridSpacing;
     const endX = boundLeft + viewWidth + gridSpacing;
     const startY = Math.floor(boundTop / gridSpacing) * gridSpacing;
     const endY = boundTop + viewHeight + gridSpacing;
 
-    const eyePos = state.player.pos.add(state.player.dir.mul(state.player.radius * 0.5));
-    const facingAngle = Math.atan2(state.player.dir.y, state.player.dir.x);
-    const viewCenterX = boundLeft + viewWidth * 0.5;
-    const viewCenterY = boundTop + viewHeight * 0.5;
-    const eyeOffset = Math.hypot(eyePos.x - viewCenterX, eyePos.y - viewCenterY);
-    const viewHalfDiag = Math.hypot(viewWidth, viewHeight) * 0.5;
-    const fovMargin = 120;
-    const cullRadius = viewHalfDiag + fovMargin + eyeOffset;
-    const bboxPad = 48;
-    const bboxMinX = Math.min(boundLeft - bboxPad, eyePos.x - bboxPad);
-    const bboxMaxX = Math.max(boundRight + bboxPad, eyePos.x + bboxPad);
-    const bboxMinY = Math.min(boundTop - bboxPad, eyePos.y - bboxPad);
-    const bboxMaxY = Math.max(boundBottom + bboxPad, eyePos.y + bboxPad);
-
-    const visionWalls = Raycaster.cullSegmentsToRadius(state.walls, eyePos, cullRadius).filter(w => !w.isWindow);
-    for (const cab of state.largeCabinets) {
-      const halfDiag = Math.hypot(cab.w, cab.h) * 0.5;
-      if (
-        Math.abs(cab.pos.x - eyePos.x) > cullRadius + halfDiag ||
-        Math.abs(cab.pos.y - eyePos.y) > cullRadius + halfDiag
-      ) {
-        continue;
-      }
-      visionWalls.push(...Raycaster.cullSegmentsToRadius(cab.getVisionSegments(eyePos), eyePos, cullRadius));
+    const input = {
+      eye: state.player.pos.add(state.player.dir.mul(state.player.radius * 0.5)),
+      facing: Math.atan2(state.player.dir.y, state.player.dir.x),
+      left: boundLeft, top: boundTop, width: viewWidth, height: viewHeight,
+      walls: state.walls, wallsVersion: state.wallsVersion, cabinets: state.largeCabinets,
+    };
+    if (!this.view?.matches(input)) {
+      this.view = new PlayerView(input);
+      this.view.remember(this.fowMaskCtx);
     }
-    visionWalls.push(...Raycaster.getBoundingBoxSegments(bboxMinX, bboxMinY, bboxMaxX, bboxMaxY));
-    const fovPoly = Raycaster.getVisibilityPolygon(eyePos, visionWalls);
-    const polygon = new Path2D();
-    for (const point of fovPoly) polygon.lineTo(point.x, point.y);
-    polygon.closePath();
-    const cone = new Path2D();
-    const halfAngle = VISION_FOV_HALF_ANGLE_DEG * Math.PI / 180;
-    cone.moveTo(eyePos.x, eyePos.y);
-    cone.arc(eyePos.x, eyePos.y, Math.max(3000, cullRadius), facingAngle - halfAngle, facingAngle + halfAngle);
-    cone.closePath();
+    const view = this.view;
+    const { polygon, cone } = view;
 
-    // Test with the exact same world-space clip paths as the visible frame.
-    // The context still has its identity transform here.
-    const visible = ({ x, y }: Vector2) =>
-      x >= boundLeft && x < boundLeft + viewWidth && y >= boundTop && y < boundTop + viewHeight &&
-      ctx.isPointInPath(cone, x, y) && ctx.isPointInPath(polygon, x, y);
+    // Check moving guards and supplies even when the player's view is unchanged.
+    const visible = (pos: Vector2) => view.contains(ctx, pos);
     this.supplyMemory.observe(state.cashes, visible);
     this.supplyMemory.observe(state.medkits, visible);
     this.guardMemory.update(state.enemies, visible);
     this.guardMemory.observeEvidence(state.gunDrops, visible);
     this.guardMemory.observeEvidence(state.bloodSplatters, visible);
-
-    // Update persistent memory mask (skip redundant re-stamps when pose and walls haven't changed)
-    const canSkipFowStamp =
-      state.wallsVersion !== undefined &&
-      this.lastFowStamp !== null &&
-      this.lastFowStamp.wallsVersion === state.wallsVersion &&
-      Math.hypot(eyePos.x - this.lastFowStamp.eyeX, eyePos.y - this.lastFowStamp.eyeY) < FOW_POS_EPSILON &&
-      Math.abs(
-        Math.atan2(
-          Math.sin(facingAngle - this.lastFowStamp.facingAngle),
-          Math.cos(facingAngle - this.lastFowStamp.facingAngle)
-        )
-      ) < FOW_ANGLE_EPSILON;
-
-    if (fovPoly.length > 0 && !canSkipFowStamp) {
-      this.fowMaskCtx.save();
-
-      this.fowMaskCtx.clip(polygon);
-      this.fowMaskCtx.fillStyle = '#ffffff';
-      this.fowMaskCtx.fill(cone);
-
-      this.fowMaskCtx.restore();
-
-      if (state.wallsVersion !== undefined) {
-        this.lastFowStamp = {
-          eyeX: eyePos.x,
-          eyeY: eyePos.y,
-          facingAngle,
-          wallsVersion: state.wallsVersion,
-        };
-      }
-    }
 
     ctx.save();
 
@@ -882,7 +816,7 @@ export class RenderSystem {
     ctx.translate(-cx, -cy);
     ctx.translate(-state.cameraPos.x, -state.cameraPos.y);
 
-    if (fovPoly.length > 0) {
+    if (!view.empty) {
       ctx.save();
 
       ctx.clip(polygon);
