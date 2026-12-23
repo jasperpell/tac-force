@@ -14,10 +14,14 @@ const BLOOD_COLOR = '#8a1f1f';
 export class BloodSplatter {
   pos: Vector2;
   drops: BloodDrop[];
+  readonly extent: number;
 
   constructor(pos: Vector2, drops: BloodDrop[]) {
     this.pos = pos;
     this.drops = drops;
+    this.extent = drops.reduce((extent, drop) =>
+      Math.max(extent, Math.max(Math.abs(drop.offset.x), Math.abs(drop.offset.y)) +
+        Math.max(drop.radiusX, drop.radiusY)), 0);
   }
 
   static createAround(pos: Vector2, radius: number = 10, intensity: number = 1, walls: LineSegment[] = []) {

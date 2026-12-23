@@ -9,6 +9,7 @@ import { BloodSplatter } from '../entities/BloodSplatter';
 import { SmallCabinet } from '../entities/SmallCabinet';
 import { LargeCabinet } from '../entities/LargeCabinet';
 import type { Cash } from '../entities/Cash';
+import { DrawBounds } from './DrawBounds';
 import { eyePosition } from './Vision';
 import { PlayerView } from './PlayerView';
 import { GuardMemory } from './GuardMemory';
@@ -123,6 +124,8 @@ export interface RenderState {
 
 const DEFAULT_FOW_MAP_SIZE = 1280;
 const EXTRACTION_EDGE_MARGIN = 36;
+const CHARACTER_EXTENT = 54; // Includes the rifle sprite, hands and alert badge.
+const ENEMY_FLASH_RADIUS = 300;
 const SOUND_OFFSCREEN_MARGIN = 20;
 const LOUD_SOUND_INDICATOR_THRESHOLD = 0.45;
 
@@ -566,6 +569,92 @@ export class RenderSystem {
     ctx.restore();
   }
 
+  // The memory and lit passes share a camera. Limit drawing only, so sight,
+  // sound and the fog mask still use the complete scene.
+  private drawEnvironment(state: RenderState, bounds: DrawBounds, isDim: boolean) {
+    const ctx = this.ctx;
+
+    const { left, top, width, height } = bounds.viewport;
+    this.drawOfficeCarpet(ctx, left, top, width, height, isDim);
+
+    if (state.devMode) {
+      const gridSpacing = 40;
+      const startX = Math.floor(left / gridSpacing) * gridSpacing;
+      const endX = left + width + gridSpacing;
+      const startY = Math.floor(top / gridSpacing) * gridSpacing;
+      const endY = top + height + gridSpacing;
+      ctx.strokeStyle = isDim ? '#121216' : '#1a1a20';
+      ctx.lineWidth = 1;
+      for (let x = startX; x <= endX; x += gridSpacing) {
+        ctx.beginPath();
+        ctx.moveTo(x, startY);
+        ctx.lineTo(x, endY);
+        ctx.stroke();
+      }
+      for (let y = startY; y <= endY; y += gridSpacing) {
+        ctx.beginPath();
+        ctx.moveTo(startX, y);
+        ctx.lineTo(endX, y);
+        ctx.stroke();
+      }
+    }
+
+    if (state.spawnRoomRect && bounds.room(state.spawnRoomRect)) {
+      this.drawRoomOrientationCue(ctx, state.spawnRoomRect, 'spawn', isDim);
+    }
+    if (state.extractionRoomRect && bounds.room(state.extractionRoomRect)) {
+      this.drawRoomOrientationCue(ctx, state.extractionRoomRect, 'extraction', isDim);
+    }
+
+    for (const wall of state.walls) {
+      if (!bounds.wall(wall)) continue;
+      if (wall.isDoor || wall.isBrokenDoor) {
+        ctx.strokeStyle = isDim ? '#4a2311' : '#8b4513';
+        ctx.lineWidth = 4;
+      } else if (wall.isWindow) {
+        ctx.strokeStyle = isDim ? '#4a708b' : '#add8e6';
+        ctx.lineWidth = 2;
+      } else {
+        ctx.strokeStyle = isDim ? '#333333' : '#ffffff';
+        ctx.lineWidth = 2;
+      }
+      ctx.beginPath();
+      ctx.moveTo(wall.p1.x, wall.p1.y);
+      ctx.lineTo(wall.p2.x, wall.p2.y);
+      ctx.stroke();
+      if (wall.hasHandle) this.drawDoorHandle(ctx, wall, isDim);
+    }
+
+    for (const cab of state.largeCabinets) {
+      if (bounds.around(cab.pos, cab.w / 2, cab.h / 2)) cab.draw(ctx, isDim, state.devMode);
+    }
+    for (const cab of state.smallCabinets) {
+      if (bounds.around(cab.pos, cab.w / 2, cab.h / 2)) cab.draw(ctx, isDim, state.devMode);
+    }
+    for (const splatter of state.bloodSplatters) {
+      if (!bounds.around(splatter.pos, splatter.extent)) continue;
+      if (!isDim || this.guardMemory.hasSeen(splatter)) splatter.draw(ctx, isDim);
+    }
+    for (const debris of state.debrisList) {
+      if (bounds.around(debris.pos, debris.size * 2)) debris.draw(ctx, isDim);
+    }
+    for (const casing of state.casings) {
+      if (bounds.around(casing.pos)) casing.draw(ctx, isDim);
+    }
+    for (const mag of state.magazines) {
+      if (bounds.around(mag.pos, 12)) mag.draw(ctx, isDim);
+    }
+    for (const cash of state.cashes) {
+      if (!cash.isBeingPickedUp && bounds.around(cash.pos)) cash.draw(ctx, isDim);
+    }
+    for (const medkit of state.medkits) {
+      if (!medkit.isBeingPickedUp && bounds.around(medkit.pos)) medkit.draw(ctx, isDim);
+    }
+    if (bounds.room(state.extractionZone)) {
+      this.drawExtractionZone(ctx, state.extractionZone, state.simTime, isDim);
+    }
+  }
+
   render(state: RenderState, _alpha: number = 1.0) {
     const ctx = this.ctx;
 
@@ -591,15 +680,10 @@ export class RenderSystem {
 
     const cx = this.canvas.width / 2;
     const cy = this.canvas.height / 2;
-    const gridSpacing = 40;
     const viewWidth = this.canvas.width / state.cameraZoom;
     const viewHeight = this.canvas.height / state.cameraZoom;
     const boundLeft = state.cameraPos.x + cx - viewWidth / 2;
     const boundTop = state.cameraPos.y + cy - viewHeight / 2;
-    const startX = Math.floor(boundLeft / gridSpacing) * gridSpacing;
-    const endX = boundLeft + viewWidth + gridSpacing;
-    const startY = Math.floor(boundTop / gridSpacing) * gridSpacing;
-    const endY = boundTop + viewHeight + gridSpacing;
 
     const input = {
       eye: eyePosition(state.player),
@@ -632,91 +716,16 @@ export class RenderSystem {
     ctx.translate(-state.cameraPos.x, -state.cameraPos.y);
 
     // Draw Grayed Out Map
-    this.drawOfficeCarpet(ctx, boundLeft, boundTop, viewWidth, viewHeight, true);
-
-    if (state.devMode) {
-      ctx.strokeStyle = '#121216';
-      ctx.lineWidth = 1;
-      for (let x = startX; x <= endX; x += gridSpacing) {
-        ctx.beginPath();
-        ctx.moveTo(x, startY);
-        ctx.lineTo(x, endY);
-        ctx.stroke();
-      }
-      for (let y = startY; y <= endY; y += gridSpacing) {
-        ctx.beginPath();
-        ctx.moveTo(startX, y);
-        ctx.lineTo(endX, y);
-        ctx.stroke();
-      }
-    }
-
-    if (state.spawnRoomRect) {
-      this.drawRoomOrientationCue(ctx, state.spawnRoomRect, 'spawn', true);
-    }
-    if (state.extractionRoomRect) {
-      this.drawRoomOrientationCue(ctx, state.extractionRoomRect, 'extraction', true);
-    }
-
-    for (const wall of state.walls) {
-      if (wall.isDoor || wall.isBrokenDoor) {
-        ctx.strokeStyle = '#4a2311';
-        ctx.lineWidth = 4;
-      } else if (wall.isWindow) {
-        ctx.strokeStyle = '#4a708b';
-        ctx.lineWidth = 2;
-      } else {
-        ctx.strokeStyle = '#333333';
-        ctx.lineWidth = 2;
-      }
-      ctx.beginPath();
-      ctx.moveTo(wall.p1.x, wall.p1.y);
-      ctx.lineTo(wall.p2.x, wall.p2.y);
-      ctx.stroke();
-      if (wall.hasHandle) {
-        this.drawDoorHandle(ctx, wall, true);
-      }
-    }
-
-    for (const cab of state.largeCabinets) {
-      cab.draw(ctx, true, state.devMode);
-    }
-    for (const cab of state.smallCabinets) {
-      cab.draw(ctx, true, state.devMode);
-    }
-
-    for (const splatter of state.bloodSplatters) {
-      if (this.guardMemory.hasSeen(splatter)) splatter.draw(ctx, true);
-    }
-
-    for (const debris of state.debrisList) {
-      debris.draw(ctx, true);
-    }
-    for (const casing of state.casings) {
-      casing.draw(ctx, true);
-    }
-    for (const mag of state.magazines) {
-      mag.draw(ctx, true);
-    }
-    for (const cash of state.cashes) {
-      if (cash.isBeingPickedUp) continue;
-      cash.draw(ctx, true);
-    }
-    for (const medkit of state.medkits) {
-      if (medkit.isBeingPickedUp) continue;
-      medkit.draw(ctx, true);
-    }
-    this.drawExtractionZone(ctx, state.extractionZone, state.simTime, true);
-    // Only the last position the player actually saw an enemy at is remembered in
-    // the fog of war - never its true live position while out of sight.
+    const bounds = new DrawBounds(input);
+    this.drawEnvironment(state, bounds, true);
     for (const enemy of state.enemies) {
       const seen = this.guardMemory.get(enemy);
-      if (!seen) continue;
+      if (!seen || !bounds.around(seen.pos, CHARACTER_EXTENT)) continue;
       const weapon = this.resolveEnemyWeapon(state, seen);
       this.drawCharacter(ctx, seen.pos, seen.playerAngle, 0, 0, null, seen.isDead ? 'dead' : 'memory', weapon);
     }
     for (const gun of state.gunDrops) {
-      if (this.guardMemory.hasSeen(gun)) gun.draw(ctx, true);
+      if (bounds.around(gun.pos, CHARACTER_EXTENT) && this.guardMemory.hasSeen(gun)) gun.draw(ctx, true);
     }
 
     ctx.restore();
@@ -766,86 +775,17 @@ export class RenderSystem {
       ctx.clip(polygon);
       ctx.clip(cone);
 
-      this.drawOfficeCarpet(ctx, boundLeft, boundTop, viewWidth, viewHeight, false);
-
-      if (state.devMode) {
-        ctx.strokeStyle = '#1a1a20';
-        ctx.lineWidth = 1;
-        for (let x = startX; x <= endX; x += gridSpacing) {
-          ctx.beginPath();
-          ctx.moveTo(x, startY);
-          ctx.lineTo(x, endY);
-          ctx.stroke();
-        }
-        for (let y = startY; y <= endY; y += gridSpacing) {
-          ctx.beginPath();
-          ctx.moveTo(startX, y);
-          ctx.lineTo(endX, y);
-          ctx.stroke();
-        }
-      }
-
-      if (state.spawnRoomRect) {
-        this.drawRoomOrientationCue(ctx, state.spawnRoomRect, 'spawn', false);
-      }
-      if (state.extractionRoomRect) {
-        this.drawRoomOrientationCue(ctx, state.extractionRoomRect, 'extraction', false);
-      }
-
-      for (const wall of state.walls) {
-        if (wall.isDoor || wall.isBrokenDoor) {
-          ctx.strokeStyle = '#8b4513';
-          ctx.lineWidth = 4;
-        } else if (wall.isWindow) {
-          ctx.strokeStyle = '#add8e6';
-          ctx.lineWidth = 2;
-        } else {
-          ctx.strokeStyle = '#ffffff';
-          ctx.lineWidth = 2;
-        }
-        ctx.beginPath();
-        ctx.moveTo(wall.p1.x, wall.p1.y);
-        ctx.lineTo(wall.p2.x, wall.p2.y);
-        ctx.stroke();
-        if (wall.hasHandle) {
-          this.drawDoorHandle(ctx, wall, false);
-        }
-      }
-
-      for (const cab of state.largeCabinets) {
-        cab.draw(ctx, false, state.devMode);
-      }
-      for (const cab of state.smallCabinets) {
-        cab.draw(ctx, false, state.devMode);
-      }
-      for (const splatter of state.bloodSplatters) {
-        splatter.draw(ctx, false);
-      }
-      for (const debris of state.debrisList) {
-        debris.draw(ctx, false);
-      }
-      for (const casing of state.casings) {
-        casing.draw(ctx);
-      }
-      for (const mag of state.magazines) {
-        mag.draw(ctx);
-      }
-      for (const cash of state.cashes) {
-        if (cash.isBeingPickedUp) continue;
-        cash.draw(ctx);
-      }
-      for (const medkit of state.medkits) {
-        if (medkit.isBeingPickedUp) continue;
-        medkit.draw(ctx);
-      }
-      this.drawExtractionZone(ctx, state.extractionZone, state.simTime, false);
+      this.drawEnvironment(state, bounds, false);
       // Live position, only ever drawn here since this pass is clipped to the
       // player's current field of view / line of sight.
       for (const enemy of state.enemies) {
-        const enemyWeapon = this.resolveEnemyWeapon(state, enemy);
         const useCombatPose =
           !enemy.isDead &&
           (enemy.awarenessState === 'engaged' || enemy.awarenessState === 'investigating');
+        const flash = useCombatPose && enemy.muzzleFlashTimer > 0 &&
+          bounds.around(enemy.muzzleFlashPos, ENEMY_FLASH_RADIUS);
+        if (!flash && !bounds.around(enemy.pos, CHARACTER_EXTENT)) continue;
+        const enemyWeapon = this.resolveEnemyWeapon(state, enemy);
         this.drawCharacter(
           ctx, enemy.pos, enemy.playerAngle, enemy.gunAngle, enemy.adsProgress,
           useCombatPose ? enemy.gunPose : null, enemy.isDead ? 'dead' : 'enemy', enemyWeapon
@@ -860,19 +800,19 @@ export class RenderSystem {
           );
         }
 
-        if (!enemy.isDead && enemy.muzzleFlashTimer > 0 && useCombatPose) {
+        if (flash) {
           this.drawMuzzleFlash(
             ctx,
             enemy.muzzleFlashPos,
             enemy.muzzleFlashTimer,
             state.walls,
             state.largeCabinets,
-            300
+            ENEMY_FLASH_RADIUS
           );
         }
       }
       for (const gun of state.gunDrops) {
-        gun.draw(ctx);
+        if (bounds.around(gun.pos, CHARACTER_EXTENT)) gun.draw(ctx);
       }
 
       // Bullet tracers clipped to FOV so unseen enemy gunfire doesn't streak across unexplored fog
