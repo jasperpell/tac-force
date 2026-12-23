@@ -13,6 +13,12 @@ You can extract without clearing the building. A successful extraction lets you 
 
 Both apply to the same loot. Taking all $800 on a floor without being spotted deposits $1,200. Open **Escape** to check each bonus. The HUD and the exit prompt show your projected deposit, including bonuses. Leaving empty-handed pays nothing. Dying forfeits the current floor's loot and bonuses, and leaves earlier deposits intact.
 
+### Reviewing a run
+
+Choose **Run report** after extraction or death to see a breakdown by floor. The totals include all active play time, kills, sightings and shots. Accuracy is the number of hits divided by all shots fired during the run. Only successful deposits contribute to the bank and bonuses.
+
+After extracting, go back to **Next Floor** to continue, or select **Finish run** in the report to end on a successful extraction. You can then retry the same run from Floor 1 or start a new one. The report lasts for the current run. Personal records remain available after a restart.
+
 ### Map pins
 
 Open the tactical map with **M**. Click a spot, cash stack or medkit to mark its location. For keyboard placement, press **Tab** to focus the map, move one tile at a time with the **arrow keys**, then press **Enter**. Use **Clear pin** to remove it.

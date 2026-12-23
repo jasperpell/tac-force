@@ -1,17 +1,20 @@
-import { useLayoutEffect, useRef } from 'react';
-import { ArrowRight, RotateCcw, Trophy } from 'lucide-react';
+import { useLayoutEffect, useRef, useState } from 'react';
+import { ArrowRight, RotateCcw, Trophy, Undo2 } from 'lucide-react';
 import { formatFloorTime } from '../engine/Records';
 import type { RecordKey } from '../engine/Records';
 import type { RunStats } from '../engine/EventBus';
 import { extractionPayout } from '../engine/Payout';
 import { ExtractionBonuses } from './ExtractionBonuses';
 import { RunCodeBadge } from './RunCodeBadge';
+import { RunSummary } from './RunSummary';
+import { accuracyLabel } from '../engine/RunReport';
 import './RunOverlay.css';
 
 interface RunOverlayProps {
   seed: number;
   outcome: 'dead' | 'extracted';
   stats: RunStats;
+  previous?: readonly RunStats[];
   improved?: RecordKey[];
   recordsSaved?: boolean;
   onNextFloor: () => void;
@@ -20,9 +23,62 @@ interface RunOverlayProps {
 
 const recordNames = { bank: 'Bank', deposit: 'Deposit', stealth: 'Sweep' };
 
+function FloorSummary({
+  stats, outcome, improved = [], recordsSaved = true, onReport,
+}: Pick<RunOverlayProps, 'stats' | 'outcome' | 'improved' | 'recordsSaved'> & { onReport: () => void }) {
+  const isExtracted = outcome === 'extracted';
+  const payout = extractionPayout(stats);
+  const deposit = payout.total > 0 ? `Deposited $${payout.total.toLocaleString()} this floor.` : 'Left without cash.';
+
+  const details = [
+    ['Loot', `$${stats.cashCollected.toLocaleString()} / $${stats.cashTotal.toLocaleString()}`],
+    ['Banked', `$${stats.bankedCash.toLocaleString()}`],
+    ['Kills', `${stats.enemiesKilled} / ${stats.enemiesTotal}`],
+    ['Time', formatFloorTime(Math.round(stats.runTime * 100))],
+    ['Accuracy', accuracyLabel(stats)],
+    ['Spotted', String(stats.timesSpotted)],
+  ];
+
+  return (
+    <>
+      <div className="run-header">
+        <div className="run-brand">Floor {stats.floor}</div>
+        <h1 id="run-title" className={outcome}>
+          {isExtracted ? 'Extracted' : 'KIA'}
+        </h1>
+        <p className="run-subtitle">
+          {isExtracted ? deposit : `Dropped $${stats.cashCollected.toLocaleString()} on Floor ${stats.floor}.`}
+        </p>
+        {!isExtracted && (
+          <button className="report-link" onClick={onReport}>Run report</button>
+        )}
+        {isExtracted && <ExtractionBonuses stats={stats} paid />}
+        {isExtracted && improved.length > 0 && (
+          <div className="new-records">
+            <Trophy aria-hidden="true" />
+            <span>
+              New best{improved.length > 1 && 's'} · {improved.map(key => recordNames[key]).join(' · ')}
+              {!recordsSaved && ' (this tab only)'}
+            </span>
+          </div>
+        )}
+      </div>
+      <div className="run-stats">
+        {details.map(([label, value]) => (
+          <div className="run-stat" key={label}>
+            <div className="run-stat-label">{label}</div>
+            <div className="run-stat-value">{value}</div>
+          </div>
+        ))}
+      </div>
+    </>
+  );
+}
+
 export function RunOverlay({
-  seed, outcome, stats, improved = [], recordsSaved = true, onNextFloor, onNewRun,
+  seed, outcome, stats, previous = [], improved, recordsSaved, onNextFloor, onNewRun,
 }: RunOverlayProps) {
+  const [view, setView] = useState<'floor' | 'report' | 'finished'>('floor');
   const dialogRef = useRef<HTMLDialogElement>(null);
   const primaryRef = useRef<HTMLButtonElement>(null);
 
@@ -35,89 +91,63 @@ export function RunOverlay({
       easing: 'ease-out',
       fill: 'both',
     });
-    primaryRef.current?.focus();
     return () => {
       fade.cancel();
       dialog.close();
     };
   }, []);
 
-  const isExtracted = outcome === 'extracted';
-  const payout = extractionPayout(stats);
-  const deposit = payout.total > 0 ? `Deposited $${payout.total.toLocaleString()} this floor.` : 'Left without cash.';
-  const accuracy = stats.shotsFired > 0
-    ? `${Math.round((stats.shotsHit / stats.shotsFired) * 100)}%`
-    : 'No shots';
+  useLayoutEffect(() => {
+    primaryRef.current?.focus({ preventScroll: true });
+    dialogRef.current?.scrollTo(0, 0);
+  }, [view]);
 
+  const isExtracted = outcome === 'extracted';
   return (
     <dialog
       ref={dialogRef}
       className="run-overlay"
       aria-labelledby="run-title"
-      onCancel={event => event.preventDefault()}
+      onCancel={event => {
+        event.preventDefault();
+        if (view === 'report') setView('floor');
+      }}
+      onKeyDown={event => {
+        if (event.repeat && (event.key === 'Enter' || event.key === ' ')) event.preventDefault();
+      }}
     >
-      <div className="run-panel">
-        <div className="run-header">
-          <div className="run-brand">Floor {stats.floor}</div>
-          <h1 id="run-title" className={outcome}>
-            {isExtracted ? 'Extracted' : 'KIA'}
-          </h1>
-          <p className="run-subtitle">
-            {isExtracted ? deposit : `Dropped $${stats.cashCollected.toLocaleString()} on Floor ${stats.floor}.`}
-          </p>
-          {isExtracted && <ExtractionBonuses stats={stats} paid />}
-          {isExtracted && improved.length > 0 && (
-            <div className="new-records">
-              <Trophy aria-hidden="true" />
-              <span>
-                New best{improved.length > 1 && 's'} · {improved.map(key => recordNames[key]).join(' · ')}
-                {!recordsSaved && ' (this tab only)'}
-              </span>
-            </div>
-          )}
-        </div>
-        <div className="run-stats">
-          <div className="run-stat">
-            <div className="run-stat-label">Loot</div>
-            <div className="run-stat-value">
-              ${stats.cashCollected.toLocaleString()} / ${stats.cashTotal.toLocaleString()}
-            </div>
-          </div>
-          <div className="run-stat">
-            <div className="run-stat-label">Banked</div>
-            <div className="run-stat-value">${stats.bankedCash.toLocaleString()}</div>
-          </div>
-          <div className="run-stat">
-            <div className="run-stat-label">Kills</div>
-            <div className="run-stat-value">
-              {stats.enemiesKilled} / {stats.enemiesTotal}
-            </div>
-          </div>
-          <div className="run-stat">
-            <div className="run-stat-label">Time</div>
-            <div className="run-stat-value">{formatFloorTime(Math.round(stats.runTime * 100))}</div>
-          </div>
-          <div className="run-stat">
-            <div className="run-stat-label">Accuracy</div>
-            <div className="run-stat-value">{accuracy}</div>
-          </div>
-          <div className="run-stat">
-            <div className="run-stat-label">Spotted</div>
-            <div className="run-stat-value">{stats.timesSpotted}</div>
-          </div>
-        </div>
-
+      <div className={view === 'floor' ? 'run-panel' : 'run-panel run-summary'}>
+        {view === 'floor' ? (
+          <FloorSummary
+            stats={stats} outcome={outcome} improved={improved} recordsSaved={recordsSaved}
+            onReport={() => setView('report')}
+          />
+        ) : (
+          <RunSummary key={view} previous={previous} current={stats} outcome={outcome} finished={view === 'finished'} />
+        )}
         <div className="run-actions">
-          {isExtracted ? (
-            <button ref={primaryRef} className="run-primary" onClick={onNextFloor}>
-              <ArrowRight aria-hidden="true" /> Next Floor
-            </button>
+          {view === 'report' ? (
+            <>
+              <button ref={primaryRef} className="run-primary" onClick={() => setView('floor')}>
+                <Undo2 aria-hidden="true" /> Back
+              </button>
+              {isExtracted && <button onClick={() => setView('finished')}>Finish run</button>}
+            </>
+          ) : isExtracted && view === 'floor' ? (
+            <>
+              <button ref={primaryRef} className="run-primary" onClick={onNextFloor}>
+                <ArrowRight aria-hidden="true" /> Next Floor
+              </button>
+              <button onClick={() => setView('report')}>Run report</button>
+            </>
           ) : (
-            <button ref={primaryRef} className="run-primary" onClick={() => onNewRun(seed)}>
-              <RotateCcw aria-hidden="true" /> Retry from Floor 1
-            </button>
+            <>
+              <button ref={primaryRef} className="run-primary" onClick={() => onNewRun(seed)}>
+                <RotateCcw aria-hidden="true" /> Retry from Floor 1
+              </button>
+              <button onClick={() => onNewRun()}>New Run</button>
+            </>
           )}
-          <button onClick={() => onNewRun()}>New Run</button>
         </div>
         <RunCodeBadge seed={seed} />
       </div>

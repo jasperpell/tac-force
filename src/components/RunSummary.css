@@ -1,0 +1,151 @@
+.run-panel.run-summary {
+  width: min(31rem, 100%);
+}
+
+.run-panel.run-summary h1 {
+  font-size: clamp(1.625rem, 6.5vw, 2.375rem);
+  letter-spacing: 0.06em;
+}
+
+.summary-bank {
+  margin: 0.5rem 0 0;
+  font-size: 1.25rem;
+  font-weight: 700;
+  color: #98edbc;
+}
+
+.summary-totals {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  background: rgb(9 13 18 / 78%);
+  padding: 0.875rem;
+  margin: 1rem 0;
+  gap: 0.875rem 0.375rem;
+  text-align: left;
+}
+
+.summary-totals dt, .floor-history thead {
+  font-size: 0.6875rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: #b3c5d1;
+}
+
+.summary-totals dd {
+  font-size: 0.9375rem;
+  font-weight: 700;
+  margin: 0.125rem 0 0;
+}
+
+.floor-history {
+  overflow: auto;
+  max-height: clamp(6rem, 24dvh, 13rem);
+  background: rgb(9 13 18 / 85%);
+  scrollbar-width: thin;
+}
+
+.floor-history table {
+  width: 100%;
+  text-align: left;
+  border-spacing: 0;
+  font-size: 0.8125rem;
+  white-space: nowrap;
+}
+
+.floor-history thead {
+  position: sticky;
+  top: 0;
+  background: #16222c;
+}
+
+.floor-history th, .floor-history td {
+  padding: 0.5rem 0.625rem;
+  border-bottom: 1px solid #38464d;
+}
+
+.floor-history tr > :nth-last-child(-n+2) {
+  text-align: right;
+}
+
+.floor-history .lost {
+  color: #ffb5a9;
+}
+
+.report-link {
+  background: none;
+  font: inherit;
+  font-size: 0.8125rem;
+  color: #aee2ff;
+  padding: 0.5rem;
+  border: 0;
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+.floor-history:focus-visible, .report-link:focus-visible {
+  outline: 2px solid #98edbc;
+  outline-offset: 2px;
+}
+
+.run-summary .run-actions button:only-child {
+  grid-column: 1 / -1;
+}
+
+@media (min-width: 520px) and (max-height: 740px) {
+  .run-panel.run-summary {
+    display: grid;
+    width: min(50rem, 100%);
+    grid-template-columns: minmax(0, 1fr) minmax(15rem, 1.15fr);
+    align-items: center;
+    gap: 0.625rem 1rem;
+  }
+
+  .run-summary .run-actions, .run-panel.run-summary .run-code {
+    grid-column: 1 / -1;
+    margin: 0;
+  }
+
+  .run-summary .run-actions {
+    grid-template-columns: 1.25fr 1fr;
+  }
+
+  .run-panel.run-summary h1 {
+    margin-top: 0.375rem;
+    font-size: clamp(1.25rem, 3.5vw, 1.875rem);
+  }
+
+  .floor-history {
+    max-height: min(13rem, 55dvh);
+  }
+}
+
+@media (max-width: 420px), (max-height: 740px) {
+  .summary-totals {
+    margin: 0.5rem 0;
+    padding: 0.5rem;
+    gap: 0.5rem 0.25rem;
+  }
+
+  .summary-totals dd, .floor-history table {
+    font-size: clamp(0.6875rem, 2vw, 0.75rem);
+  }
+
+  .summary-totals dt, .floor-history thead {
+    font-size: 0.625rem;
+  }
+
+  .run-summary .run-subtitle {
+    margin-top: 0.125rem;
+    font-size: 0.75rem;
+  }
+
+  .summary-bank {
+    margin-top: 0.25rem;
+    font-size: 1rem;
+  }
+
+  .floor-history th, .floor-history td {
+    padding: 0.375rem;
+  }
+}

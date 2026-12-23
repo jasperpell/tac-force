@@ -19,15 +19,14 @@ import './index.css';
 interface RunConfig {
   id: number;
   seed: number;
-  floor: number;
-  bankedCash: number;
+  cleared: readonly RunStats[];
 }
 
 function App() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const gameRef = useRef<Game | null>(null);
   const [runConfig, setRunConfig] = useState<RunConfig>(() => ({
-    id: 0, floor: 1, bankedCash: 0,
+    id: 0, cleared: [],
     seed: parseRunCode(new URLSearchParams(window.location.search).get('run')) ?? newRunSeed(),
   }));
   const [settings, setSettings] = useState(loadSettings);
@@ -67,8 +66,8 @@ function App() {
 
     const game = new Game(canvas, {
       seed: runConfig.seed,
-      floor: runConfig.floor,
-      bankedCash: runConfig.bankedCash,
+      floor: runConfig.cleared.length + 1,
+      bankedCash: runConfig.cleared.at(-1)?.bankedCash ?? 0,
     });
     gameRef.current = game;
     const unbindEnd = eventBus.on('game:runEnded', data => finish(data));
@@ -138,17 +137,17 @@ function App() {
     if (code === undefined) url.searchParams.delete('run');
     else url.searchParams.set('run', formatRunCode(code));
     if (url.href !== window.location.href) history.replaceState(history.state, '', url);
-    setRunConfig(prev => ({ id: prev.id + 1, seed, floor: 1, bankedCash: 0 }));
+    setRunConfig(prev => ({ id: prev.id + 1, seed, cleared: [] }));
     setRunEnd(null);
     setPauseView(null);
   };
 
   const nextFloor = () => {
+    if (runEnd?.outcome !== 'extracted') return;
     setRunConfig(prev => ({
       id: prev.id + 1,
       seed: prev.seed,
-      floor: prev.floor + 1,
-      bankedCash: runEnd?.stats.bankedCash ?? prev.bankedCash,
+      cleared: [...prev.cleared, runEnd.stats],
     }));
     setRunEnd(null);
     setPauseView(null);
@@ -179,6 +178,7 @@ function App() {
           seed={runConfig.seed}
           outcome={runEnd.outcome}
           stats={runEnd.stats}
+          previous={runConfig.cleared}
           improved={runEnd.improved}
           recordsSaved={records.saved}
           onNextFloor={nextFloor}

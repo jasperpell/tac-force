@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { RunStats } from '../../engine/EventBus';
 import { ExtractionBonuses } from '../ExtractionBonuses';
 import { RunOverlay } from '../RunOverlay';
+import { RunSummary } from '../RunSummary';
 
 const stats: RunStats = {
   floor: 1, cashCollected: 400, cashTotal: 400, bankedCash: 600, timesSpotted: 0,
@@ -29,6 +30,28 @@ describe('Floor report', () => {
     expect(view.match(/\+\$100/g)).toHaveLength(2);
     expect(view).toContain('No shots');
     expect(results('extracted', { shotsFired: 4 })).toContain('>0%<');
+  });
+
+  it('keeps an extraction safe from an immediate restart and offers the report on either outcome', () => {
+    const extracted = results('extracted');
+    expect(extracted).toContain('Next Floor');
+    expect(extracted).toContain('Run report');
+    expect(extracted).not.toContain('New Run');
+    const lost = results('dead');
+    expect(lost).toContain('Run report');
+    expect(lost).toContain('Retry from Floor 1');
+  });
+
+  it('shows the bank, active time and lost cash separately in the full report', () => {
+    const current = { ...stats, floor: 2, runTime: 30 };
+    const view = renderToStaticMarkup(
+      <RunSummary previous={[stats]} current={current} outcome="dead" finished={false} />
+    );
+    expect(view).toContain('$600 banked');
+    expect(view).toContain('Lost $400 on Floor 2.');
+    expect(view).toContain('2:00.00');
+    expect(view).toContain('No shots');
+    expect(view.indexOf('KIA')).toBeLessThan(view.indexOf('>Sweep<'));
   });
 
   it('never presents prospective awards as paid on death or an empty exit', () => {
