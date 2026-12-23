@@ -4,6 +4,7 @@ import { Cash } from '../../entities/Cash';
 import { Enemy } from '../../entities/Enemy';
 import { GunDrop } from '../../entities/GunDrop';
 import { Medkit } from '../../entities/Medkit';
+import { Player } from '../../entities/Player';
 import { eventBus } from '../EventBus';
 import { Game } from '../Game';
 import { Vector2 } from '../Vector2';
@@ -33,7 +34,7 @@ beforeEach(async () => {
   game.largeCabinets = [];
   game.cashes = [];
   game.medkits = [];
-  game.player.pos = new Vector2(100, 100);
+  game.player = new Player(100, 100);
   game.extractionZone = { x: 700, y: 700, w: 56, h: 28, center: new Vector2(728, 714) };
   game.snapCameraToPlayer();
   game.inputManager.screenMousePos = new Vector2(700, 300);
@@ -43,6 +44,44 @@ beforeEach(async () => {
 afterEach(() => {
   game.stop();
   vi.restoreAllMocks();
+});
+
+describe('Camera and aim', () => {
+  it('faces into the building and holds its bearing until pointer input', async () => {
+    game.stop();
+    game = new Game(game.canvas);
+    await game.weaponsReady;
+    const expected = [new Vector2(0, 1), new Vector2(-1, 0), new Vector2(0, -1), new Vector2(1, 0)];
+    const forward = expected[game.map.spawnEdge];
+    for (let i = 0; i < 5; i++) game.update(1 / 60);
+    expect(game.player.dir.dot(forward)).toBeCloseTo(1);
+    expect(game.cameraPos.add(new Vector2(400, 300))).toEqual(game.player.pos);
+  });
+
+  it('centers immediately on resize and drops stale pointer positions outside the canvas', () => {
+    game.resize(1440, 900);
+    expect(game.cameraZoom).toBe(3);
+    expect(game.cameraPos.add(new Vector2(720, 450))).toEqual(game.player.pos);
+    expect(game.inputManager.screenMousePos).toEqual(new Vector2(700, 300));
+    game.resize(640, 360);
+    expect(game.cameraZoom).toBe(1.5);
+    expect(game.inputManager.screenMousePos).toBeNull();
+    game.update(1 / 60);
+    expect(game.cameraPos.add(new Vector2(320, 180))).toEqual(game.player.pos);
+  });
+
+  it('uses first-click coordinates on a CSS-scaled canvas without waiting for mousemove', async () => {
+    game.start();
+    await game.weaponsReady;
+    Object.assign(game.canvas, {
+      getBoundingClientRect: () => ({ left: 10, top: 20, width: 400, height: 300 }),
+    });
+    game.canvas.dispatchEvent(Object.assign(new Event('mousedown'), { clientX: 310, clientY: 170, button: 2 }));
+    game.update(1 / 60);
+    expect(game.inputManager.screenMousePos).toEqual(new Vector2(600, 300));
+    expect(game.inputManager.mousePos.x).toBeCloseTo(100 + 200 / game.cameraZoom);
+    expect(game.inputManager.mousePos.y).toBe(100);
+  });
 });
 
 describe('Run lifecycle', () => {

@@ -47,11 +47,7 @@ function App() {
     if (!game || paused || runEnd) return;
 
     // Changing the canvas dimensions clears it. Keep the last frame while paused.
-    const { canvas } = game;
-    const resize = () => {
-      if (canvas.width !== window.innerWidth) canvas.width = window.innerWidth;
-      if (canvas.height !== window.innerHeight) canvas.height = window.innerHeight;
-    };
+    const resize = () => game.resize(window.innerWidth, window.innerHeight);
     const pause = () => {
       if (game.runStatus !== 'playing') return;
       game.pause();

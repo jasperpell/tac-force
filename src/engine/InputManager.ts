@@ -20,7 +20,7 @@ export class InputManager {
     isMouseDown: false,
   };
 
-  screenMousePos: Vector2 = new Vector2(0, 0);
+  screenMousePos: Vector2 | null = null;
   mousePos: Vector2 = new Vector2(0, 0);
 
   private canvas: HTMLCanvasElement | null = null;
@@ -143,10 +143,15 @@ export class InputManager {
   private handleMouseMove(e: MouseEvent) {
     if (!this.canvas) return;
     const rect = this.canvas.getBoundingClientRect();
-    this.screenMousePos = new Vector2(e.clientX - rect.left, e.clientY - rect.top);
+    if (!rect.width || !rect.height) return;
+    this.screenMousePos = new Vector2(
+      (e.clientX - rect.left) * this.canvas.width / rect.width,
+      (e.clientY - rect.top) * this.canvas.height / rect.height
+    );
   }
 
   private handleMouseDown(e: MouseEvent) {
+    this.handleMouseMove(e);
     if (e.button === 0) {
       this.input.isMouseDown = true;
     } else if (e.button === 2) {
@@ -181,7 +186,14 @@ export class InputManager {
     eventBus.emit('weapon:switched', { activeWeapon: nextWeapon });
   }
 
-  updateWorldMousePos(cameraPos: Vector2, cameraZoom: number, canvasWidth: number, canvasHeight: number) {
+  updateWorldMousePos(
+    cameraPos: Vector2, cameraZoom: number, canvasWidth: number, canvasHeight: number, playerPos: Vector2
+  ) {
+    if (!this.screenMousePos) {
+      // The player retains the last valid facing until the pointer enters the game.
+      this.mousePos = playerPos;
+      return;
+    }
     const cx = canvasWidth / 2;
     const cy = canvasHeight / 2;
     const worldX = (this.screenMousePos.x - cx) / cameraZoom + cx + cameraPos.x;

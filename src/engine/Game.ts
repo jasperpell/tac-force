@@ -103,7 +103,6 @@ export class Game {
   private simulationTime = 0;
   private navigation: Navigation | null = null;
   private deathDelayTimer = 0;
-  private hasSnappedCamera = false;
   private wasMouseDown = false;
 
   constructor(canvas: HTMLCanvasElement, options: GameOptions = {}) {
@@ -114,7 +113,9 @@ export class Game {
     this.map = new Map(32, 32);
     this.player = new Player(
       this.map.spawnRoom.centerX * this.map.tileSize,
-      this.map.spawnRoom.centerY * this.map.tileSize
+      this.map.spawnRoom.centerY * this.map.tileSize,
+      // Spawn edges are ordered top, right, bottom, left. Look into the building.
+      [Math.PI / 2, Math.PI, -Math.PI / 2, 0][this.map.spawnEdge]
     );
     this.snapCameraToPlayer();
 
@@ -402,11 +403,24 @@ export class Game {
     eventBus.emit('game:navigationChanged', this.navigation);
   }
 
+  resize(width: number, height: number) {
+    if (this.canvas.width === width && this.canvas.height === height) return;
+    this.canvas.width = width;
+    this.canvas.height = height;
+    const pointer = this.inputManager.screenMousePos;
+    if (pointer && (pointer.x >= width || pointer.y >= height)) {
+      this.inputManager.screenMousePos = null;
+    }
+    this.snapCameraToPlayer();
+  }
+
   snapCameraToPlayer() {
     const cx = this.canvas.width / 2;
     const cy = this.canvas.height / 2;
+    // Keep at least nine by six tiles in view where possible.
+    const tileSize = this.map.tileSize;
+    this.cameraZoom = Math.max(1.5, Math.min(3, this.canvas.width / (tileSize * 9), this.canvas.height / (tileSize * 6)));
     this.cameraPos = new Vector2(this.player.pos.x - cx, this.player.pos.y - cy);
-    this.hasSnappedCamera = this.canvas.width > 0 && this.canvas.height > 0;
   }
 
   getRunStats(): RunStats {
@@ -1039,10 +1053,6 @@ export class Game {
 
   update(dt: number) {
     if (this.runStatus !== 'playing') return;
-    if (!this.hasSnappedCamera && this.canvas.width > 0 && this.canvas.height > 0) {
-      this.snapCameraToPlayer();
-    }
-
     this.map.update(dt, this.player.pos);
     this.walls = this.map.getSegments();
     this.currentBaseAccuracy += (this.getTargetBaseAccuracy() - this.currentBaseAccuracy) * 10 * dt;
@@ -1087,7 +1097,9 @@ export class Game {
       }
     }
 
-    this.inputManager.updateWorldMousePos(this.cameraPos, this.cameraZoom, this.canvas.width, this.canvas.height);
+    this.inputManager.updateWorldMousePos(
+      this.cameraPos, this.cameraZoom, this.canvas.width, this.canvas.height, this.player.pos
+    );
 
     this.player.update(
       dt,
@@ -1558,7 +1570,7 @@ export class Game {
         hitmarkerDuration: this.hitmarkerDuration,
         hitmarkerIsKill: this.hitmarkerIsKill,
         damageFlashTimer: this.damageFlashTimer,
-        screenMousePos: this.inputManager.screenMousePos,
+        screenMousePos: this.inputManager.screenMousePos ?? new Vector2(this.canvas.width / 2, this.canvas.height / 2),
         simTime: this.simulationTime,
       },
       alpha

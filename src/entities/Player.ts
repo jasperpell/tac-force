@@ -106,9 +106,11 @@ export class Player {
     return angle;
   }
 
-  constructor(x: number, y: number) {
+  constructor(x: number, y: number, facing = 0) {
     this.pos = new Vector2(x, y);
-    this.dir = new Vector2(1, 0);
+    this.playerAngle = this.gunAngle = this.baseGunAngle = facing;
+    this.dir = new Vector2(Math.cos(facing), Math.sin(facing));
+    this.lastValidAimDir = this.dir.mul(200);
   }
 
   get equippedWeaponId(): WeaponId {
