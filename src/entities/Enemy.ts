@@ -135,7 +135,8 @@ export class Enemy {
 
   isCombatMoving: boolean = false;
 
-  private wanderAngle: number = Math.random() * Math.PI * 2;
+  private random: () => number;
+  private wanderAngle: number;
 
   private wanderTimer: number = 0;
 
@@ -143,7 +144,7 @@ export class Enemy {
 
   private footstepTimer: number = 0;
 
-  private combatStrafeDir: number = Math.random() < 0.5 ? 1 : -1;
+  private combatStrafeDir: number;
   private combatStrafeTimer: number = 0;
 
   private path: Vector2[] = [];
@@ -154,15 +155,20 @@ export class Enemy {
   private doorOpenCooldown: number = 0;
   private isSearching: boolean = false;
   private searchTimer: number = 0;
-  private searchLookDir: number = Math.random() < 0.5 ? 1 : -1;
+  private searchLookDir: number;
   private onEngaged?: () => void;
 
   constructor(
     x: number,
     y: number,
     onEngaged?: () => void,
-    equippedWeaponId: WeaponId = 'assault_rifle'
+    equippedWeaponId: WeaponId = 'assault_rifle',
+    random = Math.random
   ) {
+    this.random = random;
+    this.wanderAngle = random() * Math.PI * 2;
+    this.combatStrafeDir = random() < 0.5 ? 1 : -1;
+    this.searchLookDir = random() < 0.5 ? 1 : -1;
 
     this.pos = new Vector2(x, y);
 
@@ -206,19 +212,19 @@ export class Enemy {
 
   private pickNewWanderState() {
 
-    this.isIdle = Math.random() < 0.3;
+    this.isIdle = this.random() < 0.3;
 
 
 
     if (this.isIdle) {
 
-      this.wanderTimer = 1.0 + Math.random() * 3.0;
+      this.wanderTimer = 1.0 + this.random() * 3.0;
 
     } else {
 
-      this.wanderAngle = Math.random() * Math.PI * 2;
+      this.wanderAngle = this.random() * Math.PI * 2;
 
-      this.wanderTimer = 1.5 + Math.random() * 2.5;
+      this.wanderTimer = 1.5 + this.random() * 2.5;
 
     }
 
@@ -701,7 +707,7 @@ export class Enemy {
       if (this.path.length === 0 || this.pathTimer <= 0 || goalMoved) {
         this.path = Pathfinder.findPath(this.pos, target, map, walls, cabinets);
         this.lastPathGoal = target.clone();
-        this.pathTimer = 0.45 + Math.random() * 0.2;
+        this.pathTimer = 0.45 + this.random() * 0.2;
       }
 
       while (this.path.length > 0 && this.path[0].dist(this.pos) < 10) {
@@ -843,7 +849,7 @@ export class Enemy {
 
           this.searchLookDir *= -1;
 
-          this.searchTimer = 0.8 + Math.random() * 0.7;
+          this.searchTimer = 0.8 + this.random() * 0.7;
 
         }
 
@@ -895,9 +901,9 @@ export class Enemy {
 
             if (this.combatStrafeTimer <= 0) {
 
-              this.combatStrafeTimer = 1 + Math.random();
+              this.combatStrafeTimer = 1 + this.random();
 
-              if (Math.random() < 0.3) {
+              if (this.random() < 0.3) {
 
                 this.combatStrafeDir *= -1;
 

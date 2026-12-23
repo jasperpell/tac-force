@@ -1,10 +1,13 @@
 import { useEffectEvent, useLayoutEffect, useRef, useState } from 'react';
 import { Keyboard, Play, RotateCcw, Undo2 } from 'lucide-react';
+import { parseRunCode } from '../engine/RunCode';
+import { RunCodeBadge } from './RunCodeBadge';
 import './PauseMenu.css';
 
 interface PauseMenuProps {
+  seed: number;
   onResume: () => void;
-  onNewRun: () => void;
+  onNewRun: (seed?: number) => void;
 }
 
 function Controls() {
@@ -30,7 +33,7 @@ function Controls() {
   );
 }
 
-export function PauseMenu({ onResume, onNewRun }: PauseMenuProps) {
+export function PauseMenu({ seed, onResume, onNewRun }: PauseMenuProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const backRef = useRef<HTMLButtonElement>(null);
   const fadeRef = useRef<Animation | null>(null);
@@ -38,6 +41,9 @@ export function PauseMenu({ onResume, onNewRun }: PauseMenuProps) {
   const confirming = screen === 'confirm';
   const controls = screen === 'controls';
   const [closing, setClosing] = useState(false);
+  const [code, setCode] = useState('');
+  const requestedSeed = parseRunCode(code);
+  const invalidCode = !!code.trim() && requestedSeed === null;
 
   useLayoutEffect(() => {
     const dialog = dialogRef.current!;
@@ -81,7 +87,7 @@ export function PauseMenu({ onResume, onNewRun }: PauseMenuProps) {
       // Handle Escape once, without also triggering the dialog's native cancel.
       event.preventDefault();
       if (!event.repeat && !closing) back();
-    } else if (event.repeat && event.key !== 'Tab') {
+    } else if (event.repeat && event.key !== 'Tab' && !(event.target instanceof HTMLInputElement)) {
       event.preventDefault();
     }
   });
@@ -109,10 +115,33 @@ export function PauseMenu({ onResume, onNewRun }: PauseMenuProps) {
         <div className="pause-brand">Tac Force</div>
         <h1 id="pause-title">{confirming ? 'New Run?' : controls ? 'Controls' : 'Paused'}</h1>
         {controls && <Controls />}
-        {confirming && <p id="pause-warning">Your current run will be lost.</p>}
+        {confirming && (
+          <>
+            <p id="pause-warning">Your current run will be lost.</p>
+            <label className="code-entry">
+              Run code (optional)
+              <input
+                value={code}
+                placeholder="Leave blank for a random run"
+                autoComplete="off"
+                spellCheck={false}
+                aria-invalid={invalidCode}
+                aria-describedby="code-hint"
+                onChange={event => setCode(event.target.value)}
+              />
+              <span id="code-hint">
+                {invalidCode ? 'Use eight digits or letters A–F, like 7A01-2C45.' : 'Replay a layout from Floor 1 with an empty bank.'}
+              </span>
+            </label>
+          </>
+        )}
         <div className="pause-actions">
           {confirming && (
-            <button className="pause-destructive" disabled={closing} onClick={onNewRun}>
+            <button
+              className="pause-destructive"
+              disabled={closing || invalidCode}
+              onClick={() => onNewRun(requestedSeed ?? undefined)}
+            >
               <RotateCcw aria-hidden="true" /> Start New Run
             </button>
           )}
@@ -126,12 +155,13 @@ export function PauseMenu({ onResume, onNewRun }: PauseMenuProps) {
               <button disabled={closing} onClick={() => setScreen('controls')}>
                 <Keyboard aria-hidden="true" /> Controls
               </button>
-              <button disabled={closing} onClick={() => setScreen('confirm')}>
+              <button disabled={closing} onClick={() => { setCode(''); setScreen('confirm'); }}>
                 <RotateCcw aria-hidden="true" /> New Run
               </button>
             </>
           )}
         </div>
+        {screen === 'pause' && <RunCodeBadge seed={seed} />}
       </div>
     </dialog>
   );

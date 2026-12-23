@@ -1,13 +1,15 @@
 import { useLayoutEffect, useRef } from 'react';
 import { ArrowRight, RotateCcw } from 'lucide-react';
 import type { RunStats } from '../engine/EventBus';
+import { RunCodeBadge } from './RunCodeBadge';
 import './RunOverlay.css';
 
 interface RunOverlayProps {
+  seed: number;
   outcome: 'dead' | 'extracted';
   stats: RunStats;
   onNextFloor: () => void;
-  onNewRun: () => void;
+  onNewRun: (seed?: number) => void;
 }
 
 function formatTime(seconds: number): string {
@@ -17,7 +19,7 @@ function formatTime(seconds: number): string {
   return `${mins}:${secs.toString().padStart(2, '0')}`;
 }
 
-export function RunOverlay({ outcome, stats, onNextFloor, onNewRun }: RunOverlayProps) {
+export function RunOverlay({ seed, outcome, stats, onNextFloor, onNewRun }: RunOverlayProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const primaryRef = useRef<HTMLButtonElement>(null);
 
@@ -92,20 +94,17 @@ export function RunOverlay({ outcome, stats, onNextFloor, onNewRun }: RunOverlay
 
         <div className="run-actions">
           {isExtracted ? (
-            <>
-              <button ref={primaryRef} className="run-primary" onClick={onNextFloor}>
-                <ArrowRight aria-hidden="true" /> Next Floor
-              </button>
-              <button onClick={onNewRun}>
-                <RotateCcw aria-hidden="true" /> New Run
-              </button>
-            </>
+            <button ref={primaryRef} className="run-primary" onClick={onNextFloor}>
+              <ArrowRight aria-hidden="true" /> Next Floor
+            </button>
           ) : (
-            <button ref={primaryRef} className="run-primary" onClick={onNewRun}>
-              <RotateCcw aria-hidden="true" /> New Run
+            <button ref={primaryRef} className="run-primary" onClick={() => onNewRun(seed)}>
+              <RotateCcw aria-hidden="true" /> Retry from Floor 1
             </button>
           )}
+          <button onClick={() => onNewRun()}>New Run</button>
         </div>
+        <RunCodeBadge seed={seed} />
       </div>
     </dialog>
   );

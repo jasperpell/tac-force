@@ -46,7 +46,7 @@ export type MapData = {
 };
 
 export class MapGenerator {
-  static generate(width: number, height: number, tileSize: number): MapData {
+  static generate(width: number, height: number, tileSize: number, random = Math.random): MapData {
     let segmentIdCounter = 0;
     const generateId = () => `seg_${segmentIdCounter++}`;
 
@@ -66,30 +66,30 @@ export class MapGenerator {
 
     const SPAWN_SIZE = 4;
     // 0=top, 1=right, 2=bottom, 3=left — spawn anywhere along the chosen edge
-    const spawnEdge = Math.floor(Math.random() * 4);
+    const spawnEdge = Math.floor(random() * 4);
     let spawnX: number;
     let spawnY: number;
     switch (spawnEdge) {
       case 1: { // right
-        const offset = Math.floor(Math.random() * (houseH - SPAWN_SIZE + 1));
+        const offset = Math.floor(random() * (houseH - SPAWN_SIZE + 1));
         spawnX = houseX + houseW - SPAWN_SIZE;
         spawnY = houseY + offset;
         break;
       }
       case 2: { // bottom
-        const offset = Math.floor(Math.random() * (houseW - SPAWN_SIZE + 1));
+        const offset = Math.floor(random() * (houseW - SPAWN_SIZE + 1));
         spawnX = houseX + offset;
         spawnY = houseY + houseH - SPAWN_SIZE;
         break;
       }
       case 3: { // left
-        const offset = Math.floor(Math.random() * (houseH - SPAWN_SIZE + 1));
+        const offset = Math.floor(random() * (houseH - SPAWN_SIZE + 1));
         spawnX = houseX;
         spawnY = houseY + offset;
         break;
       }
       default: { // top
-        const offset = Math.floor(Math.random() * (houseW - SPAWN_SIZE + 1));
+        const offset = Math.floor(random() * (houseW - SPAWN_SIZE + 1));
         spawnX = houseX + offset;
         spawnY = houseY;
         break;
@@ -116,8 +116,8 @@ export class MapGenerator {
     const sliceWall = (isVertical: boolean, fixed: number, start: number, end: number, forceDoor = false) => {
       const length = end - start;
       if (length <= 0) return;
-      const doorIndex = Math.floor(Math.random() * length) + start;
-      const isDoubleDoor = length >= 2 && Math.random() < 0.25 && !forceDoor;
+      const doorIndex = Math.floor(random() * length) + start;
+      const isDoubleDoor = length >= 2 && random() < 0.25 && !forceDoor;
       
       let doorIndex2 = -1;
       let extraDoorIndex = -1;
@@ -137,7 +137,7 @@ export class MapGenerator {
           }
         }
         if (candidates.length > 0) {
-          extraDoorIndex = candidates[Math.floor(Math.random() * candidates.length)];
+          extraDoorIndex = candidates[Math.floor(random() * candidates.length)];
         }
       }
 
@@ -157,7 +157,7 @@ export class MapGenerator {
           );
         }
         
-        if (isDoorway && !forceDoor && !(isDoubleDoor && isPrimaryDoor) && Math.random() > 0.5) {
+        if (isDoorway && !forceDoor && !(isDoubleDoor && isPrimaryDoor) && random() > 0.5) {
           // Doorless doorway (skip segment)
           previousWasWindow = false;
           continue;
@@ -169,7 +169,7 @@ export class MapGenerator {
 
         // Randomly spawn windows instead of breakable walls
         const windowChance = previousWasWindow ? 0.6 : 0.15;
-        if (!isDoorway && !isSpawnRoomSegment && Math.random() < windowChance) {
+        if (!isDoorway && !isSpawnRoomSegment && random() < windowChance) {
           isWindow = true;
           isBreakable = false;
           windowSegments.push(
@@ -302,7 +302,7 @@ export class MapGenerator {
       if (canSplitH && canSplitV) {
         if (room.w > room.h * 1.25) splitH = false;
         else if (room.h > room.w * 1.25) splitH = true;
-        else splitH = Math.random() > 0.5;
+        else splitH = random() > 0.5;
       } else if (canSplitH) {
         splitH = true;
       }
@@ -311,7 +311,7 @@ export class MapGenerator {
         // Horizontal wall (splits Y axis, runs left to right)
         const minSplitY = room.y + minRoomSize;
         const maxSplitY = room.y + room.h - minRoomSize;
-        const splitY = Math.floor(Math.random() * (maxSplitY - minSplitY + 1)) + minSplitY;
+        const splitY = Math.floor(random() * (maxSplitY - minSplitY + 1)) + minSplitY;
 
         sliceWall(false, splitY, room.x, room.x + room.w);
 
@@ -329,7 +329,7 @@ export class MapGenerator {
         // Vertical wall (splits X axis)
         const minSplitX = room.x + minRoomSize;
         const maxSplitX = room.x + room.w - minRoomSize;
-        const splitX = Math.floor(Math.random() * (maxSplitX - minSplitX + 1)) + minSplitX;
+        const splitX = Math.floor(random() * (maxSplitX - minSplitX + 1)) + minSplitX;
 
         sliceWall(true, splitX, room.y, room.y + room.h);
 
@@ -353,18 +353,18 @@ export class MapGenerator {
       
       if (room.w >= 4 && room.h >= 4) {
         // Add 1 to 3 random walls or cabinets
-        const numObjects = Math.floor(Math.random() * 3) + 1;
+        const numObjects = Math.floor(random() * 3) + 1;
         for (let i = 0; i < numObjects; i++) {
-          const rand = Math.random();
+          const rand = random();
           
           if (rand < 0.6) {
             // Cabinet (Small or Large)
             const isLarge = rand >= 0.3;
             
             for (let attempt = 0; attempt < 30; attempt++) {
-              const wallSide = Math.floor(Math.random() * 4); // 0: Top, 1: Right, 2: Bottom, 3: Left
+              const wallSide = Math.floor(random() * 4); // 0: Top, 1: Right, 2: Bottom, 3: Left
               const isHorizontal = (wallSide === 0 || wallSide === 2);
-              const is2x1 = isLarge || Math.random() > 0.5;
+              const is2x1 = isLarge || random() > 0.5;
               
               let wTiles = 0.5;
               let hTiles = 0.5;
@@ -377,17 +377,17 @@ export class MapGenerator {
               let ry = room.y;
               
               if (wallSide === 0) { // Top
-                rx = room.x + 1 + Math.random() * Math.max(0, room.w - 2 - wTiles);
+                rx = room.x + 1 + random() * Math.max(0, room.w - 2 - wTiles);
                 ry = room.y;
               } else if (wallSide === 1) { // Right
                 rx = room.x + room.w - wTiles;
-                ry = room.y + 1 + Math.random() * Math.max(0, room.h - 2 - hTiles);
+                ry = room.y + 1 + random() * Math.max(0, room.h - 2 - hTiles);
               } else if (wallSide === 2) { // Bottom
-                rx = room.x + 1 + Math.random() * Math.max(0, room.w - 2 - wTiles);
+                rx = room.x + 1 + random() * Math.max(0, room.w - 2 - wTiles);
                 ry = room.y + room.h - hTiles;
               } else { // Left
                 rx = room.x;
-                ry = room.y + 1 + Math.random() * Math.max(0, room.h - 2 - hTiles);
+                ry = room.y + 1 + random() * Math.max(0, room.h - 2 - hTiles);
               }
 
               const cabMinX = rx;
@@ -488,22 +488,22 @@ export class MapGenerator {
           } else {
             // Wall cover attached to edges (skip if it overlaps a door, window, or cabinet)
             for (let attempt = 0; attempt < 15; attempt++) {
-              const wallSide = Math.floor(Math.random() * 4);
+              const wallSide = Math.floor(random() * 4);
               let x1 = 0;
               let y1 = 0;
               let x2 = 0;
               let y2 = 0;
               if (wallSide === 0) {
-                const rx = room.x + 1 + Math.floor(Math.random() * Math.max(1, room.w - 2));
+                const rx = room.x + 1 + Math.floor(random() * Math.max(1, room.w - 2));
                 x1 = rx; y1 = room.y; x2 = rx; y2 = room.y + 1;
               } else if (wallSide === 1) {
-                const ry = room.y + 1 + Math.floor(Math.random() * Math.max(1, room.h - 2));
+                const ry = room.y + 1 + Math.floor(random() * Math.max(1, room.h - 2));
                 x1 = room.x + room.w - 1; y1 = ry; x2 = room.x + room.w; y2 = ry;
               } else if (wallSide === 2) {
-                const rx = room.x + 1 + Math.floor(Math.random() * Math.max(1, room.w - 2));
+                const rx = room.x + 1 + Math.floor(random() * Math.max(1, room.w - 2));
                 x1 = rx; y1 = room.y + room.h - 1; x2 = rx; y2 = room.y + room.h;
               } else {
-                const ry = room.y + 1 + Math.floor(Math.random() * Math.max(1, room.h - 2));
+                const ry = room.y + 1 + Math.floor(random() * Math.max(1, room.h - 2));
                 x1 = room.x; y1 = ry; x2 = room.x + 1; y2 = ry;
               }
 

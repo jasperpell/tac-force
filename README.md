@@ -6,6 +6,12 @@ Each run starts at the edge of a facility with an automatic Assault Rifle and a 
 
 You can extract without clearing the building. A successful extraction lets you continue to a new floor with fresh supplies and your banked cash. If your health reaches zero, the run ends and you lose the cash you carried on that floor. The results screen shows your bank, loot, time, accuracy, kills, and how often guards engaged you.
 
+### Replaying a run
+
+The pause and results screens show an eight-digit run code. Use **Copy link** to share the run, or enter the code under **Escape → New Run**. Leave the field blank for a new random layout. A link such as `?run=7A01-2C45` starts at Floor 1. **Retry from Floor 1** after a death resets your bank and equipment.
+
+Within the same game version, each code reproduces every floor's layout, cash, supplies, guard loadouts and starting patrols. Shots and your actions can change what happens next. A code contains no saved progress.
+
 ![Spawn room with the field-of-view cone, health bar, and both weapons](docs/screenshots/spawn.png)
 
 *A new run, with dev mode turned off. The light wedge is the player's field of view. Floors already seen stay darkened, and anything outside the building is black.*

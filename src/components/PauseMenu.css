@@ -66,6 +66,39 @@
   color: #e2e6ea;
 }
 
+.code-entry {
+  display: grid;
+  gap: 0.5rem;
+  margin-top: 1.5rem;
+  text-align: left;
+  font-size: 0.8125rem;
+}
+
+.code-entry input {
+  width: 100%;
+  box-sizing: border-box;
+  font: inherit;
+  border: 1px solid #92a3ad;
+  padding: 0.875rem;
+  background: rgb(9 13 18 / 85%);
+  color: #fff;
+  user-select: text;
+}
+
+.code-entry input::placeholder,
+.code-entry span {
+  color: #bdcbd1;
+}
+
+.code-entry input[aria-invalid="true"] + span {
+  color: #ffb5a9;
+}
+
+.pause-actions button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
 .pause-actions {
   display: grid;
   gap: 0.75rem;

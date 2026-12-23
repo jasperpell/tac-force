@@ -104,13 +104,7 @@ export type BillData = {
 
 export class Cash {
   pos: Vector2;
-  vel: Vector2;
   rotation: number;
-  rotationSpeed: number;
-  friction: number;
-  isLanded: boolean = true;
-  size: number = 5;
-
   isBeingPickedUp: boolean = false;
 
   billCount: number;
@@ -124,21 +118,18 @@ export class Cash {
     return this.billCount * 100;
   }
 
-  constructor(pos: Vector2, vel: Vector2 = new Vector2(0, 0), rotation: number = Math.random() * Math.PI * 2) {
+  constructor(pos: Vector2, random = Math.random) {
     this.pos = pos;
-    this.vel = vel;
-    this.rotation = rotation;
-    this.rotationSpeed = (Math.random() - 0.5) * 5;
-    this.friction = 4.0 + Math.random() * 2.0;
+    this.rotation = random() * Math.PI * 2;
 
     // Equal 1/3 chance to spawn 1, 2, or 3 dollar bills
-    const rand = Math.random();
+    const rand = random();
     this.billCount = rand < 1 / 3 ? 1 : rand < 2 / 3 ? 2 : 3;
 
-    const baseAngle = (Math.random() - 0.5) * 0.4;
+    const baseAngle = (random() - 0.5) * 0.4;
     for (let i = 0; i < this.billCount; i++) {
-      const offset = new Vector2((Math.random() - 0.5) * 2.2, (Math.random() - 0.5) * 2.2);
-      const angle = baseAngle + (i === 0 ? 0 : (Math.random() > 0.5 ? 1 : -1) * (0.3 + Math.random() * 0.5) * i);
+      const offset = new Vector2((random() - 0.5) * 2.2, (random() - 0.5) * 2.2);
+      const angle = baseAngle + (i === 0 ? 0 : (random() > 0.5 ? 1 : -1) * (0.3 + random() * 0.5) * i);
       this.bills.push({ offset, angle });
     }
   }

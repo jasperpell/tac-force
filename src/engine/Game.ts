@@ -26,6 +26,7 @@ import { eventBus } from './EventBus';
 import type { Navigation, RunStats } from './EventBus';
 import { InputManager } from './InputManager';
 import { GameLoop } from './GameLoop';
+import { floorRandom, newRunSeed } from './RunCode';
 import { RenderSystem } from './RenderSystem';
 import type { ExtractionZone, FloatingText } from './RenderSystem';
 import { SoundIndicator } from './SoundIndicator';
@@ -37,6 +38,7 @@ import { getWeaponGrip, gunPivotWorld } from '../assets/3d-models/gripPose';
 export type RunStatus = 'playing' | 'dead' | 'extracted';
 
 export interface GameOptions {
+  seed?: number;
   floor?: number;
   bankedCash?: number;
 }
@@ -90,6 +92,7 @@ export class Game {
   devMode: boolean = false;
   soundIndicator: SoundIndicator = new SoundIndicator();
 
+  readonly seed: number;
   floor: number = 1;
   bankedCash: number = 0;
   runStatus: RunStatus = 'playing';
@@ -110,7 +113,8 @@ export class Game {
     this.floor = options.floor ?? 1;
     this.bankedCash = options.bankedCash ?? 0;
 
-    this.map = new Map(32, 32);
+    this.seed = options.seed ?? newRunSeed();
+    this.map = new Map(32, 32, floorRandom(this.seed, this.floor));
     this.player = new Player(
       this.map.spawnRoom.centerX * this.map.tileSize,
       this.map.spawnRoom.centerY * this.map.tileSize,
@@ -140,21 +144,22 @@ export class Game {
     this.largeCabinets = this.map.largeCabinetsData.map(c => new LargeCabinet(c.x, c.y, c.w, c.h, c.wallSide));
     this.extractionZone = this.createExtractionZone();
 
+    const lootRandom = floorRandom(this.seed, this.floor, 1);
     // Each low cabinet has a 50% chance to have cash on top of it.
     // Low Cabinet 1 (0.5x0.5 tiles) gets 1 cash, Low Cabinet 2 (1x0.5 tiles) can get 1 or 2.
     const cabinetCashMargin = 5; // keep cash inset from the cabinet's edges
     for (const cab of this.smallCabinets) {
-      if (Math.random() >= 0.5) continue;
+      if (lootRandom() >= 0.5) continue;
 
       const is2x1 = Math.max(cab.w, cab.h) > 30;
-      const cashCount = is2x1 ? (Math.random() < 0.5 ? 1 : 2) : 1;
+      const cashCount = is2x1 ? (lootRandom() < 0.5 ? 1 : 2) : 1;
       const halfW = Math.max(cab.w / 2 - cabinetCashMargin, 0);
       const halfH = Math.max(cab.h / 2 - cabinetCashMargin, 0);
 
       for (let i = 0; i < cashCount; i++) {
-        const cashX = cab.pos.x + (Math.random() * 2 - 1) * halfW;
-        const cashY = cab.pos.y + (Math.random() * 2 - 1) * halfH;
-        const cash = new Cash(new Vector2(cashX, cashY));
+        const cashX = cab.pos.x + (lootRandom() * 2 - 1) * halfW;
+        const cashY = cab.pos.y + (lootRandom() * 2 - 1) * halfH;
+        const cash = new Cash(new Vector2(cashX, cashY), lootRandom);
         cash.setParentCabinet(cab);
         this.cashes.push(cash);
       }
@@ -162,7 +167,7 @@ export class Game {
     this.totalCash = this.cashes.reduce((sum, cash) => sum + cash.getValue(), 0);
 
     // Spawn 2-3 medkits across non-spawn rooms (preferring empty low cabinets when available)
-    const medkitTarget = 2 + Math.floor(Math.random() * 2);
+    const medkitTarget = 2 + Math.floor(lootRandom() * 2);
     const allCabinets = [...this.smallCabinets, ...this.largeCabinets];
     const spawnRooms = this.map.rooms.filter(
       (room) => room !== this.map.spawnRoom
@@ -174,18 +179,18 @@ export class Game {
     for (let i = 0; i < medkitTarget; i++) {
       const cab = emptySmallCabinets.pop();
       if (cab) {
-        const medkit = new Medkit(cab.pos.clone());
+        const medkit = new Medkit(cab.pos.clone(), lootRandom);
         medkit.setParentCabinet(cab);
         this.medkits.push(medkit);
         continue;
       }
       if (spawnRooms.length === 0) break;
       for (let attempt = 0; attempt < 40; attempt++) {
-        const room = spawnRooms[Math.floor(Math.random() * spawnRooms.length)];
-        const mx = (room.x + 0.5 + Math.random() * Math.max(0.1, room.w - 1)) * ts;
-        const my = (room.y + 0.5 + Math.random() * Math.max(0.1, room.h - 1)) * ts;
+        const room = spawnRooms[Math.floor(lootRandom() * spawnRooms.length)];
+        const mx = (room.x + 0.5 + lootRandom() * Math.max(0.1, room.w - 1)) * ts;
+        const my = (room.y + 0.5 + lootRandom() * Math.max(0.1, room.h - 1)) * ts;
         if (this.map.isPlayablePosition(mx, my, 10, allCabinets)) {
-          this.medkits.push(new Medkit(new Vector2(mx, my)));
+          this.medkits.push(new Medkit(new Vector2(mx, my), lootRandom));
           break;
         }
       }
@@ -193,6 +198,12 @@ export class Game {
 
     // Spawn enemies at random positions inside facility rooms, avoiding the spawn room,
     // cabinets, and any void outside the unbreakable outer walls.
+    const guardRandom = floorRandom(this.seed, this.floor, 2);
+    const makeGuard = (x: number, y: number, weapon: WeaponId, index: number) =>
+      new Enemy(x, y, () => {
+        this.timesSpotted++;
+        this.emitStats();
+      }, weapon, floorRandom(this.seed, this.floor, 3 + index));
     const enemyCount = Math.min(20, 12 + (this.floor - 1) * 2);
     const enemyRadius = 10;
     const spawnMargin = enemyRadius + 4;
@@ -203,7 +214,7 @@ export class Game {
       let placed = false;
 
       for (let attempts = 0; attempts < 100; attempts++) {
-        const room = spawnRooms[Math.floor(Math.random() * spawnRooms.length)];
+        const room = spawnRooms[Math.floor(guardRandom() * spawnRooms.length)];
         const roomMinX = room.x * ts + spawnMargin;
         const roomMaxX = (room.x + room.w) * ts - spawnMargin;
         const roomMinY = room.y * ts + spawnMargin;
@@ -211,8 +222,8 @@ export class Game {
 
         if (roomMaxX <= roomMinX || roomMaxY <= roomMinY) continue;
 
-        ex = roomMinX + Math.random() * (roomMaxX - roomMinX);
-        ey = roomMinY + Math.random() * (roomMaxY - roomMinY);
+        ex = roomMinX + guardRandom() * (roomMaxX - roomMinX);
+        ey = roomMinY + guardRandom() * (roomMaxY - roomMinY);
 
         if (this.map.isPlayablePosition(ex, ey, enemyRadius, allCabinets)) {
           const overlapsEnemy = this.enemies.some(e => e.pos.distSq(new Vector2(ex, ey)) < (enemyRadius * 2.2) ** 2);
@@ -224,36 +235,15 @@ export class Game {
       }
 
       if (placed) {
-        const weaponId: WeaponId = Math.random() < 0.35 ? 'pistol' : 'assault_rifle';
-        this.enemies.push(
-          new Enemy(
-            ex,
-            ey,
-            () => {
-              this.timesSpotted++;
-              this.emitStats();
-            },
-            weaponId
-          )
-        );
+        const weapon = guardRandom() < 0.35 ? 'pistol' : 'assault_rifle';
+        this.enemies.push(makeGuard(ex, ey, weapon, this.enemies.length));
       }
     }
 
-    if (
-      this.enemies.length >= 3 &&
-      !this.enemies.some((e) => e.equippedWeaponId === 'pistol')
-    ) {
-      const idx = Math.floor(Math.random() * this.enemies.length);
-      const target = this.enemies[idx];
-      this.enemies[idx] = new Enemy(
-        target.pos.x,
-        target.pos.y,
-        () => {
-          this.timesSpotted++;
-          this.emitStats();
-        },
-        'pistol'
-      );
+    if (this.enemies.length >= 3 && !this.enemies.some(e => e.equippedWeaponId === 'pistol')) {
+      const idx = Math.floor(guardRandom() * this.enemies.length);
+      const { pos } = this.enemies[idx];
+      this.enemies[idx] = makeGuard(pos.x, pos.y, 'pistol', idx);
     }
 
     this.setupEvents();

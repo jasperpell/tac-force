@@ -68,8 +68,8 @@ export class Map {
   public doorIsBroken: Record<string, boolean> = {};
   public damagedSpots: DamagedSpot[] = [];
 
-  constructor(width: number, height: number) {
-    const data = MapGenerator.generate(width, height, this.tileSize);
+  constructor(width: number, height: number, random = Math.random) {
+    const data = MapGenerator.generate(width, height, this.tileSize, random);
     this.width = data.width;
     this.height = data.height;
     

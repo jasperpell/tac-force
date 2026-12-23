@@ -46,6 +46,33 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+describe('Replaying a run', () => {
+  it('rebuilds the same floor and patrols without depending on global randomness', async () => {
+    async function snapshot(seed: number, floor: number) {
+      game.stop();
+      game = new Game(game.canvas, { seed, floor });
+      await game.weaponsReady;
+      const start = {
+        walls: game.walls,
+        cabinets: game.map.smallCabinetsData,
+        exit: game.extractionZone,
+        cash: game.cashes.map(c => [c.pos, c.billCount, c.rotation]),
+        kits: game.medkits.map(kit => [kit.pos, kit.rotation]),
+        guards: game.enemies.map(e => [e.pos.clone(), e.playerAngle, e.equippedWeaponId]),
+      };
+      for (let i = 0; i < 8; i++) game.update(1 / 60);
+      const patrols = game.enemies.map(e => [e.pos.clone(), e.playerAngle]);
+      return { start, patrols };
+    }
+
+    const original = await snapshot(0, 1);
+    expect((await snapshot(0, 2)).start.walls).not.toEqual(original.start.walls);
+    expect((await snapshot(1, 1)).start.walls).not.toEqual(original.start.walls);
+    vi.spyOn(Math, 'random').mockReturnValue(0.9);
+    expect(await snapshot(0, 1)).toEqual(original);
+  });
+});
+
 describe('Camera and aim', () => {
   it('faces into the building and holds its bearing until pointer input', async () => {
     game.stop();

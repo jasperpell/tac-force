@@ -9,9 +9,9 @@ export class Medkit {
   parentCabinet: SmallCabinet | null = null;
   cabinetOffset: Vector2 = new Vector2(0, 0);
 
-  constructor(pos: Vector2, rotation: number = (Math.random() - 0.5) * 0.4) {
+  constructor(pos: Vector2, random = Math.random) {
     this.pos = pos;
-    this.rotation = rotation;
+    this.rotation = (random() - 0.5) * 0.4;
   }
 
   setParentCabinet(cabinet: SmallCabinet) {
