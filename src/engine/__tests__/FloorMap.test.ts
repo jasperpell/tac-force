@@ -15,7 +15,7 @@ describe('Tactical map', () => {
       p1: new Vector2(40, 60), p2: new Vector2(120, 60), isDoor: true,
     }];
     const data: FloorMap = {
-      floor: 1, tileSize: 40, plan,
+      floor: 1, tileSize: 40, plan, supplies: [],
       bounds: { x: 40, y: 40, w: 80, h: 80 },
       explored: explored as unknown as HTMLCanvasElement,
       player: new Vector2(60, 60), facing: 0, exit: new Vector2(100, 100),

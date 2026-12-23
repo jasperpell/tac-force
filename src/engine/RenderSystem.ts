@@ -15,6 +15,7 @@ import { drawDecoy, drawDecoyAim } from './DrawDecoy';
 import { drawInteractTooltip, drawInteractProximityCircle } from './InteractTooltip';
 import type { Interactions } from './Interactions';
 import { Vector2 } from './Vector2';
+import { SupplyMemory } from './SupplyMemory';
 import { GuardMemory } from './GuardMemory';
 import { Raycaster } from './Raycaster';
 import type { LineSegment } from './Raycaster';
@@ -141,6 +142,7 @@ export class RenderSystem {
 
   bulletImage: HTMLImageElement;
 
+  readonly supplyMemory = new SupplyMemory();
   private guardMemory = new GuardMemory();
   private lastFowStamp: {
     eyeX: number;
@@ -709,6 +711,8 @@ export class RenderSystem {
     const visible = ({ x, y }: Vector2) =>
       x >= boundLeft && x < boundLeft + viewWidth && y >= boundTop && y < boundTop + viewHeight &&
       ctx.isPointInPath(cone, x, y) && ctx.isPointInPath(polygon, x, y);
+    this.supplyMemory.observe(state.cashes, visible);
+    this.supplyMemory.observe(state.medkits, visible);
     this.guardMemory.update(state.enemies, visible);
     this.guardMemory.observeEvidence(state.gunDrops, visible);
     this.guardMemory.observeEvidence(state.bloodSplatters, visible);
@@ -821,12 +825,12 @@ export class RenderSystem {
       mag.draw(ctx, true);
     }
     for (const cash of state.cashes) {
-      if (cash.isBeingPickedUp) continue;
-      cash.draw(ctx, true);
+      const pos = this.supplyMemory.get(cash);
+      if (pos) cash.draw(ctx, true, pos);
     }
     for (const medkit of state.medkits) {
-      if (medkit.isBeingPickedUp) continue;
-      medkit.draw(ctx, true);
+      const pos = this.supplyMemory.get(medkit);
+      if (pos) medkit.draw(ctx, true, pos);
     }
     this.drawExtractionZone(ctx, state.extractionZone, state.reducedFlashes ? 0 : state.simTime, true);
     for (const enemy of state.enemies) {

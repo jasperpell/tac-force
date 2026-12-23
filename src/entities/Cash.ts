@@ -171,9 +171,9 @@ export class Cash {
     ctx.fillRect(cx - 0.4, cy - 0.4, 0.8, 0.8);
   }
 
-  draw(ctx: CanvasRenderingContext2D, isDim: boolean = false) {
+  draw(ctx: CanvasRenderingContext2D, isDim = false, position = this.pos) {
     ctx.save();
-    ctx.translate(this.pos.x, this.pos.y);
+    ctx.translate(position.x, position.y);
     ctx.rotate(this.rotation);
 
     const billWidth = 10.5;

@@ -1,6 +1,7 @@
 import type { Navigation } from './EventBus';
 import type { Game } from './Game';
 import type { LineSegment } from './Raycaster';
+import type { SupplyMarker } from './SupplyMemory';
 import type { Vector2 } from './Vector2';
 
 export interface FloorMap {
@@ -13,6 +14,7 @@ export interface FloorMap {
   facing: number;
   exit: Vector2;
   navigation: Navigation;
+  supplies: SupplyMarker[];
 }
 
 /** Read only while paused, when the renderer's exploration mask is stationary. */
@@ -32,6 +34,7 @@ export function getFloorMap(game: Game): FloorMap {
     facing: Math.atan2(game.player.dir.y, game.player.dir.x),
     exit: game.extractionZone.center.clone(),
     navigation: game.getNavigation(),
+    supplies: game.renderSystem.supplyMemory.markers(game.cashes, game.medkits),
   };
 }
 

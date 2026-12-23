@@ -52,6 +52,7 @@
 }
 
 .map-player,
+.map-supply,
 .map-exit {
   position: absolute;
   transform: translate(-50%, -50%);
@@ -85,16 +86,44 @@
   height: 1rem;
 }
 
-.map-legend span:nth-child(n + 3)::before {
+.map-legend .map-door::before,
+.map-legend .map-glass::before {
   content: '';
   width: 1rem;
   height: 0.3125rem;
   background: #ffcb7b;
 }
 
-.map-legend span:last-child::before {
+.map-legend .map-glass::before {
   height: 0.1875rem;
   background: #65d7ff;
+}
+
+.map-cash, .map-medkit {
+  display: grid;
+  place-items: center;
+  width: 0.9375rem;
+  height: 0.9375rem;
+  border: 1px solid #10191d;
+  box-sizing: border-box;
+}
+
+.map-cash {
+  border-radius: 50%;
+  background: #ffdc78;
+  color: #382a00;
+}
+
+.map-medkit {
+  background: #fff1eb;
+  color: #bb3028;
+  border-radius: 2px;
+}
+
+.map-supply svg, .map-legend i svg {
+  width: 0.75rem;
+  height: 0.75rem;
+  stroke-width: 3;
 }
 
 @media (max-height: 520px), (max-width: 400px) {
@@ -112,6 +141,18 @@
 
   .map-legend span {
     gap: 0.25rem;
+  }
+}
+
+@media (max-width: 430px), (max-height: 600px) {
+  .map-legend {
+    display: grid;
+    grid-template-columns: repeat(3, max-content);
+    gap: 0.5rem 0.75rem;
+  }
+
+  .map-legend span {
+    justify-content: flex-start;
   }
 }
 
