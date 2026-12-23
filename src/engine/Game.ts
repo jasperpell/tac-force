@@ -115,6 +115,7 @@ export class Game {
 
   private unbindListeners: Array<() => void> = [];
   private startGeneration = 0;
+  private deployed = false;
   private simulationTime = 0;
   private navigation: Navigation | null = null;
   waypoint: Vector2 | null = null;
@@ -418,6 +419,7 @@ export class Game {
       this.inputManager.screenMousePos = null;
     }
     this.snapCameraToPlayer();
+    if (this.inputManager.awaitingAction) this.render(1);
   }
 
   snapCameraToPlayer() {
@@ -493,6 +495,7 @@ export class Game {
 
     const unbindDevMode = eventBus.on('game:toggleDevMode', () => {
       this.devMode = !this.devMode;
+      if (this.inputManager.awaitingAction) this.render(1);
       eventBus.emit('game:devModeToggled', { devMode: this.devMode });
     });
 
@@ -616,8 +619,15 @@ export class Game {
     const generation = ++this.startGeneration;
     void this.weaponsReady.then(() => {
       if (generation !== this.startGeneration) return;
-      this.inputManager.init(this.canvas, this.player.activeWeaponSlot);
-      this.gameLoop.start();
+      // Draw a static first view. Starting the clock at the first action also
+      // prevents an idle interval from turning into a burst of catch-up ticks.
+      this.inputManager.init(this.canvas, this.player.activeWeaponSlot, this.deployed ? undefined : () => {
+        this.deployed = true;
+        eventBus.emit('game:deployed', {});
+        this.gameLoop.start();
+      });
+      if (this.deployed) this.gameLoop.start();
+      else this.render(1);
     });
   }
 
@@ -1617,7 +1627,7 @@ export class Game {
         hitmarkerIsKill: this.hitmarkerIsKill,
         damageFlashTimer: this.damageFlashTimer,
         reducedFlashes: this.reducedFlashes,
-        showReticle: this.dynamicReticle && !this.player.isDead &&
+        showReticle: this.dynamicReticle && !this.inputManager.awaitingAction && !this.player.isDead &&
           this.inputManager.pointerOverCanvas && this.inputManager.screenMousePos !== null,
         screenMousePos: this.inputManager.screenMousePos ?? new Vector2(this.canvas.width / 2, this.canvas.height / 2),
         simTime: this.simulationTime,

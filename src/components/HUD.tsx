@@ -67,6 +67,7 @@ export function HUD({ gameRef, paused, hasSavedRun }: HUDProps) {
     active: 1 as 1 | 2,
     reloadSeconds: 0,
   });
+  const [ready, setReady] = useState(true);
   const [health, setHealth] = useState(100);
   const [maxHealth, setMaxHealth] = useState(100);
   const [money, setMoney] = useState(0);
@@ -122,6 +123,7 @@ export function HUD({ gameRef, paused, hasSavedRun }: HUDProps) {
       setStats(data);
     });
 
+    const unbindDeploy = eventBus.on('game:deployed', () => setReady(false));
     const unbindDecoys = eventBus.on('decoy:changed', setDecoys);
     const unbindNavigation = eventBus.on('game:navigationChanged', setNavigation);
     const initialStats = gameRef.current?.getRunStats();
@@ -134,6 +136,7 @@ export function HUD({ gameRef, paused, hasSavedRun }: HUDProps) {
       unbindHealth();
       unbindMoney();
       unbindStats();
+      unbindDeploy();
       unbindDecoys();
       unbindNavigation();
     };
@@ -249,9 +252,9 @@ export function HUD({ gameRef, paused, hasSavedRun }: HUDProps) {
           <span>Release <kbd>Q</kbd> to throw</span>
           <span><kbd>RMB</kbd> Cancel</span>
         </div>
-      ) : stats.floor === 1 && navigation?.inSpawn && (
+      ) : (ready || (stats.floor === 1 && navigation?.inSpawn)) && (
         <div className="spawn-hints">
-          <span><kbd>WASD</kbd> Move</span>
+          <span className={ready ? 'start-hint' : undefined}><kbd>WASD</kbd> {ready ? 'Move to start' : 'Move'}</span>
           <span><kbd>E</kbd> Interact</span>
           <span><kbd>RMB</kbd> Aim &amp; sneak</span>
           <span><kbd>LMB</kbd> Fire</span>

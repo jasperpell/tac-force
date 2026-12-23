@@ -37,6 +37,7 @@ export class InputManager {
   mousePos: Vector2 = new Vector2(0, 0);
 
   private pendingFire: Vector2 | null = null;
+  private onFirstAction?: () => void;
   private canvas: HTMLCanvasElement | null = null;
   private boundKeyDown: (e: KeyboardEvent) => void;
   private boundKeyUp: (e: KeyboardEvent) => void;
@@ -62,7 +63,18 @@ export class InputManager {
     this.boundWheel = this.handleWheel.bind(this);
   }
 
-  init(canvas: HTMLCanvasElement, activeWeaponSlot: 1 | 2 = 1) {
+  get awaitingAction() {
+    return this.onFirstAction !== undefined;
+  }
+
+  private beginAction() {
+    const begin = this.onFirstAction;
+    this.onFirstAction = undefined;
+    begin?.();
+  }
+
+  init(canvas: HTMLCanvasElement, activeWeaponSlot: 1 | 2 = 1, onFirstAction?: () => void) {
+    this.onFirstAction = onFirstAction;
     this.canvas = canvas;
     this.activeWeaponSlot = activeWeaponSlot;
 
@@ -84,6 +96,7 @@ export class InputManager {
   }
 
   destroy() {
+    this.onFirstAction = undefined;
     window.removeEventListener('keydown', this.boundKeyDown);
     window.removeEventListener('keyup', this.boundKeyUp);
     if (this.canvas) {
@@ -110,6 +123,7 @@ export class InputManager {
     e.preventDefault();
     // A key held across a pause must be released before it can act again.
     if (e.repeat) return;
+    if (key !== 'h') this.beginAction();
     if (key === 'q') {
       eventBus.emit('decoy:input', 'aim');
       return;
@@ -160,7 +174,9 @@ export class InputManager {
 
   private handleMouseDown(e: MouseEvent) {
     this.handleMouseMove(e);
-    if (e.button === 0 || e.button === 2) eventBus.emit('decoy:input', 'cancel');
+    if (e.button !== 0 && e.button !== 2) return;
+    this.beginAction();
+    eventBus.emit('decoy:input', 'cancel');
     if (e.button === 0) {
       if (!this.input.isMouseDown) this.pendingFire ??= this.screenMousePos;
       this.input.isMouseDown = true;
@@ -193,6 +209,7 @@ export class InputManager {
     const now = performance.now();
     if (now - this.lastWheelSwitchTime < InputManager.WHEEL_SWITCH_COOLDOWN_MS) return;
     this.lastWheelSwitchTime = now;
+    this.beginAction();
     eventBus.emit('decoy:input', 'cancel');
     const nextWeapon: 1 | 2 = this.activeWeaponSlot === 1 ? 2 : 1;
     eventBus.emit('weapon:switched', { activeWeapon: nextWeapon });

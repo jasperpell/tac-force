@@ -20,7 +20,7 @@ vi.hoisted(() => {
   });
   vi.stubGlobal('window', new EventTarget());
 });
-vi.mock('../RenderSystem', () => ({ RenderSystem: class {} }));
+vi.mock('../RenderSystem', () => ({ RenderSystem: class { render() {} } }));
 
 let game: Game;
 const requestFrame = vi.fn((_callback: FrameRequestCallback) => 1);
@@ -309,14 +309,77 @@ describe('Presentation settings', () => {
   });
 });
 
+describe('Floor deployment', () => {
+  function key(value: string, props = {}) {
+    window.dispatchEvent(Object.assign(new Event('keydown'), { key: value, ...props }));
+  }
+
+  it('draws the ready room on load, resize and resume without advancing patrols or time', async () => {
+    const draw = vi.spyOn(game.renderSystem, 'render');
+    const simulate = vi.spyOn(game, 'update');
+    game.start();
+    await game.weaponsReady;
+    expect(draw).toHaveBeenCalledTimes(1);
+    game.resize(1060, 540);
+    game.pause();
+    key('w');
+    game.start();
+    await game.weaponsReady;
+    expect(draw).toHaveBeenCalledTimes(3);
+    key('m');
+    key('Escape');
+    key('w', { repeat: true });
+    key('r', { ctrlKey: true });
+    game.canvas.dispatchEvent(Object.assign(new Event('wheel'), { deltaY: 1, ctrlKey: true }));
+    expect(game.inputManager.awaitingAction).toBe(true);
+    expect(simulate).not.toHaveBeenCalled();
+    expect(requestFrame).not.toHaveBeenCalled();
+    expect(game.getRunStats().runTime).toBe(0);
+    expect(game.inputManager.input.w).toBe(false);
+  });
+
+  it('uses the first movement and resumes an active floor without waiting a second time', async () => {
+    const deployed = vi.fn();
+    const unsubscribe = eventBus.on('game:deployed', deployed);
+    try {
+      game.start();
+      await game.weaponsReady;
+      key('w');
+      key('d');
+      expect(game.inputManager.awaitingAction).toBe(false);
+      expect(requestFrame).toHaveBeenCalledTimes(1);
+      requestFrame.mock.calls[0][0](performance.now() + 25);
+      expect(game.player.pos.x).toBeGreaterThan(100);
+      expect(game.player.pos.y).toBeLessThan(100);
+      game.pause();
+      const before = requestFrame.mock.calls.length;
+      game.start();
+      await game.weaponsReady;
+      expect(requestFrame).toHaveBeenCalledTimes(before + 1);
+      expect(deployed).toHaveBeenCalledTimes(1);
+    } finally {
+      unsubscribe();
+    }
+  });
+
+  it.each(['q', 'e', 'r', '1', '2'])('starts immediately on the %s action', async action => {
+    game.start();
+    await game.weaponsReady;
+    key(action);
+    expect(game.inputManager.awaitingAction).toBe(false);
+    expect(requestFrame).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('Run lifecycle', () => {
   it('releases gameplay input and freezes the floor as soon as cash is banked', async () => {
     game.start();
     await game.weaponsReady;
+    window.dispatchEvent(Object.assign(new Event('keydown'), { key: 'w' }));
     game.player.pos = game.extractionZone.center.clone();
     game.player.money = 125;
     game.timesSpotted = 1;
-    game.inputManager.input.w = true;
+    expect(game.inputManager.input.w).toBe(true);
     const ended = vi.fn();
     const unsubscribe = eventBus.on('game:runEnded', ended);
     expect(game.tryInteract()).toBe(true);
@@ -344,6 +407,7 @@ describe('Run lifecycle', () => {
   it('stops catch-up ticks and frame scheduling when the death delay expires', async () => {
     game.start();
     await game.weaponsReady;
+    window.dispatchEvent(Object.assign(new Event('keydown'), { key: 'w' }));
     game.player.takeDamage(100);
     game.update(0.64);
     expect(game.runStatus).toBe('playing');

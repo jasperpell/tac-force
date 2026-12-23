@@ -4,6 +4,8 @@ A top-down stealth shooter in the browser: move through a procedurally generated
 
 Each run starts at the edge of a facility with an automatic Assault Rifle and a semi-automatic Pistol. Collect cash from low cabinets and follow the green arrow to the exit. The number beside the arrow is the straight-line distance in tiles. Find a route through doors, then press **E** in the green exit zone to bank your cash.
 
+Each floor waits for your first gameplay action before patrols move and the timer starts. You can move the pointer, open the map, or check settings while you get ready. Moving, aiming, firing, using a decoy, interacting, reloading or selecting a weapon starts play immediately. Resuming an active floor continues the action.
+
 You can extract without clearing the building. A successful extraction lets you continue to a new floor with fresh supplies and your banked cash. If your health reaches zero, the run ends and you lose the cash you carried on that floor. The results screen shows your bank, loot, time, accuracy, kills, and how often guards engaged you.
 
 ### Extraction bonuses

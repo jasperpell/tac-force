@@ -46,6 +46,7 @@ export type GameEventMap = {
   'decoy:input': 'aim' | 'throw' | 'cancel';
   'decoy:changed': { remaining: number; aiming: boolean };
   'game:interact': { position: Vector2 };
+  'game:deployed': {};
   'game:statsChanged': RunStats;
   'game:navigationChanged': Navigation;
   'game:runEnded': { outcome: 'dead' | 'extracted'; stats: RunStats };

@@ -197,6 +197,11 @@ canvas {
   background: rgb(5 11 15 / 75%);
 }
 
+.spawn-hints .start-hint {
+  color: #89efb5;
+  font-weight: 700;
+}
+
 @media (max-width: 1060px) {
   .spawn-hints {
     display: grid;
