@@ -1,4 +1,5 @@
 import { Vector2 } from '../engine/Vector2';
+import { EXTENDED } from '../engine/Barrel';
 import { resolveWallContacts } from '../engine/BodyCollision';
 
 import type { LineSegment } from '../engine/Raycaster';
@@ -69,7 +70,9 @@ export class Enemy {
 
   baseGunAngle: number = 0;
 
-  gunPushBack: number = 0;
+  gunPose = EXTENDED;
+  recoil = 0;
+  muzzleFlashPos = new Vector2(0, 0);
 
   adsProgress: number = 0;
 
@@ -370,9 +373,9 @@ export class Enemy {
     const aligned = Math.cos(this.gunAngle - lookAngle) >= Math.cos(Math.PI / 36);
     if (engaged && canSee && settled && aligned && !this.isReloading) tryShoot();
 
-    this.gunPushBack = time - this.lastShotTime < 0.1
-      ? Math.min(3, this.gunPushBack + 60 * dt)
-      : Math.max(0, this.gunPushBack - 30 * dt);
+    this.recoil = time - this.lastShotTime < 0.1
+      ? Math.min(3, this.recoil + 60 * dt)
+      : Math.max(0, this.recoil - 30 * dt);
   }
 
   private followTargetWithPath(

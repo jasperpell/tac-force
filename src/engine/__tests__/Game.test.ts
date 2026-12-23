@@ -1066,6 +1066,58 @@ describe('Stealth scoring', () => {
   });
 });
 
+describe('Weapon placement', () => {
+  it.each([1, 2] as const)('keeps the shot, flash and ejections on the near side of cover in slot %i', slot => {
+    game.player.switchWeapon(slot);
+    game.player.adsProgress = 1;
+    game.walls = [{ p1: new Vector2(112, 60), p2: new Vector2(112, 140) }];
+    vi.spyOn(Math, 'random').mockReturnValue(0.5);
+    game.tryShoot(1);
+    game.triggerReload();
+
+    const tip = game.player.getGunTipPos();
+    expect(tip.x).toBeCloseTo(110.5);
+    expect(game.bullets[0].startPos).toEqual(tip);
+    expect(game.muzzleFlashPos).toEqual(tip);
+    expect(game.casings[0].pos.x).toBeGreaterThan(92);
+    expect(game.casings[0].pos.x).toBeLessThan(game.magazines[0].pos.x);
+    expect(game.magazines[0].pos.x).toBeLessThan(tip.x);
+    expect(game.player.getFrontHandWorldPos().x).toBeLessThan(tip.x);
+    game.player.gunAngle = Math.PI;
+    game.update(1 / 60);
+    expect(game.muzzleFlashTimer).toBeGreaterThan(0);
+    expect(game.muzzleFlashPos).toEqual(tip);
+  });
+
+  it('uses the spread of the fired shot when it clips a corner', () => {
+    game.player.adsProgress = 1;
+    game.player.accuracyPenalty = Math.PI / 8;
+    game.walls = [{ p1: new Vector2(116, 103), p2: new Vector2(116, 145) }];
+    vi.spyOn(Math, 'random').mockReturnValue(0.99);
+    game.tryShoot(1);
+    expect(game.bullets[0].targetPos.x).toBeCloseTo(116);
+    expect(game.player.getGunTipPos().x).toBeCloseTo(114.5);
+    expect(game.muzzleFlashPos.x).toBeCloseTo(114.5);
+  });
+
+  it('fits an aiming guard to a tall cabinet and extends again when it moves away', () => {
+    const guard = new Enemy(200, 100);
+    guard.playerAngle = guard.gunAngle = 0;
+    guard.awarenessState = 'investigating';
+    guard.adsProgress = 1;
+    vi.spyOn(guard, 'update').mockImplementation(() => {});
+    game.enemies = [guard];
+    const cabinet = new LargeCabinet(215, 80, 20, 40);
+    game.largeCabinets = [cabinet];
+    game.update(1 / 60);
+    expect(guard.gunPose.pullBack).toBeGreaterThan(0);
+    expect(guard.gunPose.scale).toBeLessThan(1);
+    cabinet.pos.x += 50;
+    game.update(1 / 60);
+    expect(guard.gunPose).toEqual({ pullBack: 0, scale: 1 });
+  });
+});
+
 describe('Close combat', () => {
   it.each([1, 2] as const)('hits a touching opponent before the muzzle in slot %i', slot => {
     game.player.switchWeapon(slot);

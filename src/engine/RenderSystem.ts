@@ -27,6 +27,7 @@ import { Raycaster } from './Raycaster';
 import type { LineSegment } from './Raycaster';
 import type { LoadedWeapon } from '../assets/3d-models/WeaponRegistry';
 import type { WeaponId, WeaponRenderConfig } from '../assets/3d-models/types';
+import type { BarrelPose } from './Barrel';
 import { getWeaponGrip, gunPivotWorld, resolveCombatGrip } from '../assets/3d-models/gripPose';
 import bulletNoCasingSvgUrl from '../assets/bullet_no_casing.svg';
 import type { SoundFlash } from './SoundIndicator';
@@ -108,7 +109,7 @@ export interface RenderState {
   cameraPos: Vector2;
   cameraZoom: number;
   muzzleFlashTimer: number;
-  visualRecoil: number;
+  muzzleFlashPos: Vector2;
   devMode: boolean;
   accuracyAngle: number;
   soundFlashes: SoundFlash[];
@@ -382,12 +383,10 @@ export class RenderSystem {
     playerAngle: number,
     gunAngle: number,
     adsProgress: number,
-    gunPushBack: number,
+    pose: BarrelPose | null,
     style: CharacterStyle,
     weapon: LoadedWeapon,
-    visualRecoil: number = 0,
-    pickupHandWorldPos: Vector2 | null = null,
-    restPose: boolean = false
+    pickupHandWorldPos: Vector2 | null = null
   ) {
     if (style === 'dead') {
       this.drawCharacterBody(ctx, pos, 10, playerAngle, style);
@@ -396,10 +395,7 @@ export class RenderSystem {
 
     ctx.save();
 
-    let gunPivotOffsetX: number;
-    let gunPivotOffsetY: number;
-
-    if (restPose) {
+    if (!pose) {
       const grip = getWeaponGrip(weapon.config);
       // Low-ready carry: hands placed in body-local space (X forward, Y left),
       // gun pivots so the barrel runs from the trigger hand toward the off hand,
@@ -431,11 +427,6 @@ export class RenderSystem {
       const gunWorldX = mainHandWorld.x - Math.cos(gunAngle) * gripLocalX;
       const gunWorldY = mainHandWorld.y - Math.sin(gunAngle) * gripLocalX;
 
-      const recoilKickBack = visualRecoil * 5;
-      const totalPushBack = gunPushBack + recoilKickBack;
-      const recoiledGunWorldX = gunWorldX + Math.cos(gunAngle) * -totalPushBack;
-      const recoiledGunWorldY = gunWorldY + Math.sin(gunAngle) * -totalPushBack;
-
       // Hand positions relative to the gun's pivot (not the main hand), since the
       // sprite/hands are drawn in the pivot-centered local frame after translate+rotate.
       const offLocalX =
@@ -445,7 +436,7 @@ export class RenderSystem {
         -(offHandWorld.x - gunWorldX) * Math.sin(gunAngle) +
         (offHandWorld.y - gunWorldY) * Math.cos(gunAngle);
 
-      ctx.translate(recoiledGunWorldX, recoiledGunWorldY);
+      ctx.translate(gunWorldX, gunWorldY);
       ctx.rotate(gunAngle);
 
       this.drawHand(ctx, offLocalX, offLocalY, style);
@@ -461,19 +452,9 @@ export class RenderSystem {
 
     const grip = getWeaponGrip(weapon.config);
     const combatGrip = resolveCombatGrip(grip, adsProgress);
-    gunPivotOffsetX = combatGrip.pivotOffsetX;
-    gunPivotOffsetY = combatGrip.pivotOffsetY;
-
-    const cosA = Math.cos(playerAngle);
-    const sinA = Math.sin(playerAngle);
-
-    const gunWorldX = pos.x + gunPivotOffsetX * cosA - gunPivotOffsetY * sinA;
-    const gunWorldY = pos.y + gunPivotOffsetX * sinA + gunPivotOffsetY * cosA;
-
-    const recoilKickBack = visualRecoil * 5;
-    const totalPushBack = gunPushBack + recoilKickBack;
-    const recoiledGunWorldX = gunWorldX + Math.cos(gunAngle) * -totalPushBack;
-    const recoiledGunWorldY = gunWorldY + Math.sin(gunAngle) * -totalPushBack;
+    const pivot = gunPivotWorld(pos, playerAngle, adsProgress, grip);
+    const recoiledGunWorldX = pivot.x - Math.cos(gunAngle) * pose.pullBack;
+    const recoiledGunWorldY = pivot.y - Math.sin(gunAngle) * pose.pullBack;
 
     ctx.translate(recoiledGunWorldX, recoiledGunWorldY);
     ctx.rotate(gunAngle);
@@ -488,38 +469,17 @@ export class RenderSystem {
 
       this.drawHand(ctx, localHandX, localHandY, style);
     } else {
-      this.drawHand(ctx, combatGrip.offHandX, combatGrip.offHandY, style);
+      this.drawHand(ctx, combatGrip.offHandX * pose.scale, combatGrip.offHandY, style);
     }
 
-    this.drawHand(ctx, combatGrip.mainHandX, combatGrip.mainHandY, style);
+    this.drawHand(ctx, combatGrip.mainHandX * pose.scale, combatGrip.mainHandY, style);
 
+    ctx.scale(pose.scale, 1);
     this.drawWeaponSprite(ctx, weapon);
 
     ctx.restore();
 
     this.drawCharacterBody(ctx, pos, 10, playerAngle, style);
-  }
-
-  private getCharacterGunTip(
-    pos: Vector2,
-    playerAngle: number,
-    gunAngle: number,
-    adsProgress: number,
-    gunPushBack: number,
-    weapon: LoadedWeapon,
-    visualRecoil: number = 0
-  ): Vector2 {
-    const grip = getWeaponGrip(weapon.config);
-    const gunPivot = gunPivotWorld(pos, playerAngle, adsProgress, grip);
-    const recoilKickBack = visualRecoil * 5;
-    const totalPushBack = gunPushBack + recoilKickBack;
-    const recoiledGunWorldX = gunPivot.x + Math.cos(gunAngle) * -totalPushBack;
-    const recoiledGunWorldY = gunPivot.y + Math.sin(gunAngle) * -totalPushBack;
-    const gunLength = weapon.config.render.gunLength;
-    return new Vector2(
-      recoiledGunWorldX + Math.cos(gunAngle) * gunLength,
-      recoiledGunWorldY + Math.sin(gunAngle) * gunLength
-    );
   }
 
   private drawMuzzleFlash(
@@ -811,7 +771,7 @@ export class RenderSystem {
       const seen = this.guardMemory.get(enemy);
       if (!seen || !bounds.around(seen.pos, CHARACTER_EXTENT)) continue;
       const weapon = this.resolveEnemyWeapon(state, seen);
-      this.drawCharacter(ctx, seen.pos, seen.playerAngle, 0, 0, 0, seen.isDead ? 'dead' : 'memory', weapon, 0, null, true);
+      this.drawCharacter(ctx, seen.pos, seen.playerAngle, 0, 0, null, seen.isDead ? 'dead' : 'memory', weapon);
     }
     for (const gun of state.gunDrops) {
       if (bounds.around(gun.pos, CHARACTER_EXTENT) && this.guardMemory.hasSeen(gun)) gun.draw(ctx, true);
@@ -872,35 +832,10 @@ export class RenderSystem {
         const flash = !state.reducedFlashes && useCombatPose && enemy.muzzleFlashTimer > 0;
         if (!bounds.around(enemy.pos, CHARACTER_EXTENT + (flash ? ENEMY_FLASH_RADIUS : 0))) continue;
         const enemyWeapon = this.resolveEnemyWeapon(state, enemy);
-        if (useCombatPose) {
-          this.drawCharacter(
-            ctx,
-            enemy.pos,
-            enemy.playerAngle,
-            enemy.gunAngle,
-            enemy.adsProgress,
-            enemy.gunPushBack,
-            'enemy',
-            enemyWeapon,
-            0,
-            null,
-            false
-          );
-        } else {
-          this.drawCharacter(
-            ctx,
-            enemy.pos,
-            enemy.playerAngle,
-            0,
-            0,
-            0,
-            enemy.isDead ? 'dead' : 'enemy',
-            enemyWeapon,
-            0,
-            null,
-            true
-          );
-        }
+        this.drawCharacter(
+          ctx, enemy.pos, enemy.playerAngle, enemy.gunAngle, enemy.adsProgress,
+          useCombatPose ? enemy.gunPose : null, enemy.isDead ? 'dead' : 'enemy', enemyWeapon
+        );
         if (!enemy.isDead) {
           enemy.drawAwarenessIndicator(
             ctx,
@@ -912,17 +847,9 @@ export class RenderSystem {
         }
 
         if (flash) {
-          const gunTip = this.getCharacterGunTip(
-            enemy.pos,
-            enemy.playerAngle,
-            enemy.gunAngle,
-            enemy.adsProgress,
-            enemy.gunPushBack,
-            enemyWeapon
-          );
           this.drawMuzzleFlash(
             ctx,
-            gunTip,
+            enemy.muzzleFlashPos,
             enemy.muzzleFlashTimer,
             state.walls,
             state.largeCabinets,
@@ -982,10 +909,9 @@ export class RenderSystem {
       playerAngle,
       gunAngle,
       p,
-      state.player.gunPushBack,
+      state.player.gunPose,
       state.player.isDead ? 'dead' : 'player',
       state.playerWeapon,
-      state.visualRecoil,
       pickupHandWorldPos
     );
 
@@ -1008,31 +934,14 @@ export class RenderSystem {
       ctx.restore();
     }
 
-    const gunTip = this.getCharacterGunTip(
-      state.player.pos,
-      playerAngle,
-      gunAngle,
-      p,
-      state.player.gunPushBack,
-      state.playerWeapon,
-      state.visualRecoil
-    );
-
-    const grip = getWeaponGrip(state.playerWeapon.config);
-    const gunPivot = gunPivotWorld(state.player.pos, playerAngle, p, grip);
-    const recoilKickBack = state.visualRecoil * 5;
-    const totalPushBack = state.player.gunPushBack + recoilKickBack;
-    const recoiledGunWorldX = gunPivot.x + Math.cos(gunAngle) * -totalPushBack;
-    const recoiledGunWorldY = gunPivot.y + Math.sin(gunAngle) * -totalPushBack;
-
     if (state.devMode) {
       ctx.save();
 
       ctx.clip(polygon);
 
       const baseGunAngle = state.player.baseGunAngle;
-      const coneOriginX = recoiledGunWorldX;
-      const coneOriginY = recoiledGunWorldY;
+      const grip = getWeaponGrip(state.playerWeapon.config);
+      const { x: coneOriginX, y: coneOriginY } = gunPivotWorld(state.player.pos, playerAngle, p, grip);
 
       ctx.translate(coneOriginX, coneOriginY);
       ctx.rotate(baseGunAngle);
@@ -1065,7 +974,7 @@ export class RenderSystem {
     if (!state.reducedFlashes && state.muzzleFlashTimer > 0) {
       this.drawMuzzleFlash(
         ctx,
-        gunTip,
+        state.muzzleFlashPos,
         state.muzzleFlashTimer,
         state.walls,
         state.largeCabinets,

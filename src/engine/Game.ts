@@ -42,7 +42,8 @@ import { Pathfinder } from './Pathfinder';
 import { overlaps, segmentBounds } from './Placement';
 import { weaponRegistry } from '../assets/3d-models/WeaponRegistry';
 import type { WeaponId } from '../assets/3d-models/types';
-import { getWeaponGrip, gunPivotWorld } from '../assets/3d-models/gripPose';
+import { barrelOffset, fitBarrel } from './Barrel';
+import { getWeaponGrip, gunLocalToWorld, gunPivotWorld } from '../assets/3d-models/gripPose';
 
 export type RunStatus = 'playing' | 'dead' | 'extracted';
 
@@ -96,6 +97,7 @@ export class Game {
   currentBaseAccuracy: number = Math.PI / 48;
 
   muzzleFlashTimer: number = 0;
+  muzzleFlashPos = new Vector2(0, 0);
   visualRecoil: number = 0;
   cameraShake: number = 0;
   private shakeEnabled = true;
@@ -671,7 +673,10 @@ export class Game {
         this.gameLoop.start();
       });
       if (this.deployed) this.gameLoop.start();
-      else this.render(1);
+      else {
+        this.player.fitWeapon(this.getEnvironmentSegments());
+        this.render(1);
+      }
     });
   }
 
@@ -699,51 +704,21 @@ export class Game {
   triggerReload() {
     this.restraint = null;
     const wasEmpty = this.player.ammo === 0;
-    if (this.player.reload()) {
-      const weapon = weaponRegistry.get(this.player.equippedWeaponId);
-      const grip = getWeaponGrip(weapon.config);
-      const gunPivot = gunPivotWorld(
-        this.player.pos,
-        this.player.playerAngle,
-        this.player.adsProgress,
-        grip
-      );
-      const gunAngle = this.player.gunAngle;
-      const gunLength = weapon.config.render.gunLength;
-
-      const magOriginX = gunPivot.x + Math.cos(gunAngle) * (gunLength * 0.4 - this.player.gunPushBack);
-      const magOriginY = gunPivot.y + Math.sin(gunAngle) * (gunLength * 0.4 - this.player.gunPushBack);
-      const variant = this.player.equippedWeaponId === 'pistol' ? 'pistol' : 'rifle';
-
-      this.spawnMagazineDrop(magOriginX, magOriginY, gunAngle, wasEmpty, false, variant);
-    }
+    if (this.player.reload()) this.spawnMagazineDrop(this.player, wasEmpty);
   }
 
   private enemyTriggerReload(enemy: Enemy) {
     const wasEmpty = enemy.ammo === 0;
-    if (!enemy.startReload()) return;
-
-    const weapon = weaponRegistry.get(enemy.equippedWeaponId);
-    const grip = getWeaponGrip(weapon.config);
-    const gunPivot = gunPivotWorld(enemy.pos, enemy.playerAngle, enemy.adsProgress, grip);
-    const gunAngle = enemy.gunAngle;
-    const gunLength = weapon.config.render.gunLength;
-
-    const magOriginX = gunPivot.x + Math.cos(gunAngle) * (gunLength * 0.4 - enemy.gunPushBack);
-    const magOriginY = gunPivot.y + Math.sin(gunAngle) * (gunLength * 0.4 - enemy.gunPushBack);
-    const variant = enemy.equippedWeaponId === 'pistol' ? 'pistol' : 'rifle';
-
-    this.spawnMagazineDrop(magOriginX, magOriginY, gunAngle, wasEmpty, true, variant);
+    if (enemy.startReload()) this.spawnMagazineDrop(enemy, wasEmpty);
   }
 
-  private spawnMagazineDrop(
-    magOriginX: number,
-    magOriginY: number,
-    gunAngle: number,
-    wasEmpty: boolean,
-    emitIndicator: boolean = true,
-    variant: 'rifle' | 'pistol' = 'rifle'
-  ) {
+  private spawnMagazineDrop(owner: Player | Enemy, wasEmpty: boolean) {
+    const { config } = weaponRegistry.get(owner.equippedWeaponId);
+    const { pos, playerAngle, adsProgress, gunAngle, gunPose } = owner;
+    const pivot = gunPivotWorld(pos, playerAngle, adsProgress, getWeaponGrip(config));
+    const along = barrelOffset(gunPose, config.render.gunLength * 0.4);
+    const origin = gunLocalToWorld(pivot, gunAngle, along, 0);
+    const variant = owner.equippedWeaponId === 'pistol' ? 'pistol' : 'rifle';
     const isRight = Math.random() > 0.5;
     const dropAngle = gunAngle + (isRight ? Math.PI / 2 : -Math.PI / 2);
     const dropSpeed = 80 + Math.random() * 40;
@@ -751,14 +726,14 @@ export class Game {
 
     const dropImage = wasEmpty ? this.rifleMagazineImage : this.rifleLoadedMagazineImage;
     this.magazines.push(
-      new MagazineDrop(new Vector2(magOriginX, magOriginY), dropVel, dropImage, variant, !wasEmpty)
+      new MagazineDrop(origin, dropVel, dropImage, variant, !wasEmpty)
     );
     const maxMagazines = 40;
     if (this.magazines.length > maxMagazines) {
       this.magazines.splice(0, this.magazines.length - maxMagazines);
     }
 
-    soundSystem.playMagDrop(new Vector2(magOriginX, magOriginY), this.player.pos, 0.4, emitIndicator);
+    soundSystem.playMagDrop(origin, this.player.pos, 0.4, owner !== this.player);
   }
 
   private alertEnemies(pos: Vector2, radius: number, meterBump: number) {
@@ -802,13 +777,16 @@ export class Game {
     const gunAngle = enemy.gunAngle + aimSpread;
 
     const bulletDir = new Vector2(Math.cos(gunAngle), Math.sin(gunAngle));
+    const obstacles = this.getEnvironmentSegments();
+    enemy.gunPose = fitBarrel(gunRoot, bulletDir, gunLength, obstacles, enemy.recoil);
     const { muzzle, impact, target, wall } = traceShot(
-      gunRoot, bulletDir, gunLength - enemy.gunPushBack, this.getEnvironmentSegments(), [this.player]
+      gunRoot, bulletDir, barrelOffset(enemy.gunPose, gunLength), obstacles, [this.player]
     );
 
     enemy.ammo--;
     enemy.lastShotTime = time;
-    enemy.gunPushBack = 3;
+    enemy.recoil = 3;
+    enemy.muzzleFlashPos = muzzle;
     enemy.muzzleFlashTimer = 0.05;
     soundSystem.playGunshot(muzzle, this.player.pos, true, isPistol ? 'pistol' : 'rifle');
 
@@ -831,7 +809,8 @@ export class Game {
 
   tryShoot(time: number) {
     this.restraint = null;
-    if (this.player.shoot(time, this.getAccuracyAngle())) {
+    const obstacles = this.getEnvironmentSegments();
+    if (this.player.shoot(time, this.getAccuracyAngle(), obstacles)) {
       const weapon = weaponRegistry.get(this.player.equippedWeaponId);
       const stats = weapon.config.stats;
       const grip = getWeaponGrip(weapon.config);
@@ -849,25 +828,19 @@ export class Game {
         this.player.adsProgress,
         grip
       );
-      const recoiledPivot = new Vector2(
-        gunPivot.x + Math.cos(gunAngle) * -this.player.gunPushBack,
-        gunPivot.y + Math.sin(gunAngle) * -this.player.gunPushBack
-      );
-
       const bulletDir = new Vector2(Math.cos(gunAngle), Math.sin(gunAngle));
       const { muzzle, impact, target: hitEnemy, wall } = traceShot(
-        gunPivot, bulletDir, gunLength - this.player.gunPushBack, this.getEnvironmentSegments(), this.enemies
+        gunPivot, bulletDir, barrelOffset(this.player.gunPose, gunLength), obstacles, this.enemies
       );
+      this.muzzleFlashPos = muzzle;
       this.alertEnemiesToGunshot(this.player.pos, stats.alertRadius);
 
       const ejectCasing = () => {
         const casingEjectAngle = gunAngle + Math.PI / 2 + (Math.random() - 0.5) * 0.5;
         const casingSpeed = 300 + Math.random() * 150;
         const casingVel = new Vector2(Math.cos(casingEjectAngle), Math.sin(casingEjectAngle)).mul(casingSpeed);
-        const casingOrigin = new Vector2(
-          recoiledPivot.x + Math.cos(gunAngle) * (gunLength * 0.3 - this.player.gunPushBack),
-          recoiledPivot.y + Math.sin(gunAngle) * (gunLength * 0.3 - this.player.gunPushBack)
-        );
+        const along = barrelOffset(this.player.gunPose, gunLength * 0.3);
+        const casingOrigin = gunLocalToWorld(gunPivot, gunAngle, along, 0);
         this.casings.push(new Casing(casingOrigin, casingVel, this.casingImage, false));
         const maxCasings = 200;
         if (this.casings.length > maxCasings) {
@@ -1171,16 +1144,15 @@ export class Game {
       firePress ?? this.inputManager.screenMousePos
     );
 
-    const obstacles = this.getEnvironmentSegments();
     this.player.update(
       dt,
       this.inputManager.input,
       this.inputManager.mousePos,
       this.walls,
       this.getAccuracyAngle(),
-      this.map,
-      obstacles
+      this.map
     );
+    const obstacles = this.decoys.length ? this.getEnvironmentSegments() : this.walls;
     for (let i = this.decoys.length - 1; i >= 0; i--) {
       const decoy = this.decoys[i];
       decoy.update(dt, obstacles, pos => this.pulseDecoy(pos));
@@ -1367,6 +1339,17 @@ export class Game {
     }
 
     separateBodies([...this.enemies, this.player], this.walls, allCabinets);
+
+    // Movement, shots and pushed furniture can all change muzzle clearance this tick.
+    const cover = this.getEnvironmentSegments();
+    this.player.fitWeapon(cover, this.visualRecoil * 5);
+    for (const enemy of this.enemies) {
+      if (enemy.isDead || enemy.awarenessState === 'idle') continue;
+      const { config } = weaponRegistry.get(enemy.equippedWeaponId);
+      const pivot = gunPivotWorld(enemy.pos, enemy.playerAngle, enemy.adsProgress, getWeaponGrip(config));
+      const direction = new Vector2(Math.cos(enemy.gunAngle), Math.sin(enemy.gunAngle));
+      enemy.gunPose = fitBarrel(pivot, direction, config.render.gunLength, cover, enemy.recoil);
+    }
 
     for (const debris of this.debrisList) {
       debris.update(dt, this.walls, this.player.pos);
@@ -1567,7 +1550,7 @@ export class Game {
         cameraPos: new Vector2(this.cameraPos.x + shakeX, this.cameraPos.y + shakeY),
         cameraZoom: this.cameraZoom,
         muzzleFlashTimer: this.muzzleFlashTimer,
-        visualRecoil: this.visualRecoil,
+        muzzleFlashPos: this.muzzleFlashPos,
         devMode: this.devMode,
         accuracyAngle: this.getAccuracyAngle(),
         soundFlashes: this.soundIndicator.flashes,

@@ -2,7 +2,7 @@ import { canFire } from '../engine/Shot';
 import { resolveWallContacts } from '../engine/BodyCollision';
 import { Vector2 } from '../engine/Vector2';
 import { soundSystem } from '../engine/SoundSystem';
-import { Raycaster } from '../engine/Raycaster';
+import { barrelOffset, EXTENDED, fitBarrel } from '../engine/Barrel';
 import type { LineSegment } from '../engine/Raycaster';
 import type { Map } from '../engine/Map';
 import { eventBus } from '../engine/EventBus';
@@ -48,7 +48,7 @@ export class Player {
   playerAngle: number = 0;
   gunAngle: number = 0;
   baseGunAngle: number = 0;
-  gunPushBack: number = 0;
+  gunPose = EXTENDED;
   lastValidAimDir: Vector2 = new Vector2(1, 0);
   currentSway: number = 0;
   swayTarget: number = 0;
@@ -169,8 +169,7 @@ export class Player {
     mousePos: Vector2,
     walls: LineSegment[],
     currentAccuracyAngle: number,
-    map: Map,
-    gunCollisionWalls: LineSegment[] = walls
+    map: Map
   ) {
     if (this.isDead) return;
     this.accuracyPenalty = Math.max(0, this.accuracyPenalty - (Math.PI / 2) * dt); // Recover 90 degrees per second
@@ -287,21 +286,6 @@ export class Player {
     this.baseGunAngle = this.moveTowardsAngle(this.baseGunAngle, targetGunAngle, this.gunTurnSpeed * dt);
     this.baseGunAngle = this.clampAngleRelative(this.baseGunAngle, this.playerAngle, fovHalfAngle);
 
-    this.gunPushBack = 0;
-    const gunPivot = new Vector2(gunWorldX, gunWorldY);
-    const gunDir = new Vector2(Math.cos(this.baseGunAngle), Math.sin(this.baseGunAngle));
-    let minParam = gunLength;
-    for (const wall of gunCollisionWalls) {
-      const hit = Raycaster.getIntersection(gunPivot, gunDir, wall);
-      if (hit && hit.param > 0 && hit.param < minParam) {
-        minParam = hit.param;
-      }
-    }
-    const gunBuffer = 2;
-    if (minParam < gunLength + gunBuffer) {
-      this.gunPushBack = gunLength + gunBuffer - minParam;
-    }
-
     let turnDelta = this.baseGunAngle - prevBaseGunAngle;
     while (turnDelta < -Math.PI) turnDelta += Math.PI * 2;
     while (turnDelta > Math.PI) turnDelta -= Math.PI * 2;
@@ -319,19 +303,22 @@ export class Player {
     this.gunAngle = this.baseGunAngle + this.currentSway * currentAccuracyAngle;
   }
 
+  fitWeapon(obstacles: readonly LineSegment[], recoil = 0) {
+    const { config } = weaponRegistry.get(this.equippedWeaponId);
+    const pivot = gunPivotWorld(this.pos, this.playerAngle, this.adsProgress, getWeaponGrip(config));
+    const direction = new Vector2(Math.cos(this.gunAngle), Math.sin(this.gunAngle));
+    this.gunPose = fitBarrel(pivot, direction, config.render.gunLength, obstacles, recoil);
+  }
+
   getGunTipPos(): Vector2 {
     const weapon = weaponRegistry.get(this.equippedWeaponId);
     const grip = getWeaponGrip(weapon.config);
     const gunLength = weapon.config.render.gunLength;
     const gunPivot = gunPivotWorld(this.pos, this.playerAngle, this.adsProgress, grip);
-    const gunAngle = this.gunAngle;
-    return new Vector2(
-      gunPivot.x + Math.cos(gunAngle) * (gunLength - this.gunPushBack),
-      gunPivot.y + Math.sin(gunAngle) * (gunLength - this.gunPushBack)
-    );
+    return gunLocalToWorld(gunPivot, this.gunAngle, barrelOffset(this.gunPose, gunLength), 0);
   }
 
-  shoot(time: number, currentAccuracyAngle: number): boolean {
+  shoot(time: number, currentAccuracyAngle: number, obstacles: readonly LineSegment[] = []): boolean {
     if (this.isDead || this.isReloading) return false;
     if (!canFire(time, this.lastShotTime, this.fireRate)) return false;
 
@@ -349,6 +336,7 @@ export class Player {
       this.currentSway = Math.random() * 2 - 1;
       this.gunAngle = this.baseGunAngle + this.currentSway * currentAccuracyAngle;
 
+      this.fitWeapon(obstacles);
       const isPistol = this.equippedWeaponId === 'pistol';
       soundSystem.playGunshot(this.getGunTipPos(), this.pos, false, isPistol ? 'pistol' : 'rifle');
 
@@ -418,14 +406,10 @@ export class Player {
     const grip = getWeaponGrip(weapon.config);
     const combatGrip = resolveCombatGrip(grip, this.adsProgress);
     const gunPivot = gunPivotWorld(this.pos, this.playerAngle, this.adsProgress, grip);
-    const recoiledGunPivot = new Vector2(
-      gunPivot.x + Math.cos(this.gunAngle) * -this.gunPushBack,
-      gunPivot.y + Math.sin(this.gunAngle) * -this.gunPushBack
-    );
     return gunLocalToWorld(
-      recoiledGunPivot,
+      gunPivot,
       this.gunAngle,
-      combatGrip.offHandX,
+      barrelOffset(this.gunPose, combatGrip.offHandX),
       combatGrip.offHandY
     );
   }
