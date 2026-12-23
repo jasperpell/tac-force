@@ -109,6 +109,7 @@ export interface RenderState {
   hitmarkerDuration: number;
   hitmarkerIsKill: boolean;
   damageFlashTimer: number;
+  reducedFlashes: boolean;
   screenMousePos: Vector2;
   simTime: number;
   mapSize?: { width: number; height: number };
@@ -599,11 +600,21 @@ export class RenderSystem {
     ctx.restore();
   }
 
-  private drawSoundFlash(ctx: CanvasRenderingContext2D, flash: SoundFlash) {
+  private drawSoundFlash(ctx: CanvasRenderingContext2D, flash: SoundFlash, reduced: boolean) {
     if (flash.timer <= 0) return;
 
     ctx.save();
     const intensity = Math.max(0, flash.timer / flash.duration);
+    if (reduced) {
+      // Keep the location and relative loudness without lighting the room.
+      ctx.strokeStyle = `rgba(255, 207, 132, ${0.65 * intensity})`;
+      ctx.lineWidth = 0.8;
+      ctx.beginPath();
+      ctx.arc(flash.pos.x, flash.pos.y, 4 + 12 * flash.loudness, 0, 2 * Math.PI);
+      ctx.stroke();
+      ctx.restore();
+      return;
+    }
     const style = SOUND_FLASH_STYLE[flash.type];
     const radiusScale = style?.radiusScale ?? 1;
     const alphaScale = style?.alphaScale ?? 1;
@@ -827,7 +838,7 @@ export class RenderSystem {
       if (medkit.isBeingPickedUp) continue;
       medkit.draw(ctx, true);
     }
-    this.drawExtractionZone(ctx, state.extractionZone, state.simTime, true);
+    this.drawExtractionZone(ctx, state.extractionZone, state.reducedFlashes ? 0 : state.simTime, true);
     // Only the last position the player actually saw an enemy at is remembered in
     // the fog of war - never its true live position while out of sight.
     for (const enemy of state.enemies) {
@@ -866,7 +877,7 @@ export class RenderSystem {
       ctx.translate(-state.cameraPos.x, -state.cameraPos.y);
 
       for (const flash of state.soundFlashes) {
-        this.drawSoundFlash(ctx, flash);
+        this.drawSoundFlash(ctx, flash, state.reducedFlashes);
       }
 
       ctx.restore();
@@ -970,7 +981,7 @@ export class RenderSystem {
         if (medkit.isBeingPickedUp) continue;
         medkit.draw(ctx);
       }
-      this.drawExtractionZone(ctx, state.extractionZone, state.simTime, false);
+      this.drawExtractionZone(ctx, state.extractionZone, state.reducedFlashes ? 0 : state.simTime, false);
       // Live position, only ever drawn here since this pass is clipped to the
       // player's current field of view / line of sight.
       for (const enemy of state.enemies) {
@@ -1017,7 +1028,7 @@ export class RenderSystem {
           );
         }
 
-        if (!enemy.isDead && enemy.muzzleFlashTimer > 0 && useCombatPose) {
+        if (!state.reducedFlashes && !enemy.isDead && enemy.muzzleFlashTimer > 0 && useCombatPose) {
           const gunTip = this.getCharacterGunTip(
             enemy.pos,
             enemy.playerAngle,
@@ -1172,7 +1183,7 @@ export class RenderSystem {
     }
 
     // Muzzle Flash
-    if (state.muzzleFlashTimer > 0) {
+    if (!state.reducedFlashes && state.muzzleFlashTimer > 0) {
       this.drawMuzzleFlash(
         ctx,
         gunTip,
@@ -1194,7 +1205,7 @@ export class RenderSystem {
       ? lowHealthRatio * (0.14 + 0.08 * Math.sin(state.simTime * 5.5))
       : 0;
     const hitFlashAlpha = state.damageFlashTimer > 0 ? Math.min(0.45, state.damageFlashTimer * 1.8) : 0;
-    const vignetteAlpha = Math.max(hitFlashAlpha, lowHealthPulse);
+    const vignetteAlpha = state.reducedFlashes ? lowHealthRatio * 0.12 : Math.max(hitFlashAlpha, lowHealthPulse);
     if (vignetteAlpha > 0.01) {
       const innerR = Math.min(this.canvas.width, this.canvas.height) * 0.28;
       const outerR = Math.max(this.canvas.width, this.canvas.height) * 0.72;

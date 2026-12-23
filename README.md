@@ -13,6 +13,12 @@ You can extract without clearing the building. A successful extraction lets you 
 
 Both apply to the same loot. Taking all $800 on a floor without being spotted deposits $1,200. Open **Escape** to check each bonus. The HUD and the exit prompt show your projected deposit, including bonuses. Leaving empty-handed pays nothing. Dying forfeits the current floor's loot and bonuses, and leaves earlier deposits intact.
 
+### Sound and visual settings
+
+Open **Escape → Settings** to adjust game volume, mute audio, disable camera shake, or reduce flashes. Muting keeps your volume level and visual sound cues. Reduced flashes replaces fog lighting with small sound rings and removes muzzle lighting, damage flashes, and the low-health pulse. Directional damage markers stay visible.
+
+The game follows your device's reduced-motion preference for the initial shake and flash settings. Changes are stored in this browser when local storage is available and last until you leave the page otherwise.
+
 ### Replaying a run
 
 The pause and results screens show an eight-digit run code. Use **Copy link** to share the run, or enter the code under **Escape → New Run**. Leave the field blank for a new random layout. A link such as `?run=7A01-2C45` starts at Floor 1. **Retry from Floor 1** after a death resets your bank and equipment.

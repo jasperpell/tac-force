@@ -278,6 +278,22 @@ describe('Trigger input', () => {
   });
 });
 
+describe('Presentation settings', () => {
+  it('keeps the camera steady and passes reduced flashes to the renderer without changing damage', () => {
+    const render = vi.fn();
+    Object.assign(game.renderSystem, { render });
+    game.applySettings({ volume: 100, muted: false, cameraShake: false, reducedFlashes: true });
+    game.player.takeDamage(20, new Vector2(160, 100));
+    expect(game.cameraShake).toBeGreaterThan(0);
+    game.render(1);
+    const [frame] = render.mock.calls[0];
+    expect(frame.cameraPos).toEqual(game.cameraPos);
+    expect(frame.reducedFlashes).toBe(true);
+    expect(frame.damageIndicators).toHaveLength(1);
+    expect(frame.player.health).toBe(80);
+  });
+});
+
 describe('Run lifecycle', () => {
   it('releases gameplay input and freezes the floor as soon as cash is banked', async () => {
     game.start();

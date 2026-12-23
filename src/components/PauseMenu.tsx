@@ -1,19 +1,32 @@
 import { useEffectEvent, useLayoutEffect, useRef, useState } from 'react';
-import { Keyboard, Map as MapIcon, Play, RotateCcw, Undo2 } from 'lucide-react';
+import { Keyboard, Map as MapIcon, Play, RotateCcw, Settings, Undo2 } from 'lucide-react';
 import { parseRunCode } from '../engine/RunCode';
 import { isMapShortcut } from '../engine/InputManager';
 import { ExtractionBonuses } from './ExtractionBonuses';
 import type { RunStats } from '../engine/EventBus';
 import type { FloorMap } from '../engine/FloorMap';
 import { TacticalMap } from './TacticalMap';
+import { SettingsPanel } from './SettingsPanel';
+import type { GameSettings } from '../engine/Settings';
 import { RunCodeBadge } from './RunCodeBadge';
 import './PauseMenu.css';
+
+const titles = {
+  pause: 'Paused',
+  map: 'Tactical map',
+  confirm: 'New Run?',
+  controls: 'Controls',
+  settings: 'Settings',
+};
 
 interface PauseMenuProps {
   seed: number;
   initial: 'pause' | 'map';
   map: FloorMap;
   stats: RunStats;
+  settings: GameSettings;
+  settingsSaved: boolean;
+  onSettingsChange: (next: GameSettings) => void;
   onResume: () => void;
   onNewRun: (seed?: number) => void;
 }
@@ -44,11 +57,13 @@ function Controls() {
   );
 }
 
-export function PauseMenu({ seed, initial, map, stats, onResume, onNewRun }: PauseMenuProps) {
+export function PauseMenu({
+  seed, initial, map, stats, settings, settingsSaved, onSettingsChange, onResume, onNewRun,
+}: PauseMenuProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const backRef = useRef<HTMLButtonElement>(null);
   const fadeRef = useRef<Animation | null>(null);
-  const [screen, setScreen] = useState<'pause' | 'map' | 'controls' | 'confirm'>(initial);
+  const [screen, setScreen] = useState<keyof typeof titles>(initial);
   const showingMap = screen === 'map';
   const returnToGame = screen === 'pause' || (showingMap && initial === 'map');
   const confirming = screen === 'confirm';
@@ -132,7 +147,10 @@ export function PauseMenu({ seed, initial, map, stats, onResume, onNewRun }: Pau
     >
       <div className={`pause-panel show-${screen}`}>
         {!showingMap && <div className="pause-brand">Tac Force</div>}
-        <h1 id="pause-title">{showingMap ? 'Tactical map' : confirming ? 'New Run?' : controls ? 'Controls' : 'Paused'}</h1>
+        <h1 id="pause-title">{titles[screen]}</h1>
+        {screen === 'settings' && (
+          <SettingsPanel settings={settings} saved={settingsSaved} onChange={onSettingsChange} />
+        )}
         {screen === 'pause' && <ExtractionBonuses stats={stats} />}
         {showingMap && <TacticalMap map={map} />}
         {controls && <Controls />}
@@ -179,6 +197,9 @@ export function PauseMenu({ seed, initial, map, stats, onResume, onNewRun }: Pau
               </button>
               <button disabled={closing} onClick={() => setScreen('controls')}>
                 <Keyboard aria-hidden="true" /> Controls
+              </button>
+              <button disabled={closing} onClick={() => setScreen('settings')}>
+                <Settings aria-hidden="true" /> Settings
               </button>
               <button disabled={closing} onClick={() => { setCode(''); setScreen('confirm'); }}>
                 <RotateCcw aria-hidden="true" /> New Run

@@ -1,0 +1,93 @@
+.pause-panel.show-settings {
+  width: min(25rem, 100%);
+}
+
+.pause-panel.show-settings h1 {
+  font-size: clamp(1.5rem, 7vw, 2.25rem);
+}
+
+.game-settings {
+  margin-top: 1rem;
+  padding: 0.75rem 1.125rem;
+  background: rgb(9 13 18 / 85%);
+  text-align: left;
+  font-size: 0.875rem;
+  accent-color: #98edbc;
+  color-scheme: dark;
+}
+
+.game-settings label {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 0.5rem;
+  align-items: center;
+  padding-block: 0.75rem;
+  border-bottom: 1px solid rgb(255 255 255 / 20%);
+  cursor: pointer;
+}
+
+.game-settings input {
+  margin: 0;
+  cursor: pointer;
+}
+
+.game-settings input[type="range"] {
+  grid-column: 1 / -1;
+  width: 100%;
+  height: 1.5rem;
+}
+
+.game-settings input[type="checkbox"] {
+  width: 1.125rem;
+  height: 1.125rem;
+}
+
+.game-settings p {
+  margin: 0.75rem 0 0;
+  color: #b9c9d3;
+  font-size: 0.75rem;
+}
+
+.game-settings button {
+  padding: 0.625rem 0;
+  background: none;
+  color: #98edbc;
+  font: inherit;
+  font-size: 0.8125rem;
+  cursor: pointer;
+  border: none;
+}
+
+.game-settings :focus-visible {
+  outline: 2px solid #98edbc;
+  outline-offset: 3px;
+}
+
+.show-settings .pause-actions {
+  margin-top: 1rem;
+}
+
+@media (min-width: 580px) and (max-height: 520px) {
+  .pause-panel.show-settings {
+    display: grid;
+    width: min(100%, 42rem);
+    grid-template-columns: 1fr 1.5fr;
+    align-items: center;
+    gap: 0.75rem 1.5rem;
+  }
+
+  .pause-panel.show-settings h1, .show-settings .pause-actions {
+    margin: 0;
+  }
+
+  .game-settings {
+    margin-top: 0;
+    grid-row: 1 / 4;
+    grid-column: 2;
+    padding: 0.375rem 1rem;
+  }
+
+  .game-settings label {
+    padding-block: 0.5rem;
+  }
+}

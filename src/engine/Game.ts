@@ -18,6 +18,7 @@ import { LargeCabinet } from '../entities/LargeCabinet';
 import { Cash, isPointInFOV } from '../entities/Cash';
 import { Medkit } from '../entities/Medkit';
 import { DECOYS_PER_FLOOR, DECOY_RADIUS, landingPoint, NoiseDecoy } from '../entities/NoiseDecoy';
+import type { GameSettings } from './Settings';
 import { soundSystem } from './SoundSystem';
 import { Map, getDoorApproachPos } from './Map';
 import { findInteractions } from './Interactions';
@@ -90,6 +91,8 @@ export class Game {
   muzzleFlashTimer: number = 0;
   visualRecoil: number = 0;
   cameraShake: number = 0;
+  private shakeEnabled = true;
+  private reducedFlashes = false;
   hitmarkerTimer: number = 0;
   hitmarkerDuration: number = 0.16;
   hitmarkerIsKill: boolean = false;
@@ -390,6 +393,12 @@ export class Game {
 
     this.navigation = next;
     eventBus.emit('game:navigationChanged', this.navigation);
+  }
+
+  applySettings(settings: GameSettings) {
+    soundSystem.setVolume(settings.muted ? 0 : settings.volume / 100);
+    this.shakeEnabled = settings.cameraShake;
+    this.reducedFlashes = settings.reducedFlashes;
   }
 
   resize(width: number, height: number) {
@@ -1554,8 +1563,8 @@ export class Game {
   }
 
   render(alpha: number) {
-    const shakeX = this.cameraShake > 0.05 ? (Math.random() - 0.5) * 2 * this.cameraShake : 0;
-    const shakeY = this.cameraShake > 0.05 ? (Math.random() - 0.5) * 2 * this.cameraShake : 0;
+    const shakeX = this.shakeEnabled && this.cameraShake > 0.05 ? (Math.random() - 0.5) * 2 * this.cameraShake : 0;
+    const shakeY = this.shakeEnabled && this.cameraShake > 0.05 ? (Math.random() - 0.5) * 2 * this.cameraShake : 0;
     this.renderSystem.render(
       {
         player: this.player,
@@ -1606,6 +1615,7 @@ export class Game {
         hitmarkerDuration: this.hitmarkerDuration,
         hitmarkerIsKill: this.hitmarkerIsKill,
         damageFlashTimer: this.damageFlashTimer,
+        reducedFlashes: this.reducedFlashes,
         screenMousePos: this.inputManager.screenMousePos ?? new Vector2(this.canvas.width / 2, this.canvas.height / 2),
         simTime: this.simulationTime,
       },

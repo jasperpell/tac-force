@@ -12,6 +12,47 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+describe('Game volume', () => {
+  it('routes effects through the master gain and restores its level on the next floor', () => {
+    const destination = {};
+    const nodes: { gain: { value: number }; connect: ReturnType<typeof vi.fn> }[] = [];
+    class FakeContext {
+      currentTime = 0;
+      sampleRate = 16;
+      destination = destination;
+      close = async () => {};
+      createBuffer = () => ({ getChannelData: () => new Float32Array(32) });
+      createOscillator = () => ({
+        frequency: { setValueAtTime: vi.fn() }, start: vi.fn(), stop: vi.fn(), connect: vi.fn(),
+      });
+      createGain() {
+        const node = {
+          gain: { value: 1, setValueAtTime: vi.fn(), exponentialRampToValueAtTime: vi.fn() },
+          connect: vi.fn(),
+        };
+        nodes.push(node);
+        return node;
+      }
+    }
+    vi.stubGlobal('window', { AudioContext: FakeContext });
+    const sound = new SoundSystem();
+    sound.setVolume(0.35);
+    sound.init();
+    sound.playEmptyMag(source, listener, false);
+    expect(nodes[0].gain.value).toBe(0.35);
+    expect(nodes[0].connect).toHaveBeenCalledExactlyOnceWith(destination);
+    expect(nodes[1].connect).toHaveBeenCalledExactlyOnceWith(nodes[0]);
+    sound.setVolume(0);
+    expect(nodes[0].gain.value).toBe(0);
+    sound.dispose();
+    sound.init();
+    expect(nodes[2].gain.value).toBe(0);
+    sound.setVolume(0.35);
+    expect(nodes[2].gain.value).toBe(0.35);
+    sound.dispose();
+  });
+});
+
 describe('World sound cues', () => {
   it('preserves gameplay feedback when Web Audio is unavailable or blocked', () => {
     const sound = new SoundSystem();

@@ -5,6 +5,8 @@ import { RunOverlay } from './components/RunOverlay';
 import { Game } from './engine/Game';
 import { getFloorMap } from './engine/FloorMap';
 import type { FloorMap } from './engine/FloorMap';
+import { loadSettings, saveSettings } from './engine/Settings';
+import type { GameSettings } from './engine/Settings';
 import { isMapShortcut } from './engine/InputManager';
 import { eventBus } from './engine/EventBus';
 import type { RunStats } from './engine/EventBus';
@@ -25,6 +27,12 @@ function App() {
     id: 0, floor: 1, bankedCash: 0,
     seed: parseRunCode(new URLSearchParams(window.location.search).get('run')) ?? newRunSeed(),
   }));
+  const [settings, setSettings] = useState(loadSettings);
+  const [settingsSaved, setSettingsSaved] = useState(true);
+  const changeSettings = (next: GameSettings) => {
+    setSettings(next);
+    setSettingsSaved(saveSettings(next));
+  };
   const [pauseView, setPauseView] = useState<{ initial: 'pause' | 'map'; map: FloorMap; stats: RunStats } | null>(null);
   const paused = pauseView !== null;
   const [runEnd, setRunEnd] = useState<{ outcome: 'dead' | 'extracted'; stats: RunStats } | null>(null);
@@ -51,6 +59,10 @@ function App() {
       gameRef.current = null;
     };
   }, [runConfig]);
+
+  useEffect(() => {
+    gameRef.current?.applySettings(settings);
+  }, [settings, runConfig]);
 
   useEffect(() => {
     const game = gameRef.current;
@@ -126,6 +138,9 @@ function App() {
           initial={pauseView.initial}
           map={pauseView.map}
           stats={pauseView.stats}
+          settings={settings}
+          settingsSaved={settingsSaved}
+          onSettingsChange={changeSettings}
           onResume={() => setPauseView(null)}
           onNewRun={newRun}
         />
