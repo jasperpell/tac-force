@@ -249,7 +249,7 @@ export class Pathfinder {
     return closestDoorId;
   }
 
-  /** Counts solid walls and closed doors between two world points (windows ignored). */
+  /** Count distinct crossings of solid cover. Adjacent tiles share an endpoint. */
   static countObstructingWalls(
     from: Vector2,
     to: Vector2,
@@ -258,15 +258,15 @@ export class Pathfinder {
     const diff = to.sub(from);
     const dist = diff.mag();
     if (dist < 1) return 0;
-    const dir = diff.mul(1 / dist);
-    let count = 0;
+    const crossings: number[] = [];
     for (const seg of walls) {
       if (seg.isWindow || seg.isLargeCabinet) continue;
-      const hit = Raycaster.getIntersection(from, dir, seg);
-      if (hit && hit.param > 0.5 && hit.param < dist - 0.5) {
-        count++;
-      }
+      const hit = Raycaster.getIntersection(from, diff, seg);
+      if (!hit) continue;
+      const distance = hit.param * dist;
+      if (distance <= 0.5 || distance >= dist - 0.5) continue;
+      if (!crossings.some(previous => Math.abs(previous - distance) < 1e-6)) crossings.push(distance);
     }
-    return count;
+    return crossings.length;
   }
 }

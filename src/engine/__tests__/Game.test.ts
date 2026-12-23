@@ -548,6 +548,22 @@ describe('Decoy equipment', () => {
     expect(game.decoys).toHaveLength(0);
   });
 
+  it('lets guards hear a decoy through a single wall at its tile joint', () => {
+    const guard = new Enemy(280, 100, undefined, 'assault_rifle', () => 0);
+    game.enemies = [guard];
+    game.walls = [
+      { p1: new Vector2(260, 60), p2: new Vector2(260, 100) },
+      { p1: new Vector2(260, 100), p2: new Vector2(260, 140) },
+    ];
+    toss();
+    const decoy = game.decoys[0];
+    const lure = vi.spyOn(guard, 'alertTo');
+    // The guard is still behind the joint when the decoy lands.
+    vi.spyOn(guard, 'update').mockImplementation(() => {});
+    for (let i = 0; i < 30; i++) game.update(1 / 60);
+    expect(lure).toHaveBeenCalledWith(decoy.pos, 0.3, 4);
+  });
+
   it('only redirects guards that can hear a landing and have no confirmed target', () => {
     const guard = (x: number, y: number) => new Enemy(x, y, undefined, 'assault_rifle', () => 0);
     const nearby = guard(260, 100);
@@ -569,6 +585,22 @@ describe('Decoy equipment', () => {
     expect(distant.awarenessState).toBe('idle');
     expect(busy.investigateTarget).toEqual(new Vector2(280, 150));
     expect(game.timesSpotted).toBe(0);
+  });
+});
+
+describe('Sound warnings', () => {
+  it('keeps a loud source beyond the screen even straight ahead in a clear corridor', () => {
+    const pos = new Vector2(400, 100);
+    eventBus.emit('sound:played', { pos, loudness: 1, type: 'gunshot' });
+    expect(game.soundIndicator.flashes).toMatchObject([{ pos, type: 'gunshot' }]);
+  });
+
+  it('schedules delayed sounds before evaluating the view at playback', () => {
+    const pos = new Vector2(140, 100);
+    eventBus.emit('sound:played', { pos, loudness: 0.18, type: 'magDrop', delay: 0.4 });
+    game.player.dir = new Vector2(-1, 0);
+    game.soundIndicator.update(0.4);
+    expect(game.soundIndicator.flashes).toMatchObject([{ pos, type: 'magDrop' }]);
   });
 });
 

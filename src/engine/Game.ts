@@ -15,7 +15,7 @@ import { GunDrop } from '../entities/GunDrop';
 import { BloodSplatter } from '../entities/BloodSplatter';
 import { SmallCabinet } from '../entities/SmallCabinet';
 import { LargeCabinet } from '../entities/LargeCabinet';
-import { Cash, isPointInFOV } from '../entities/Cash';
+import { Cash } from '../entities/Cash';
 import { Medkit } from '../entities/Medkit';
 import { DECOYS_PER_FLOOR, DECOY_RADIUS, landingPoint, NoiseDecoy } from '../entities/NoiseDecoy';
 import type { GameSettings } from './Settings';
@@ -506,7 +506,6 @@ export class Game {
     });
 
     const unbindSound = eventBus.on('sound:played', ({ pos, loudness, type, delay }) => {
-      if (isPointInFOV(this.player, pos, this.walls, this.largeCabinets)) return;
       this.soundIndicator.spawn(pos, loudness, type, delay ?? 0);
     });
 

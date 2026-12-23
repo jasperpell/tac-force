@@ -675,6 +675,9 @@ export class RenderSystem {
     this.guardMemory.update(state.enemies, visible);
     this.guardMemory.observeEvidence(state.gunDrops, visible);
     this.guardMemory.observeEvidence(state.bloodSplatters, visible);
+    // Delayed sounds can start after a turn or camera pan. Evaluate them
+    // against the frame being shown, including the edges of the viewport.
+    const unseenSounds = state.soundFlashes.length ? state.soundFlashes.filter(flash => !visible(flash.pos)) : state.soundFlashes;
 
     ctx.save();
 
@@ -788,14 +791,14 @@ export class RenderSystem {
 
     ctx.drawImage(this.darknessCanvas, 0, 0);
 
-    if (state.soundFlashes.length > 0) {
+    if (unseenSounds.length > 0) {
       ctx.save();
       ctx.translate(cx, cy);
       ctx.scale(state.cameraZoom, state.cameraZoom);
       ctx.translate(-cx, -cy);
       ctx.translate(-state.cameraPos.x, -state.cameraPos.y);
 
-      for (const flash of state.soundFlashes) {
+      for (const flash of unseenSounds) {
         this.drawSoundFlash(ctx, flash, state.reducedFlashes);
       }
 
@@ -1109,19 +1112,19 @@ export class RenderSystem {
       ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
     }
 
-    // Off-screen directional indicators (screen space)
-    if (state.soundFlashes.length > 0) {
-      this.drawSoundEdgeArcs(ctx, state, cx, cy);
+    // Anchor bearings to the player, including while looking ahead with the camera.
+    const playerScreen = this.worldToScreen(state.player.pos, state.cameraPos, state.cameraZoom, cx, cy);
+    if (unseenSounds.length > 0) {
+      this.drawSoundEdgeArcs(ctx, state, unseenSounds, playerScreen);
     }
-    if (state.damageIndicators && state.damageIndicators.length > 0) {
-      this.drawDamageDirectionArcs(ctx, state, cx, cy);
+    if (state.damageIndicators?.length) {
+      this.drawDamageDirectionArcs(ctx, state, playerScreen.x, playerScreen.y);
     }
     if (!state.player.isDead) {
       const action = state.interactions.target;
       if (action) {
         const anchor = this.worldToScreen(action.pos, state.cameraPos, state.cameraZoom, cx, cy);
-        const player = this.worldToScreen(state.player.pos, state.cameraPos, state.cameraZoom, cx, cy);
-        drawInteractTooltip(ctx, action, anchor, player);
+        drawInteractTooltip(ctx, action, anchor, playerScreen);
       }
     }
 
@@ -1270,18 +1273,20 @@ export class RenderSystem {
   private drawSoundEdgeArcs(
     ctx: CanvasRenderingContext2D,
     state: RenderState,
-    cx: number,
-    cy: number
+    sounds: SoundFlash[],
+    player: Vector2
   ) {
     const w = this.canvas.width;
     const h = this.canvas.height;
+    const cx = w / 2;
+    const cy = h / 2;
     const margin = SOUND_OFFSCREEN_MARGIN;
     const radius = Math.min(w, h) * 0.24;
     const halfSpan = 0.25;
 
     ctx.save();
     ctx.lineCap = 'round';
-    for (const flash of state.soundFlashes) {
+    for (const flash of sounds) {
       if (flash.timer <= 0 || flash.duration <= 0 || flash.loudness < LOUD_SOUND_INDICATOR_THRESHOLD) {
         continue;
       }
@@ -1291,8 +1296,8 @@ export class RenderSystem {
         continue;
       }
 
-      const dx = sp.x - cx;
-      const dy = sp.y - cy;
+      const dx = sp.x - player.x;
+      const dy = sp.y - player.y;
       if (dx * dx + dy * dy < 1) continue;
 
       const angle = Math.atan2(dy, dx);
@@ -1304,13 +1309,13 @@ export class RenderSystem {
       ctx.strokeStyle = `rgba(245, 176, 65, ${alpha * 0.28})`;
       ctx.lineWidth = 6;
       ctx.beginPath();
-      ctx.arc(cx, cy, radius, angle - halfSpan, angle + halfSpan);
+      ctx.arc(player.x, player.y, radius, angle - halfSpan, angle + halfSpan);
       ctx.stroke();
 
       ctx.strokeStyle = `rgba(255, 196, 92, ${alpha})`;
       ctx.lineWidth = 2.4;
       ctx.beginPath();
-      ctx.arc(cx, cy, radius, angle - halfSpan, angle + halfSpan);
+      ctx.arc(player.x, player.y, radius, angle - halfSpan, angle + halfSpan);
       ctx.stroke();
     }
     ctx.restore();
@@ -1335,9 +1340,8 @@ export class RenderSystem {
     for (const ind of indicators) {
       if (ind.timer <= 0 || ind.duration <= 0) continue;
 
-      const sp = this.worldToScreen(ind.sourcePos, state.cameraPos, state.cameraZoom, cx, cy);
-      const dx = sp.x - cx;
-      const dy = sp.y - cy;
+      const dx = ind.sourcePos.x - state.player.pos.x;
+      const dy = ind.sourcePos.y - state.player.pos.y;
       if (dx * dx + dy * dy < 1e-4) continue;
 
       const angle = Math.atan2(dy, dx);
