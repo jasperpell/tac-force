@@ -31,31 +31,29 @@ export class SoundIndicator {
       return;
     }
 
+    this.show(pos.clone(), loudness, type, 0);
+  }
+
+  private show(pos: Vector2, loudness: number, type: SoundType, age: number) {
     const duration = FLASH_DURATION_BASE + loudness * FLASH_DURATION_SCALE;
-    this.flashes.push({
-      pos: pos.clone(),
-      timer: duration,
-      duration,
-      loudness,
-      type,
-    });
+    const timer = duration - age;
+    if (timer > 0) this.flashes.push({ pos, loudness, type, duration, timer });
   }
 
   update(dt: number): void {
-    for (let i = this.pending.length - 1; i >= 0; i--) {
-      this.pending[i].remainingDelay -= dt;
-      if (this.pending[i].remainingDelay <= 0) {
-        const { pos, loudness, type } = this.pending[i];
-        this.spawn(pos, loudness, type, 0);
-        this.pending.splice(i, 1);
-      }
-    }
-
     for (let i = this.flashes.length - 1; i >= 0; i--) {
       this.flashes[i].timer -= dt;
-      if (this.flashes[i].timer <= 0) {
-        this.flashes.splice(i, 1);
-      }
+      if (this.flashes[i].timer <= 0) this.flashes.splice(i, 1);
+    }
+
+    for (let i = this.pending.length - 1; i >= 0; i--) {
+      const pending = this.pending[i];
+      pending.remainingDelay -= dt;
+      if (pending.remainingDelay > 0) continue;
+      const { pos, loudness, type, remainingDelay } = pending;
+      this.pending.splice(i, 1);
+      // Only the portion of this step after the scheduled onset ages a new cue.
+      this.show(pos, loudness, type, -remainingDelay);
     }
   }
 }
