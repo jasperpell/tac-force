@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { Raycaster } from '../Raycaster';
 import { Vector2 } from '../Vector2';
 
@@ -86,6 +86,39 @@ describe('Raycaster.getVisibilityPolygon', () => {
     expect(polyNear).toHaveLength(21);
     // 4 box corners + 4 unique segment endpoints = 8 points * 3 rays = 24 vertices
     expect(polySeparate).toHaveLength(24);
+  });
+
+  it('matches an exhaustive scan across sector boundaries and the ±π seam', () => {
+    const origin = new Vector2(0, 0);
+    const point = (angle: number, radius: number) =>
+      new Vector2(Math.cos(angle) * radius, Math.sin(angle) * radius);
+    const segments = Array.from({ length: 64 }, (_, index) => ({
+      p1: point(index * Math.PI / 32, 33 + index % 3),
+      p2: point((index + 0.7) * Math.PI / 32, 38 + index % 5),
+    }));
+    segments.push(
+      { p1: new Vector2(-30, -4), p2: new Vector2(-30, 4) },
+      { p1: new Vector2(0, -20), p2: new Vector2(0, 20) },
+      ...Raycaster.getBoundingBoxSegments(-100, -100, 100, 100)
+    );
+
+    const points = new Map(segments.flatMap(({ p1, p2 }) => [p1, p2]).map(p => [`${p.x},${p.y}`, p]));
+    const angles = [...points.values()]
+      .flatMap(p => [-0.0001, 0, 0.0001].map(delta => Math.atan2(p.y, p.x) + delta))
+      .sort((a, b) => a - b);
+    const expected = angles.map(angle => {
+      const hits = segments.map(s => Raycaster.getIntersection(origin, point(angle, 1), s));
+      const first = hits.filter(hit => hit !== null).sort((a, b) => a.param - b.param)[0];
+      return new Vector2(first.x, first.y);
+    });
+
+    const scan = vi.spyOn(Raycaster, 'getIntersection');
+    try {
+      expect(Raycaster.getVisibilityPolygon(origin, segments)).toEqual(expected);
+      expect(scan.mock.calls.length).toBeLessThan(angles.length * segments.length / 4);
+    } finally {
+      scan.mockRestore();
+    }
   });
 
   it('closes cleanly onto bounds even when there are no obstacle segments', () => {
