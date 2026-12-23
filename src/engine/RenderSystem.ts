@@ -873,17 +873,17 @@ export class RenderSystem {
         gun.draw(ctx);
       }
 
-      ctx.restore();
-    }
+      // Bullet tracers clipped to FOV so unseen enemy gunfire doesn't streak across unexplored fog
+      for (const bullet of state.bullets) {
+        ctx.save();
+        ctx.translate(bullet.pos.x, bullet.pos.y);
+        ctx.rotate(Math.atan2(bullet.dir.y, bullet.dir.x) + Math.PI / 2);
 
-    // Bullets
-    for (const bullet of state.bullets) {
-      ctx.save();
-      ctx.translate(bullet.pos.x, bullet.pos.y);
-      ctx.rotate(Math.atan2(bullet.dir.y, bullet.dir.x) + Math.PI / 2);
+        const bulletScale = 0.15;
+        ctx.drawImage(this.bulletImage, -32 * bulletScale, -32 * bulletScale, 64 * bulletScale, 64 * bulletScale);
 
-      const bulletScale = 0.15;
-      ctx.drawImage(this.bulletImage, -32 * bulletScale, -32 * bulletScale, 64 * bulletScale, 64 * bulletScale);
+        ctx.restore();
+      }
 
       ctx.restore();
     }

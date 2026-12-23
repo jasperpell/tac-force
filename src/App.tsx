@@ -11,9 +11,13 @@ function App() {
   const [paused, setPaused] = useState(false);
 
   useEffect(() => {
-    if (!canvasRef.current) return;
+    const canvas = canvasRef.current;
+    if (!canvas) return;
 
-    const game = new Game(canvasRef.current);
+    canvas.width = window.innerWidth;
+    canvas.height = window.innerHeight;
+
+    const game = new Game(canvas);
     gameRef.current = game;
     return () => {
       game.stop();
