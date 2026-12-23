@@ -55,6 +55,60 @@ export class Pathfinder {
     return true;
   }
 
+  /**
+   * Refine a clear room crossing with a short route around furniture.
+   * Only cabinets on the direct line contribute corners. Every leg still
+   * checks all nearby cover. Leave walls, doors and longer detours to A*.
+   */
+  static roomRoute(
+    start: Vector2, target: Vector2, walls: LineSegment[], cabinets: CabinetObstacle[], radius: number, reach: number,
+  ): Vector2[] | null {
+    if (!this.canApproach(start, target, walls, [], radius, reach)) return null;
+    if (this.canApproach(start, target, [], cabinets, radius, reach)) return [target.clone()];
+
+    const points = [start];
+    const padding = radius + 2;
+    for (const cabinet of cabinets) {
+      if (this.canApproach(start, target, [], [cabinet], radius, reach)) continue;
+      const { pos, w, h } = cabinet;
+      const dx = w / 2 + padding;
+      const dy = h / 2 + padding;
+      points.push(
+        new Vector2(pos.x - dx, pos.y - dy), new Vector2(pos.x - dx, pos.y + dy),
+        new Vector2(pos.x + dx, pos.y - dy), new Vector2(pos.x + dx, pos.y + dy),
+      );
+    }
+
+    // Shortest path through visible corners. Reserve the stopping distance
+    // for the final leg so the guard cannot cut a corner with its shoulder.
+    const end = points.push(target.clone()) - 1;
+    const costs = new Float64Array(points.length).fill(Infinity);
+    const previous = new Int32Array(points.length).fill(-1);
+    const visited = new Uint8Array(points.length);
+    costs[0] = 0;
+    for (;;) {
+      let next = -1;
+      for (let i = 0; i <= end; i++) {
+        if (!visited[i] && costs[i] < (next < 0 ? Infinity : costs[next])) next = i;
+      }
+      if (next < 0) return null;
+      if (next === end) break;
+      visited[next] = 1;
+      const from = points[next];
+      for (let i = 1; i <= end; i++) {
+        if (visited[i]) continue;
+        const cost = costs[next] + from.dist(points[i]);
+        if (cost >= costs[i]) continue;
+        if (!this.canApproach(from, points[i], walls, cabinets, radius, i === end ? reach : 0)) continue;
+        costs[i] = cost;
+        previous[i] = next;
+      }
+    }
+    const route: Vector2[] = [];
+    for (let i = end; i > 0; i = previous[i]) route.push(points[i]);
+    return route.reverse();
+  }
+
   static findPath(
     start: Vector2,
     goal: Vector2,

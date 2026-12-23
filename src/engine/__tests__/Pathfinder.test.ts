@@ -27,6 +27,36 @@ describe('Pathfinder', () => {
     expect(Pathfinder.canApproach(start, target, [edge], [], 10, 6)).toBe(false);
   });
 
+  it('skirts furniture on the side that has space for both shoulders', () => {
+    const start = new Vector2(20, 20);
+    const goal = new Vector2(160, 20);
+    const cabinets = [
+      { pos: new Vector2(70, 20), w: 40, h: 20 },
+      { pos: new Vector2(120, 20), w: 20, h: 20 },
+    ];
+    const wall = { p1: new Vector2(0, 0), p2: new Vector2(200, 0) };
+    const path = Pathfinder.roomRoute(start, goal, [wall], cabinets, 10, 12)!;
+    expect(path.at(-1)).toEqual(goal);
+    expect(path.length).toBeGreaterThan(2);
+    let previous = start;
+    for (const corner of path) {
+      if (corner !== path.at(-1)) expect(corner.y).toBeGreaterThanOrEqual(40);
+      expect(Pathfinder.canApproach(previous, corner, [wall], cabinets, 10, 0)).toBe(true);
+      previous = corner;
+    }
+  });
+
+  it('leaves obstructed detours and closed doors to tile routing', () => {
+    const start = new Vector2(20, 20);
+    const goal = new Vector2(160, 20);
+    const corridor = [0, 40].map(y => ({ p1: new Vector2(0, y), p2: new Vector2(200, y) }));
+    const blocked = [{ pos: new Vector2(80, 20), w: 20, h: 20 }];
+    const door = { p1: new Vector2(80, 0), p2: new Vector2(80, 40), isDoor: true };
+    expect(Pathfinder.roomRoute(start, goal, corridor, blocked, 10, 12)).toBeNull();
+    expect(Pathfinder.roomRoute(start, goal, [door], [], 10, 12)).toBeNull();
+    expect(Pathfinder.roomRoute(start, goal, corridor, [], 10, 12)).toEqual([goal]);
+  });
+
   it('routes around a solid wall through an open doorway gap', () => {
     const map = makeMapStub();
     // Vertical wall along x=80 from y=0 to y=200, leaving gap at y=200..240

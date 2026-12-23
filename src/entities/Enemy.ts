@@ -151,6 +151,7 @@ export class Enemy {
 
   private path: Vector2[] = [];
   private pathTimer: number = 0;
+  private precisePath = false;
   private lastPathGoal: Vector2 | null = null;
   private stuckTimer: number = 0;
   private lastStuckPos: Vector2;
@@ -414,14 +415,16 @@ export class Enemy {
       this.pathTimer -= dt;
       const goalMoved = !this.lastPathGoal || this.lastPathGoal.dist(target) > map.tileSize * 0.75;
       if (this.path.length === 0 || this.pathTimer <= 0 || goalMoved) {
-        this.path = this.decoyTime > 0 && Pathfinder.canApproach(this.pos, target, walls, cabinets, this.radius, Enemy.SEARCH_RADIUS)
-          ? [target.clone()]
-          : Pathfinder.findPath(this.pos, target, map, walls, cabinets, this.radius);
+        const reach = this.awarenessState === 'investigating' ? Enemy.SEARCH_RADIUS : 10;
+        const roomRoute = Pathfinder.roomRoute(this.pos, target, walls, cabinets, this.radius, reach);
+        this.precisePath = roomRoute !== null;
+        this.path = roomRoute ?? Pathfinder.findPath(this.pos, target, map, walls, cabinets, this.radius);
         this.lastPathGoal = target.clone();
         this.pathTimer = 0.45 + this.random() * 0.2;
       }
 
-      while (this.path.length > 0 && this.path[0].dist(this.pos) < 10) {
+      const tolerance = this.precisePath ? 1 : 10;
+      while (this.path.length > 0 && this.path[0].dist(this.pos) < tolerance) {
         this.path.shift();
       }
 
@@ -465,6 +468,21 @@ export class Enemy {
     }
 
     return true;
+  }
+
+  /** A lure can land on top of a low cabinet. Search from the edge instead
+   * of pushing the furniture to stand on the exact sound position.
+   */
+  private besideDecoy(target: Vector2, walls: LineSegment[], cabinets: CabinetObstacle[]) {
+    if (this.decoyTime <= 0) return false;
+    for (const { pos, w, h } of cabinets) {
+      if (Math.abs(target.x - pos.x) > w / 2 || Math.abs(target.y - pos.y) > h / 2) continue;
+      const dx = Math.max(0, Math.abs(this.pos.x - pos.x) - w / 2);
+      const dy = Math.max(0, Math.abs(this.pos.y - pos.y) - h / 2);
+      return dx * dx + dy * dy <= (this.radius + 1) ** 2 &&
+        Pathfinder.canApproach(this.pos, target, walls, [], 1, 0);
+    }
+    return false;
   }
 
   private updateMovement(
@@ -543,7 +561,8 @@ export class Enemy {
     } else if (this.awarenessState === 'investigating' && this.investigateTarget) {
 
       const dist = this.investigateTarget.dist(this.pos);
-      if (dist > Enemy.SEARCH_RADIUS && !this.isSearching) {
+      if (!this.isSearching && dist > Enemy.SEARCH_RADIUS &&
+          !this.besideDecoy(this.investigateTarget, walls, cabinets)) {
         const pace = this.decoyTime > 0 ? 1 : Enemy.ADS_WALK_SPEED_MULT;
         currentSpeed = Enemy.WALK_SPEED * pace * this.pushingCabinetSpeedMult;
         moved = this.followTargetWithPath(dt, this.investigateTarget, currentSpeed, walls, map, cabinets);

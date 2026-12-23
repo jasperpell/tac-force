@@ -182,6 +182,41 @@ describe('Guard movement', () => {
     expect(shoot).not.toHaveBeenCalled();
   });
 
+  it('walks past a cabinet along a wall without shoving the cabinet down the hall', () => {
+    const guard = new Enemy(271, 97, undefined, 'pistol', () => 0);
+    const cabinet = new LargeCabinet(300, 82, 40, 20);
+    const start = cabinet.pos.clone();
+    const walls = [{ p1: new Vector2(240, 80), p2: new Vector2(400, 80) }];
+    const target = new Vector2(385, 109);
+    game.player.isDead = true;
+    guard.hearDecoy(target);
+    for (let tick = 0; tick < 60 * 8; tick++) {
+      guard.update(1 / 60, walls, game.player, [cabinet], tick / 60, () => {}, game.map);
+      cabinet.update(1 / 60, walls, guard);
+      expect(guard.pos.y).toBeGreaterThanOrEqual(90);
+    }
+    expect(cabinet.pos).toEqual(start);
+    expect(guard.pos.dist(target)).toBeLessThanOrEqual(12);
+  });
+
+  it('inspects a decoy on a low cabinet from its edge', () => {
+    const guard = new Enemy(40, 100, undefined, 'pistol', () => 0);
+    const cabinet = new SmallCabinet(100, 90, 40, 20);
+    const start = cabinet.pos.clone();
+    const target = new Vector2(132, 100);
+    game.map.playBounds = { x: 0, y: 0, w: 6, h: 6 };
+    game.player.isDead = true;
+    guard.hearDecoy(target);
+    for (let tick = 0; tick < 60 * 5; tick++) {
+      guard.update(1 / 60, [], game.player, [], tick / 60, () => {}, game.map, [cabinet]);
+      cabinet.update(1 / 60, [], guard);
+    }
+    expect(cabinet.pos).toEqual(start);
+    expect(guard.pos.x).toBeGreaterThanOrEqual(89);
+    expect(guard.pos.x).toBeLessThanOrEqual(90);
+    expect(guard.awarenessState).toBe('investigating');
+  });
+
   it('gives up on an inaccessible decoy without crossing glass', () => {
     game.map.playBounds = { x: 0, y: 0, w: 6, h: 6 };
     const guard = new Enemy(20, 20, undefined, 'pistol', () => 0);
