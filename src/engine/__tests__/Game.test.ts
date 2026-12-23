@@ -7,6 +7,7 @@ import { Medkit } from '../../entities/Medkit';
 import { Player } from '../../entities/Player';
 import { eventBus } from '../EventBus';
 import { Game } from '../Game';
+import { Pathfinder } from '../Pathfinder';
 import { Vector2 } from '../Vector2';
 
 // Exercise the simulation with the real weapon configs, without a browser or GPU.
@@ -44,6 +45,44 @@ beforeEach(async () => {
 afterEach(() => {
   game.stop();
   vi.restoreAllMocks();
+});
+
+describe('Facility placement', () => {
+  it('keeps the exit clear and loot separated on previously obstructed layouts', async () => {
+    for (const seed of [0, 3, 7, 9, 31, 38, 43, 55, 56, 68, 70, 91, 102, 112, 304, 481, 921, 930]) {
+      game.stop();
+      game = new Game(game.canvas, { seed });
+      await game.weaponsReady;
+      const zone = game.extractionZone;
+      const cabinets = [...game.smallCabinets, ...game.largeCabinets];
+      const { x, y } = zone.center;
+      expect(game.map.isPlayablePosition(x, y, game.player.radius, cabinets)).toBe(true);
+      expect(zone.center.dist(game.player.pos)).toBeGreaterThan(8 * game.map.tileSize);
+      expect(game.totalCash).toBeGreaterThan(0);
+      expect(Pathfinder.findPath(game.player.pos, zone.center, game.map, game.walls, cabinets).length)
+        .toBeGreaterThan(0);
+      expect(game.walls.some(({ p1, p2 }) =>
+        Math.max(p1.x, p2.x) > zone.x && Math.min(p1.x, p2.x) < zone.x + zone.w &&
+        Math.max(p1.y, p2.y) > zone.y && Math.min(p1.y, p2.y) < zone.y + zone.h
+      )).toBe(false);
+
+      // No prop should have to jump sideways out of a wall on the first tick.
+      for (const cabinet of cabinets) {
+        const start = cabinet.pos.clone();
+        const hw = cabinet.w / 2 + 2.01;
+        const hh = cabinet.h / 2 + 2.01;
+        expect(game.walls.some(({ p1, p2, isDoor }) =>
+          isDoor && Math.max(p1.x, p2.x) > start.x - hw && Math.min(p1.x, p2.x) < start.x + hw &&
+          Math.max(p1.y, p2.y) > start.y - hh && Math.min(p1.y, p2.y) < start.y + hh
+        )).toBe(false);
+        cabinet.resolveWalls(game.walls);
+        expect(cabinet.pos.distSq(start)).toBeLessThan(0.0001);
+      }
+      for (const [i, cash] of game.cashes.entries()) {
+        expect(game.cashes.slice(i + 1).every(other => other.pos.dist(cash.pos) >= 9)).toBe(true);
+      }
+    }
+  });
 });
 
 describe('Replaying a run', () => {

@@ -1,5 +1,7 @@
 import { Vector2 } from './Vector2';
 import type { LineSegment } from './Raycaster';
+import { overlaps, segmentBounds, WALL_PADDING } from './Placement';
+import type { Rect } from './Placement';
 
 export type Room = {
   x: number;
@@ -61,8 +63,14 @@ export class MapGenerator {
     const houseW = width - padding * 2;
     const houseH = height - padding * 2;
 
-    const doorSegments: { x1: number; y1: number; x2: number; y2: number }[] = [];
-    const windowSegments: { x1: number; y1: number; x2: number; y2: number }[] = [];
+    const doorSegments: Rect[] = [];
+    const windowSegments: Rect[] = [];
+    const opening = (vertical: boolean, fixed: number, index: number): Rect => ({
+      x: (vertical ? fixed : index) * tileSize,
+      y: (vertical ? index : fixed) * tileSize,
+      w: vertical ? 0 : tileSize,
+      h: vertical ? tileSize : 0,
+    });
 
     const SPAWN_SIZE = 4;
     // 0=top, 1=right, 2=bottom, 3=left — spawn anywhere along the chosen edge
@@ -150,11 +158,7 @@ export class MapGenerator {
         let isWindow = false;
 
         if (isDoorway) {
-          doorSegments.push(
-            isVertical
-              ? { x1: fixed, y1: i, x2: fixed, y2: i + 1 }
-              : { x1: i, y1: fixed, x2: i + 1, y2: fixed }
-          );
+          doorSegments.push(opening(isVertical, fixed, i));
         }
         
         if (isDoorway && !forceDoor && !(isDoubleDoor && isPrimaryDoor) && random() > 0.5) {
@@ -172,11 +176,7 @@ export class MapGenerator {
         if (!isDoorway && !isSpawnRoomSegment && random() < windowChance) {
           isWindow = true;
           isBreakable = false;
-          windowSegments.push(
-            isVertical
-              ? { x1: fixed, y1: i, x2: fixed, y2: i + 1 }
-              : { x1: i, y1: fixed, x2: i + 1, y2: fixed }
-          );
+          windowSegments.push(opening(isVertical, fixed, i));
         }
 
         previousWasWindow = isWindow;
@@ -346,7 +346,10 @@ export class MapGenerator {
       }
     }
 
-    // 3. Add random walls and cabinets for cover inside rooms
+    // 3. Check both placement orders so adding a cabinet after a cover wall
+    // is just as safe as adding the wall after the cabinet.
+    const cover: Rect[] = [];
+    const cabinets: Rect[] = [];
     for (const room of finalRooms) {
       // Don't clutter the spawn room
       if (room.x === spawnRoom.x && room.y === spawnRoom.y && room.w === SPAWN_SIZE && room.h === SPAWN_SIZE) continue;
@@ -390,99 +393,23 @@ export class MapGenerator {
                 ry = room.y + 1 + random() * Math.max(0, room.h - 2 - hTiles);
               }
 
-              const cabMinX = rx;
-              const cabMaxX = rx + wTiles;
-              const cabMinY = ry;
-              const cabMaxY = ry + hTiles;
-              const eps = 1e-6;
+              const cabinet = {
+                x: rx * tileSize + (wallSide === 3 ? WALL_PADDING : wallSide === 1 ? -WALL_PADDING : 0),
+                y: ry * tileSize + (wallSide === 0 ? WALL_PADDING : wallSide === 2 ? -WALL_PADDING : 0),
+                w: wTiles * tileSize,
+                h: hTiles * tileSize,
+                wallSide,
+              };
 
-              // Cabinets should never spawn in front of doors (both small and large)
-              let overlapsDoor = false;
-              for (const seg of doorSegments) {
-                const sMinX = Math.min(seg.x1, seg.x2);
-                const sMaxX = Math.max(seg.x1, seg.x2);
-                const sMinY = Math.min(seg.y1, seg.y2);
-                const sMaxY = Math.max(seg.y1, seg.y2);
+              // Preserve access to open doorways as well as doors with a leaf.
+              if (doorSegments.some(door => overlaps(cabinet, door, WALL_PADDING + 1))) continue;
+              if (isLarge && windowSegments.some(window => overlaps(cabinet, window, WALL_PADDING + 1))) continue;
+              if (cabinets.some(other => overlaps(cabinet, other))) continue;
+              if (cover.some(wall => overlaps(cabinet, wall, WALL_PADDING))) continue;
 
-                if (seg.x1 === seg.x2) { // Vertical segment
-                  if (cabMinX <= seg.x1 + eps && cabMaxX >= seg.x1 - eps) {
-                    if (Math.max(cabMinY, sMinY) < Math.min(cabMaxY, sMaxY) - eps) {
-                      overlapsDoor = true;
-                      break;
-                    }
-                  }
-                } else if (seg.y1 === seg.y2) { // Horizontal segment
-                  if (cabMinY <= seg.y1 + eps && cabMaxY >= seg.y1 - eps) {
-                    if (Math.max(cabMinX, sMinX) < Math.min(cabMaxX, sMaxX) - eps) {
-                      overlapsDoor = true;
-                      break;
-                    }
-                  }
-                }
-              }
-              if (overlapsDoor) continue;
-
-              // Tall cabinets (Large cabinets) should never spawn in front of windows
-              if (isLarge) {
-                let overlapsWindow = false;
-                for (const seg of windowSegments) {
-                  const sMinX = Math.min(seg.x1, seg.x2);
-                  const sMaxX = Math.max(seg.x1, seg.x2);
-                  const sMinY = Math.min(seg.y1, seg.y2);
-                  const sMaxY = Math.max(seg.y1, seg.y2);
-
-                  if (seg.x1 === seg.x2) { // Vertical segment
-                    if (cabMinX <= seg.x1 + eps && cabMaxX >= seg.x1 - eps) {
-                      if (Math.max(cabMinY, sMinY) < Math.min(cabMaxY, sMaxY) - eps) {
-                        overlapsWindow = true;
-                        break;
-                      }
-                    }
-                  } else if (seg.y1 === seg.y2) { // Horizontal segment
-                    if (cabMinY <= seg.y1 + eps && cabMaxY >= seg.y1 - eps) {
-                      if (Math.max(cabMinX, sMinX) < Math.min(cabMaxX, sMaxX) - eps) {
-                        overlapsWindow = true;
-                        break;
-                      }
-                    }
-                  }
-                }
-                if (overlapsWindow) continue;
-              }
-
-              // Prevent spawning on top of existing cabinets in the room
-              let overlapsExistingCabinet = false;
-              for (const existing of [...smallCabinets, ...largeCabinets]) {
-                const exMinX = existing.x / tileSize;
-                const exMaxX = (existing.x + existing.w) / tileSize;
-                const exMinY = existing.y / tileSize;
-                const exMaxY = (existing.y + existing.h) / tileSize;
-
-                if (Math.max(cabMinX, exMinX) < Math.min(cabMaxX, exMaxX) - eps &&
-                    Math.max(cabMinY, exMinY) < Math.min(cabMaxY, exMaxY) - eps) {
-                  overlapsExistingCabinet = true;
-                  break;
-                }
-              }
-              if (overlapsExistingCabinet) continue;
-
-              if (isLarge) {
-                largeCabinets.push({
-                  x: rx * tileSize,
-                  y: ry * tileSize,
-                  w: wTiles * tileSize,
-                  h: hTiles * tileSize,
-                  wallSide: wallSide
-                });
-              } else {
-                smallCabinets.push({
-                  x: rx * tileSize,
-                  y: ry * tileSize,
-                  w: wTiles * tileSize,
-                  h: hTiles * tileSize,
-                  wallSide: wallSide
-                });
-              }
+              cabinets.push(cabinet);
+              if (isLarge) largeCabinets.push(cabinet);
+              else smallCabinets.push(cabinet);
               break;
             }
           } else {
@@ -507,53 +434,26 @@ export class MapGenerator {
                 x1 = room.x; y1 = ry; x2 = room.x + 1; y2 = ry;
               }
 
-              const cMinX = Math.min(x1, x2);
-              const cMaxX = Math.max(x1, x2);
-              const cMinY = Math.min(y1, y2);
-              const cMaxY = Math.max(y1, y2);
-              const eps = 1e-6;
-
-              // Keep clear of doors and their immediate swing area
-              const hitsDoor = doorSegments.some(seg => {
-                const sMinX = Math.min(seg.x1, seg.x2);
-                const sMaxX = Math.max(seg.x1, seg.x2);
-                const sMinY = Math.min(seg.y1, seg.y2);
-                const sMaxY = Math.max(seg.y1, seg.y2);
-                if (seg.x1 === seg.x2) {
-                  return cMinX <= seg.x1 + 1 + eps && cMaxX >= seg.x1 - 1 - eps &&
-                    cMaxY >= sMinY - eps && cMinY <= sMaxY + eps;
-                }
-                return cMinY <= seg.y1 + 1 + eps && cMaxY >= seg.y1 - 1 - eps &&
-                  cMaxX >= sMinX - eps && cMinX <= sMaxX + eps;
+              const wall = {
+                x: Math.min(x1, x2) * tileSize,
+                y: Math.min(y1, y2) * tileSize,
+                w: Math.abs(x1 - x2) * tileSize,
+                h: Math.abs(y1 - y2) * tileSize,
+              };
+              // Reserve a tile on each side of doors for the swinging panel.
+              const hitsDoor = doorSegments.some(door => {
+                const dx = door.w === 0 ? tileSize : 0;
+                const dy = door.h === 0 ? tileSize : 0;
+                return overlaps(wall, {
+                  x: door.x - dx, y: door.y - dy, w: door.w + 2 * dx, h: door.h + 2 * dy,
+                }, WALL_PADDING);
               });
-              if (hitsDoor) continue;
+              if (hitsDoor || windowSegments.some(window => overlaps(wall, window, WALL_PADDING))) continue;
+              if (cabinets.some(cabinet => overlaps(wall, cabinet, WALL_PADDING))) continue;
+              if (cover.some(other => other.x === wall.x && other.y === wall.y &&
+                  other.w === wall.w && other.h === wall.h)) continue;
 
-              // Keep clear of windows touching the cover wall
-              const hitsWindow = windowSegments.some(seg => {
-                const sMinX = Math.min(seg.x1, seg.x2);
-                const sMaxX = Math.max(seg.x1, seg.x2);
-                const sMinY = Math.min(seg.y1, seg.y2);
-                const sMaxY = Math.max(seg.y1, seg.y2);
-                return cMaxX >= sMinX - eps && cMinX <= sMaxX + eps &&
-                  cMaxY >= sMinY - eps && cMinY <= sMaxY + eps;
-              });
-              if (hitsWindow) continue;
-
-              // Keep clear of existing cabinets
-              const hitsCabinet = [...smallCabinets, ...largeCabinets].some(existing => {
-                const exMinX = existing.x / tileSize;
-                const exMaxX = (existing.x + existing.w) / tileSize;
-                const exMinY = existing.y / tileSize;
-                const exMaxY = (existing.y + existing.h) / tileSize;
-                if (cMinX === cMaxX) {
-                  return cMinX > exMinX + eps && cMinX < exMaxX - eps &&
-                    Math.max(cMinY, exMinY) < Math.min(cMaxY, exMaxY) - eps;
-                }
-                return cMinY > exMinY + eps && cMinY < exMaxY - eps &&
-                  Math.max(cMinX, exMinX) < Math.min(cMaxX, exMaxX) - eps;
-              });
-              if (hitsCabinet) continue;
-
+              cover.push(wall);
               addSegment(x1, y1, x2, y2, false, true);
               break;
             }
@@ -563,7 +463,9 @@ export class MapGenerator {
     }
 
     // 4. Guarantee full tile reachability from the spawn room (doors count as passable)
-    MapGenerator.ensureReachable(segments, houseX, houseY, houseW, houseH, tileSize, spawnRoom);
+    // The connectivity pass can turn a wall into a door after furniture placement.
+    const extraDoors = MapGenerator.ensureReachable(segments, houseX, houseY, houseW, houseH, tileSize, spawnRoom);
+    const clearOfDoors = (cabinet: Rect) => !extraDoors.some(door => overlaps(cabinet, door, WALL_PADDING + 1));
 
     return {
       segments,
@@ -573,8 +475,8 @@ export class MapGenerator {
       spawnRoom,
       spawnEdge,
       playBounds: { x: houseX, y: houseY, w: houseW, h: houseH },
-      smallCabinets,
-      largeCabinets,
+      smallCabinets: smallCabinets.filter(clearOfDoors),
+      largeCabinets: largeCabinets.filter(clearOfDoors),
     };
   }
 
@@ -586,7 +488,8 @@ export class MapGenerator {
     houseH: number,
     tileSize: number,
     spawnRoom: Room
-  ): void {
+  ): Rect[] {
+    const extraDoors: Rect[] = [];
     const key = (tx: number, ty: number) => `${tx},${ty}`;
     const edgeKey = (x1: number, y1: number, x2: number, y2: number) =>
       x1 < x2 || (x1 === x2 && y1 < y2)
@@ -656,6 +559,7 @@ export class MapGenerator {
               blocker.isWindow = false;
               blocker.isBreakable = false;
               blocker.hasHandle = true;
+              extraDoors.push(segmentBounds(blocker));
               wallEdgeMap.delete(ek);
               opened = true;
               break;
@@ -665,6 +569,7 @@ export class MapGenerator {
       }
       if (!opened) break;
     }
+    return extraDoors;
   }
 }
 

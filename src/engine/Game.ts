@@ -31,6 +31,7 @@ import { RenderSystem } from './RenderSystem';
 import type { ExtractionZone, FloatingText } from './RenderSystem';
 import { SoundIndicator } from './SoundIndicator';
 import { Pathfinder } from './Pathfinder';
+import { overlaps, segmentBounds } from './Placement';
 import { weaponRegistry } from '../assets/3d-models/WeaponRegistry';
 import type { WeaponId } from '../assets/3d-models/types';
 import { getWeaponGrip, gunPivotWorld } from '../assets/3d-models/gripPose';
@@ -157,12 +158,23 @@ export class Game {
       const halfH = Math.max(cab.h / 2 - cabinetCashMargin, 0);
 
       for (let i = 0; i < cashCount; i++) {
-        const cashX = cab.pos.x + (lootRandom() * 2 - 1) * halfW;
-        const cashY = cab.pos.y + (lootRandom() * 2 - 1) * halfH;
+        // Two stacks share a long cabinet. Keep each on its own half with a gap.
+        const side = i === 0 ? -1 : 1;
+        const x = cashCount === 2 && cab.w > cab.h ? side * (0.5 + lootRandom() * 0.5) : lootRandom() * 2 - 1;
+        const y = cashCount === 2 && cab.h > cab.w ? side * (0.5 + lootRandom() * 0.5) : lootRandom() * 2 - 1;
+        const cashX = cab.pos.x + x * halfW;
+        const cashY = cab.pos.y + y * halfH;
         const cash = new Cash(new Vector2(cashX, cashY), lootRandom);
         cash.setParentCabinet(cab);
         this.cashes.push(cash);
       }
+    }
+    // A floor should still offer loot if every cabinet rolled empty.
+    if (this.cashes.length === 0) {
+      const cabinet = this.smallCabinets[Math.floor(lootRandom() * this.smallCabinets.length)];
+      const cash = new Cash((cabinet?.pos ?? this.extractionZone.center).clone(), lootRandom);
+      if (cabinet) cash.setParentCabinet(cabinet);
+      this.cashes.push(cash);
     }
     this.totalCash = this.cashes.reduce((sum, cash) => sum + cash.getValue(), 0);
 
@@ -283,19 +295,12 @@ export class Game {
         return db - da;
       });
 
-    const overlapsCabinet = (x: number, y: number, w: number, h: number): boolean => {
-      const margin = 4;
-      for (const cab of allCabinets) {
-        const minX = cab.pos.x - cab.w / 2 - margin;
-        const maxX = cab.pos.x + cab.w / 2 + margin;
-        const minY = cab.pos.y - cab.h / 2 - margin;
-        const maxY = cab.pos.y + cab.h / 2 + margin;
-        if (x < maxX && x + w > minX && y < maxY && y + h > minY) {
-          return true;
-        }
-      }
-      return false;
-    };
+    const blockers = [
+      ...this.walls.map(segmentBounds),
+      ...allCabinets.map(cab => ({
+        x: cab.pos.x - cab.w / 2, y: cab.pos.y - cab.h / 2, w: cab.w, h: cab.h,
+      })),
+    ];
 
     const makeZone = (x: number, y: number, w: number, h: number): ExtractionZone => ({
       x,
@@ -334,35 +339,19 @@ export class Game {
       return candidates;
     };
 
-    let fallback: ExtractionZone | null = null;
-    let fallbackRoom: Room | null = null;
     for (const room of ranked) {
-      for (const candidate of getCandidates(room)) {
-        if (!fallback) {
-          fallback = candidate;
-          fallbackRoom = room;
-        }
-        if (!overlapsCabinet(candidate.x, candidate.y, candidate.w, candidate.h)) {
-          this.extractionRoomRect = {
-            x: room.x * ts,
-            y: room.y * ts,
-            w: room.w * ts,
-            h: room.h * ts,
-          };
-          return candidate;
-        }
+      // Each room has a clear center. Cover only extends one tile in from
+      // the edges of rooms that measure at least four tiles in both axes.
+      const zone = getCandidates(room).find(candidate => !blockers.some(rect => overlaps(candidate, rect, 4)));
+      if (zone) {
+        this.extractionRoomRect = { x: room.x * ts, y: room.y * ts, w: room.w * ts, h: room.h * ts };
+        return zone;
       }
     }
 
-    if (fallbackRoom) {
-      this.extractionRoomRect = {
-        x: fallbackRoom.x * ts,
-        y: fallbackRoom.y * ts,
-        w: fallbackRoom.w * ts,
-        h: fallbackRoom.h * ts,
-      };
-    }
-    return fallback!;
+    // Defensive fallback for custom maps with no usable outer rooms.
+    this.extractionRoomRect = { x: sr.x * ts, y: sr.y * ts, w: sr.w * ts, h: sr.h * ts };
+    return makeZone(sr.centerX * ts - targetSpan / 2, sr.centerY * ts - targetDepth / 2, targetSpan, targetDepth);
   }
 
   private isPlayerAtExtraction(): boolean {
