@@ -50,21 +50,26 @@ export class SoundSystem {
   private noiseBuffer: AudioBuffer | null = null;
 
   init() {
-    if (this.ctx) return;
-    this.ctx = new window.AudioContext();
-    this.createNoiseBuffer();
+    if (this.ctx || typeof window === 'undefined' || !window.AudioContext) return;
+    try {
+      this.ctx = new window.AudioContext();
+      this.createNoiseBuffer();
+    } catch {
+      // Audio can be disabled by the browser. Keep world cues and gameplay active.
+      this.dispose();
+    }
   }
 
   resume() {
-    void this.ctx?.resume();
+    void this.ctx?.resume().catch(() => {});
   }
 
   suspend() {
-    void this.ctx?.suspend();
+    void this.ctx?.suspend().catch(() => {});
   }
 
   dispose() {
-    void this.ctx?.close();
+    void this.ctx?.close().catch(() => {});
     this.ctx = null;
     this.noiseBuffer = null;
   }
@@ -98,12 +103,12 @@ export class SoundSystem {
     emitIndicator: boolean = true,
     profile: 'pistol' | 'rifle' = 'rifle'
   ) {
-    if (!this.ctx || !this.noiseBuffer) return;
-
     const distanceFactor = this.distanceFactor(worldPos, listenerPos);
     const isPistol = profile === 'pistol';
     const volume = (isPistol ? 0.42 : 0.5) * distanceFactor;
     if (volume <= 0) return;
+    if (emitIndicator) this.emitWorldSound(worldPos, 'gunshot');
+    if (!this.ctx || !this.noiseBuffer) return;
 
     const noiseSource = this.ctx.createBufferSource();
     noiseSource.buffer = this.noiseBuffer;
@@ -123,15 +128,14 @@ export class SoundSystem {
 
     noiseSource.start();
     noiseSource.stop(this.ctx.currentTime + decay);
-
-    if (emitIndicator) this.emitWorldSound(worldPos, 'gunshot');
   }
 
   playEmptyMag(worldPos: Vector2, listenerPos: Vector2, emitIndicator: boolean = true) {
-    if (!this.ctx) return;
     const distanceFactor = this.distanceFactor(worldPos, listenerPos);
     const volume = 0.3 * distanceFactor;
     if (volume <= 0) return;
+    if (emitIndicator) this.emitWorldSound(worldPos, 'emptyMag');
+    if (!this.ctx) return;
 
     const osc = this.ctx.createOscillator();
     osc.type = 'triangle';
@@ -146,8 +150,6 @@ export class SoundSystem {
 
     osc.start();
     osc.stop(this.ctx.currentTime + 0.1);
-
-    if (emitIndicator) this.emitWorldSound(worldPos, 'emptyMag');
   }
 
   private createClick(time: number, freq: number, volume: number) {
@@ -224,8 +226,6 @@ export class SoundSystem {
     emitIndicator: boolean = true,
     profile: 'player' | 'enemy' = 'player'
   ) {
-    if (!this.ctx || !this.noiseBuffer) return;
-
     const isEnemy = profile === 'enemy';
     const distanceFactor = this.distanceFactor(worldPos, listenerPos);
     const baseVolume = isEnemy
@@ -233,6 +233,10 @@ export class SoundSystem {
       : 0.09 + Math.random() * 0.025;
     const volume = baseVolume * distanceFactor;
     if (volume <= 0) return;
+    if (emitIndicator) {
+      this.emitWorldSound(worldPos, isEnemy ? 'enemyFootstep' : 'footstep');
+    }
+    if (!this.ctx || !this.noiseBuffer) return;
 
     const time = this.ctx.currentTime;
 
@@ -269,10 +273,6 @@ export class SoundSystem {
     oscEnvelope.connect(this.ctx.destination);
     osc.start(time);
     osc.stop(time + (isEnemy ? 0.055 : 0.07));
-
-    if (emitIndicator) {
-      this.emitWorldSound(worldPos, isEnemy ? 'enemyFootstep' : 'footstep');
-    }
   }
 
   playMagDrop(
@@ -281,10 +281,15 @@ export class SoundSystem {
     delay: number = 0,
     emitIndicator: boolean = true
   ) {
-    if (!this.ctx || !this.noiseBuffer) return;
-    const time = this.ctx.currentTime + delay;
     const distanceFactor = this.distanceFactor(worldPos, listenerPos);
     if (distanceFactor <= 0) return;
+    if (emitIndicator) {
+      this.emitWorldSound(worldPos, 'magDrop', delay);
+      this.emitWorldSound(worldPos, 'magDropBounce', delay + 0.18);
+      this.emitWorldSound(worldPos, 'magDropBounce', delay + 0.28);
+    }
+    if (!this.ctx || !this.noiseBuffer) return;
+    const time = this.ctx.currentTime + delay;
 
     const playThud = (t: number, freq: number, vol: number, dur: number) => {
       const finalVol = vol * distanceFactor;
@@ -325,12 +330,6 @@ export class SoundSystem {
     playThud(time, 300, 0.4, 0.15);
     playThud(time + 0.18, 400, 0.15, 0.08);
     playThud(time + 0.28, 450, 0.05, 0.05);
-
-    if (emitIndicator) {
-      this.emitWorldSound(worldPos, 'magDrop', delay);
-      this.emitWorldSound(worldPos, 'magDropBounce', delay + 0.18);
-      this.emitWorldSound(worldPos, 'magDropBounce', delay + 0.28);
-    }
   }
 
   playCasingBounce(
@@ -339,11 +338,11 @@ export class SoundSystem {
     volumeMultiplier: number = 1,
     emitIndicator: boolean = true
   ) {
-    if (!this.ctx || !this.noiseBuffer) return;
-
     const distanceFactor = this.distanceFactor(worldPos, listenerPos);
     const volume = 0.03 * distanceFactor * volumeMultiplier;
     if (volume <= 0) return;
+    if (emitIndicator) this.emitWorldSound(worldPos, 'casingBounce');
+    if (!this.ctx || !this.noiseBuffer) return;
 
     const time = this.ctx.currentTime;
 
@@ -379,8 +378,6 @@ export class SoundSystem {
 
     noiseSource.start(time);
     noiseSource.stop(time + 0.02);
-
-    if (emitIndicator) this.emitWorldSound(worldPos, 'casingBounce');
   }
 
   playDebrisBounce(
@@ -389,11 +386,11 @@ export class SoundSystem {
     volumeMultiplier: number = 1,
     emitIndicator: boolean = true
   ) {
-    if (!this.ctx || !this.noiseBuffer) return;
-
     const distanceFactor = this.distanceFactor(worldPos, listenerPos);
     const volume = 0.05 * distanceFactor * volumeMultiplier;
     if (volume <= 0) return;
+    if (emitIndicator) this.emitWorldSound(worldPos, 'debrisBounce');
+    if (!this.ctx || !this.noiseBuffer) return;
 
     const time = this.ctx.currentTime;
 
@@ -429,29 +426,27 @@ export class SoundSystem {
 
     noiseSource.start(time);
     noiseSource.stop(time + 0.04);
-
-    if (emitIndicator) this.emitWorldSound(worldPos, 'debrisBounce');
   }
 
   playDoorOpen(worldPos: Vector2, listenerPos: Vector2, emitIndicator: boolean = true) {
-    if (!this.ctx) return;
     const distanceFactor = this.distanceFactor(worldPos, listenerPos);
     const volume = 0.2 * distanceFactor;
     if (volume <= 0) return;
+    if (emitIndicator) this.emitWorldSound(worldPos, 'doorOpen');
+    if (!this.ctx) return;
 
     const time = this.ctx.currentTime;
     this.createClick(time, 1500, volume);
     this.createClick(time + 0.05, 1200, volume * 0.8);
-
-    if (emitIndicator) this.emitWorldSound(worldPos, 'doorOpen');
   }
 
   playDoorSlam(worldPos: Vector2, listenerPos: Vector2, velocity: number = 1.0, emitIndicator: boolean = true) {
-    if (!this.ctx || !this.noiseBuffer) return;
     const distanceFactor = this.distanceFactor(worldPos, listenerPos);
     const velocityFactor = Math.min(1.0, Math.max(0.2, Math.abs(velocity) / 4.0));
     const volume = 0.4 * distanceFactor * velocityFactor;
     if (volume <= 0) return;
+    if (emitIndicator) this.emitWorldSound(worldPos, 'doorSlam');
+    if (!this.ctx || !this.noiseBuffer) return;
 
     const time = this.ctx.currentTime;
 
@@ -487,15 +482,14 @@ export class SoundSystem {
 
     noiseSource.start(time);
     noiseSource.stop(time + 0.05);
-
-    if (emitIndicator) this.emitWorldSound(worldPos, 'doorSlam');
   }
 
   playGlassCrack(worldPos: Vector2, listenerPos: Vector2, emitIndicator: boolean = true) {
-    if (!this.ctx || !this.noiseBuffer) return;
     const distanceFactor = this.distanceFactor(worldPos, listenerPos);
     const volume = 0.3 * distanceFactor;
     if (volume <= 0) return;
+    if (emitIndicator) this.emitWorldSound(worldPos, 'glassCrack');
+    if (!this.ctx || !this.noiseBuffer) return;
 
     const time = this.ctx.currentTime;
 
@@ -530,15 +524,14 @@ export class SoundSystem {
 
     noiseSource.start(time);
     noiseSource.stop(time + 0.08);
-
-    if (emitIndicator) this.emitWorldSound(worldPos, 'glassCrack');
   }
 
   playGlassShatter(worldPos: Vector2, listenerPos: Vector2, emitIndicator: boolean = true) {
-    if (!this.ctx || !this.noiseBuffer) return;
     const distanceFactor = this.distanceFactor(worldPos, listenerPos);
     const volume = 0.5 * distanceFactor;
     if (volume <= 0) return;
+    if (emitIndicator) this.emitWorldSound(worldPos, 'glassShatter');
+    if (!this.ctx || !this.noiseBuffer) return;
 
     const time = this.ctx.currentTime;
 
@@ -577,8 +570,6 @@ export class SoundSystem {
       osc.start(time + noteDelay);
       osc.stop(time + noteDelay + 0.1);
     }
-
-    if (emitIndicator) this.emitWorldSound(worldPos, 'glassShatter');
   }
 
   playGlassBounce(
@@ -587,10 +578,11 @@ export class SoundSystem {
     volumeMultiplier: number = 1,
     emitIndicator: boolean = true
   ) {
-    if (!this.ctx || !this.noiseBuffer) return;
     const distanceFactor = this.distanceFactor(worldPos, listenerPos);
     const volume = 0.05 * distanceFactor * volumeMultiplier;
     if (volume <= 0) return;
+    if (emitIndicator) this.emitWorldSound(worldPos, 'glassBounce');
+    if (!this.ctx || !this.noiseBuffer) return;
 
     const time = this.ctx.currentTime;
 
@@ -607,15 +599,14 @@ export class SoundSystem {
 
     osc.start(time);
     osc.stop(time + 0.03);
-
-    if (emitIndicator) this.emitWorldSound(worldPos, 'glassBounce');
   }
 
   playWallHit(worldPos: Vector2, listenerPos: Vector2, emitIndicator: boolean = true) {
-    if (!this.ctx || !this.noiseBuffer) return;
     const distanceFactor = this.distanceFactor(worldPos, listenerPos);
     const volume = 0.25 * distanceFactor;
     if (volume <= 0) return;
+    if (emitIndicator) this.emitWorldSound(worldPos, 'wallHit');
+    if (!this.ctx || !this.noiseBuffer) return;
 
     const time = this.ctx.currentTime;
 
@@ -650,15 +641,14 @@ export class SoundSystem {
 
     noiseSource.start(time);
     noiseSource.stop(time + 0.08);
-
-    if (emitIndicator) this.emitWorldSound(worldPos, 'wallHit');
   }
 
   playFleshImpact(worldPos: Vector2, listenerPos: Vector2, emitIndicator: boolean = true) {
-    if (!this.ctx || !this.noiseBuffer) return;
     const distanceFactor = this.distanceFactor(worldPos, listenerPos);
     const volume = 0.35 * distanceFactor;
     if (volume <= 0) return;
+    if (emitIndicator) this.emitWorldSound(worldPos, 'fleshImpact');
+    if (!this.ctx || !this.noiseBuffer) return;
 
     const time = this.ctx.currentTime;
 
@@ -694,8 +684,6 @@ export class SoundSystem {
 
     noiseSource.start(time);
     noiseSource.stop(time + 0.09);
-
-    if (emitIndicator) this.emitWorldSound(worldPos, 'fleshImpact');
   }
 
   private playNoiseBurst(

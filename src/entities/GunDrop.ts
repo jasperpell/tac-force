@@ -1,9 +1,10 @@
+import { canReach } from '../engine/Clearance';
 import { drawInteractTooltip } from '../engine/InteractTooltip';
 import { Vector2 } from '../engine/Vector2';
 import type { LineSegment } from '../engine/Raycaster';
 import type { Player } from './Player';
 import type { LargeCabinet } from './LargeCabinet';
-import { isPointInFOV } from './Cash';
+import { isPointInFOV } from '../engine/Vision';
 import type { LoadedWeapon } from '../assets/3d-models/WeaponRegistry';
 
 // A dropped gun, left behind by a dead enemy. Static pickup — no physics.
@@ -19,6 +20,14 @@ export class GunDrop {
     this.rotation = rotation;
   }
 
+  get ammoAmount(): number {
+    return this.weapon.config.stats.magSize * 2;
+  }
+
+  get ammoType(): string {
+    return this.weapon.config.id === 'pistol' ? 'pistol' : 'rifle';
+  }
+
   update(
     player: Player,
     walls: LineSegment[],
@@ -28,7 +37,7 @@ export class GunDrop {
     const isWithinPickupRange = dist - player.radius <= 24;
 
     if (isWithinPickupRange) {
-      this.isPlayerNearby = isPointInFOV(player, this.pos, walls, largeCabinets);
+      this.isPlayerNearby = isPointInFOV(player, this.pos, walls, largeCabinets) && canReach(player.pos, this.pos, walls, largeCabinets);
     } else {
       this.isPlayerNearby = false;
     }

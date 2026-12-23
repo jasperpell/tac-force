@@ -1,10 +1,11 @@
+import { canReach } from '../engine/Clearance';
 import { drawInteractTooltip } from '../engine/InteractTooltip';
 import { Vector2 } from '../engine/Vector2';
 import type { LineSegment } from '../engine/Raycaster';
 import type { Player } from './Player';
 import type { LargeCabinet } from './LargeCabinet';
 import type { SmallCabinet } from './SmallCabinet';
-import { isPointInFOV } from './Cash';
+import { isPointInFOV } from '../engine/Vision';
 
 export class Medkit {
   pos: Vector2;
@@ -42,7 +43,7 @@ export class Medkit {
     const dist = this.pos.dist(player.pos);
     const isWithinPickupRange = dist - player.radius <= 24;
     if (isWithinPickupRange) {
-      this.isPlayerNearby = isPointInFOV(player, this.pos, walls, largeCabinets);
+      this.isPlayerNearby = isPointInFOV(player, this.pos, walls, largeCabinets) && canReach(player.pos, this.pos, walls, largeCabinets);
     } else {
       this.isPlayerNearby = false;
     }

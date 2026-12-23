@@ -2,6 +2,11 @@ import { Raycaster } from './Raycaster';
 import type { LineSegment } from './Raycaster';
 import type { Vector2 } from './Vector2';
 
+/** Floating-point rounding at 60 Hz must not turn a six-tick cooldown into seven. */
+export function canFire(time: number, lastShot: number, interval: number): boolean {
+  return time - lastShot + 1e-9 >= interval;
+}
+
 interface ShotTarget {
   pos: Vector2;
   radius: number;

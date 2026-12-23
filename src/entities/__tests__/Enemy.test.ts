@@ -13,9 +13,9 @@ import { Player } from '../Player';
 import { Vector2 } from '../../engine/Vector2';
 
 describe('Enemy', () => {
-  it('raises visual suspicion even while gunshotAlertTimer is active', () => {
+  it('raises visual suspicion during the gunshot investigation', () => {
     const enemy = new Enemy(100, 100);
-    enemy.playerAngle = 0;
+    enemy.gunAngle = enemy.baseGunAngle = enemy.playerAngle = 0;
     enemy.dir = new Vector2(1, 0);
 
     const player = new Player(160, 100);
@@ -26,15 +26,95 @@ describe('Enemy', () => {
     expect(enemy.suspicionMeter).toBeGreaterThan(initialSuspicion);
   });
 
-  it('calls onEngaged only when transitioning into engaged state', () => {
-    let engagedCount = 0;
-    const enemy = new Enemy(100, 100, () => engagedCount++);
-    enemy.alertToGunshot(new Vector2(120, 100), 0.5);
-    expect(engagedCount).toBe(0);
-    enemy.alertToGunshot(new Vector2(120, 100), 0.5);
-    expect(engagedCount).toBe(1);
-    enemy.alertToGunshot(new Vector2(120, 100), 0.5);
-    expect(engagedCount).toBe(1);
+  it('investigates loud noises through a wall without spotting or firing', () => {
+    const spotted = vi.fn();
+    const shoot = vi.fn();
+    const enemy = new Enemy(100, 100, spotted, 'assault_rifle');
+    enemy.gunAngle = enemy.baseGunAngle = enemy.playerAngle = 0;
+    enemy.dir = new Vector2(1, 0);
+    const player = new Player(160, 100);
+    const wall = { p1: new Vector2(130, 40), p2: new Vector2(130, 160) };
+    enemy.alertToGunshot(player.pos);
+    enemy.alertToGunshot(player.pos);
+    enemy.alertTo(player.pos, 0.5);
+    for (let i = 0; i < 60; i++) enemy.update(1 / 60, [wall], player, [], i / 60, shoot);
+    expect(enemy.awarenessState).toBe('investigating');
+    expect(enemy.pos.x).toBeGreaterThan(100);
+    expect(spotted).not.toHaveBeenCalled();
+    expect(shoot).not.toHaveBeenCalled();
+
+    // Glass lets the guard confirm the target. Sustained sight only counts once.
+    for (let i = 0; i < 20; i++) enemy.update(1 / 60, [{ ...wall, isWindow: true }], player, [], 1 + i / 60, shoot);
+    expect(enemy.awarenessState).toBe('engaged');
+    expect(spotted).toHaveBeenCalledTimes(1);
+    expect(shoot).toHaveBeenCalled();
+  });
+
+  it('must physically turn toward a sound behind it to see the player', () => {
+    const spotted = vi.fn();
+    const shoot = vi.fn();
+    const enemy = new Enemy(100, 100, spotted, 'assault_rifle');
+    enemy.gunAngle = enemy.baseGunAngle = enemy.playerAngle = 0;
+    enemy.dir = new Vector2(1, 0);
+    const player = new Player(40, 100);
+    enemy.alertToGunshot(player.pos, 1);
+    enemy.update(1 / 60, [], player, [], 0, shoot);
+    expect(enemy.dir.x).toBeGreaterThan(0.9);
+    expect(spotted).not.toHaveBeenCalled();
+    expect(shoot).not.toHaveBeenCalled();
+    for (let i = 1; i < 60; i++) enemy.update(1 / 60, [], player, [], i / 60, shoot);
+    expect(spotted).toHaveBeenCalledTimes(1);
+  });
+
+  it('waits for the gun to turn before opening fire on a peripheral target', () => {
+    const enemy = new Enemy(100, 100, undefined, 'assault_rifle');
+    enemy.gunAngle = enemy.baseGunAngle = enemy.playerAngle = 0;
+    enemy.dir = new Vector2(1, 0);
+    const player = new Player(140, 160);
+    const shoot = vi.fn();
+    enemy.alertToGunshot(player.pos, 1);
+    enemy.update(1 / 60, [], player, [], 0, shoot);
+    expect(enemy.awarenessState).toBe('engaged');
+    expect(shoot).not.toHaveBeenCalled();
+    for (let i = 1; i < 12; i++) enemy.update(1 / 60, [], player, [], i / 60, shoot);
+    expect(shoot).toHaveBeenCalled();
+  });
+
+  it('tracks the last sighting instead of a silent player behind cover', () => {
+    const spotted = vi.fn();
+    const enemy = new Enemy(100, 100, spotted, 'assault_rifle');
+    enemy.gunAngle = enemy.baseGunAngle = enemy.playerAngle = 0;
+    enemy.dir = new Vector2(1, 0);
+    const player = new Player(200, 100);
+    const wall = { p1: new Vector2(150, -200), p2: new Vector2(150, 300) };
+    enemy.alertToGunshot(player.pos, 1);
+    enemy.update(1 / 60, [], player, [], 0, vi.fn());
+    expect(spotted).toHaveBeenCalledTimes(1);
+
+    player.pos.y = 250;
+    const shoot = vi.fn();
+    for (let i = 0; i < 45; i++) enemy.update(1 / 60, [wall], player, [], i / 60, shoot);
+    expect(enemy.investigateTarget).toEqual(new Vector2(200, 100));
+    expect(Math.abs(enemy.dir.y)).toBeLessThan(0.02);
+    expect(shoot).not.toHaveBeenCalled();
+    for (let i = 45; i < 110; i++) enemy.update(1 / 60, [wall], player, [], i / 60, shoot);
+    expect(enemy.awarenessState).toBe('investigating');
+    player.pos.y = 100;
+    for (let i = 0; i < 30; i++) enemy.update(1 / 60, [], player, [], 2 + i / 60, shoot);
+    expect(spotted).toHaveBeenCalledTimes(2);
+  });
+
+  it('cannot identify a hidden attacker by taking a hit or dying', () => {
+    const spotted = vi.fn();
+    const enemy = new Enemy(100, 100, spotted, 'assault_rifle');
+    enemy.gunAngle = enemy.baseGunAngle = enemy.playerAngle = 0;
+    enemy.dir = new Vector2(1, 0);
+    enemy.takeDamage(10, new Vector2(1, 0));
+    expect(enemy.awarenessState).toBe('investigating');
+    expect(enemy.investigateTarget!.x).toBeLessThan(enemy.pos.x);
+    enemy.takeDamage(100, new Vector2(1, 0));
+    expect(enemy.isDead).toBe(true);
+    expect(spotted).not.toHaveBeenCalled();
   });
 
   it('defaults to assault rifle stats', () => {

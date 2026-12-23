@@ -1,6 +1,8 @@
+import { canFire } from '../engine/Shot';
+import { resolveWallContacts } from '../engine/BodyCollision';
 import { Vector2 } from '../engine/Vector2';
 import { soundSystem } from '../engine/SoundSystem';
-import { Raycaster } from '../engine/Raycaster';
+import { barrelOffset, EXTENDED, fitBarrel } from '../engine/Barrel';
 import type { LineSegment } from '../engine/Raycaster';
 import type { Map } from '../engine/Map';
 import { eventBus } from '../engine/EventBus';
@@ -46,7 +48,7 @@ export class Player {
   playerAngle: number = 0;
   gunAngle: number = 0;
   baseGunAngle: number = 0;
-  gunPushBack: number = 0;
+  gunPose = EXTENDED;
   lastValidAimDir: Vector2 = new Vector2(1, 0);
   currentSway: number = 0;
   swayTarget: number = 0;
@@ -58,7 +60,7 @@ export class Player {
   pushingCabinetSpeedMult: number = 1.0;
   private footstepTimer: number = 0;
 
-  // Cash pick-up hand animation (front/off hand reaches for cash, tucks it into
+  // Pick-up hand animation (front/off hand reaches for an item, tucks it into
   // the body, then returns to its resting spot on the gun). The hand travels at
   // a fixed speed, so each phase's duration scales with the distance it covers.
   static readonly PICKUP_HAND_SPEED = 140; // pixels per second
@@ -69,7 +71,7 @@ export class Player {
 
   pickupAnim: {
     phase: 'toItem' | 'toBody' | 'toGun';
-    cashWorldPos: Vector2;
+    itemWorldPos: Vector2;
     phaseStartPos: Vector2;
     phaseElapsed: number;
     phaseDuration: number;
@@ -80,9 +82,9 @@ export class Player {
   doorAnim: {
     phase: 'toHandle' | 'push' | 'toGun';
     doorId: string;
+    opening: boolean;
     approachWorldPos: Vector2;
     doorHandlePos: Vector2;
-    doorFaceNormal: Vector2;
     trackedHandlePos: Vector2;
     phaseStartPos: Vector2;
     phaseElapsed: number;
@@ -106,9 +108,11 @@ export class Player {
     return angle;
   }
 
-  constructor(x: number, y: number) {
+  constructor(x: number, y: number, facing = 0) {
     this.pos = new Vector2(x, y);
-    this.dir = new Vector2(1, 0);
+    this.playerAngle = this.gunAngle = this.baseGunAngle = facing;
+    this.dir = new Vector2(Math.cos(facing), Math.sin(facing));
+    this.lastValidAimDir = this.dir.mul(200);
   }
 
   get equippedWeaponId(): WeaponId {
@@ -165,8 +169,7 @@ export class Player {
     mousePos: Vector2,
     walls: LineSegment[],
     currentAccuracyAngle: number,
-    map: Map,
-    gunCollisionWalls: LineSegment[] = walls
+    map: Map
   ) {
     if (this.isDead) return;
     this.accuracyPenalty = Math.max(0, this.accuracyPenalty - (Math.PI / 2) * dt); // Recover 90 degrees per second
@@ -229,28 +232,7 @@ export class Player {
 
     this.pushingCabinetSpeedMult = 1.0;
 
-    // Wall collision
-    for (const wall of walls) {
-      const ab = wall.p2.sub(wall.p1);
-      const abMagSq = ab.magSq();
-      if (abMagSq === 0) continue;
-      const p_a = this.pos.sub(wall.p1);
-      let t = p_a.dot(ab) / abMagSq;
-      t = Math.max(0, Math.min(1, t));
-      const closestPoint = wall.p1.add(ab.mul(t));
-
-      const distSq = this.pos.distSq(closestPoint);
-      if (distSq < this.radius * this.radius && distSq > 0) {
-        const dist = Math.sqrt(distSq);
-        const pushDist = this.radius - dist;
-        const pushDir = this.pos.sub(closestPoint).normalize();
-        this.pos = this.pos.add(pushDir.mul(pushDist));
-
-        if (wall.isDoor && wall.id) {
-          map.pushDoor(wall.id, pushDir, pushDist, closestPoint);
-        }
-      }
-    }
+    resolveWallContacts(this, walls, map);
 
     const moved = moveDir.magSq() > 0 && this.pos.distSq(movementStartPos) > 0.01;
     if (moved) {
@@ -304,21 +286,6 @@ export class Player {
     this.baseGunAngle = this.moveTowardsAngle(this.baseGunAngle, targetGunAngle, this.gunTurnSpeed * dt);
     this.baseGunAngle = this.clampAngleRelative(this.baseGunAngle, this.playerAngle, fovHalfAngle);
 
-    this.gunPushBack = 0;
-    const gunPivot = new Vector2(gunWorldX, gunWorldY);
-    const gunDir = new Vector2(Math.cos(this.baseGunAngle), Math.sin(this.baseGunAngle));
-    let minParam = gunLength;
-    for (const wall of gunCollisionWalls) {
-      const hit = Raycaster.getIntersection(gunPivot, gunDir, wall);
-      if (hit && hit.param > 0 && hit.param < minParam) {
-        minParam = hit.param;
-      }
-    }
-    const gunBuffer = 2;
-    if (minParam < gunLength + gunBuffer) {
-      this.gunPushBack = gunLength + gunBuffer - minParam;
-    }
-
     let turnDelta = this.baseGunAngle - prevBaseGunAngle;
     while (turnDelta < -Math.PI) turnDelta += Math.PI * 2;
     while (turnDelta > Math.PI) turnDelta -= Math.PI * 2;
@@ -336,21 +303,24 @@ export class Player {
     this.gunAngle = this.baseGunAngle + this.currentSway * currentAccuracyAngle;
   }
 
+  fitWeapon(obstacles: readonly LineSegment[], recoil = 0) {
+    const { config } = weaponRegistry.get(this.equippedWeaponId);
+    const pivot = gunPivotWorld(this.pos, this.playerAngle, this.adsProgress, getWeaponGrip(config));
+    const direction = new Vector2(Math.cos(this.gunAngle), Math.sin(this.gunAngle));
+    this.gunPose = fitBarrel(pivot, direction, config.render.gunLength, obstacles, recoil);
+  }
+
   getGunTipPos(): Vector2 {
     const weapon = weaponRegistry.get(this.equippedWeaponId);
     const grip = getWeaponGrip(weapon.config);
     const gunLength = weapon.config.render.gunLength;
     const gunPivot = gunPivotWorld(this.pos, this.playerAngle, this.adsProgress, grip);
-    const gunAngle = this.gunAngle;
-    return new Vector2(
-      gunPivot.x + Math.cos(gunAngle) * (gunLength - this.gunPushBack),
-      gunPivot.y + Math.sin(gunAngle) * (gunLength - this.gunPushBack)
-    );
+    return gunLocalToWorld(gunPivot, this.gunAngle, barrelOffset(this.gunPose, gunLength), 0);
   }
 
-  shoot(time: number, currentAccuracyAngle: number): boolean {
+  shoot(time: number, currentAccuracyAngle: number, obstacles: readonly LineSegment[] = []): boolean {
     if (this.isDead || this.isReloading) return false;
-    if (time - this.lastShotTime < this.fireRate) return false;
+    if (!canFire(time, this.lastShotTime, this.fireRate)) return false;
 
     const weapon = weaponRegistry.get(this.equippedWeaponId);
     const recoilMult = weapon.config.stats.recoil;
@@ -366,6 +336,7 @@ export class Player {
       this.currentSway = Math.random() * 2 - 1;
       this.gunAngle = this.baseGunAngle + this.currentSway * currentAccuracyAngle;
 
+      this.fitWeapon(obstacles);
       const isPistol = this.equippedWeaponId === 'pistol';
       soundSystem.playGunshot(this.getGunTipPos(), this.pos, false, isPistol ? 'pistol' : 'rifle');
 
@@ -435,14 +406,10 @@ export class Player {
     const grip = getWeaponGrip(weapon.config);
     const combatGrip = resolveCombatGrip(grip, this.adsProgress);
     const gunPivot = gunPivotWorld(this.pos, this.playerAngle, this.adsProgress, grip);
-    const recoiledGunPivot = new Vector2(
-      gunPivot.x + Math.cos(this.gunAngle) * -this.gunPushBack,
-      gunPivot.y + Math.sin(this.gunAngle) * -this.gunPushBack
-    );
     return gunLocalToWorld(
-      recoiledGunPivot,
+      gunPivot,
       this.gunAngle,
-      combatGrip.offHandX,
+      barrelOffset(this.gunPose, combatGrip.offHandX),
       combatGrip.offHandY
     );
   }
@@ -458,16 +425,16 @@ export class Player {
 
   // Starts the pick-up hand animation. Returns false if a pick-up is already
   // in progress (only one hand available for this).
-  startPickupAnimation(cashWorldPos: Vector2): boolean {
+  startPickupAnimation(itemWorldPos: Vector2): boolean {
     if (this.pickupAnim || this.doorAnim) return false;
 
     const handStartPos = this.getFrontHandWorldPos();
     this.pickupAnim = {
       phase: 'toItem',
-      cashWorldPos: cashWorldPos.clone(),
+      itemWorldPos: itemWorldPos.clone(),
       phaseStartPos: handStartPos,
       phaseElapsed: 0,
-      phaseDuration: this.handAnimPhaseDuration(handStartPos, cashWorldPos),
+      phaseDuration: this.handAnimPhaseDuration(handStartPos, itemWorldPos),
     };
     return true;
   }
@@ -487,9 +454,9 @@ export class Player {
         itemReached = true;
 
         anim.phase = 'toBody';
-        anim.phaseStartPos = anim.cashWorldPos;
+        anim.phaseStartPos = anim.itemWorldPos;
         anim.phaseElapsed = 0;
-        anim.phaseDuration = this.handAnimPhaseDuration(anim.cashWorldPos, this.pos);
+        anim.phaseDuration = this.handAnimPhaseDuration(anim.itemWorldPos, this.pos);
       } else if (anim.phase === 'toBody') {
         bodyReached = true;
 
@@ -506,31 +473,25 @@ export class Player {
     return { itemReached, bodyReached };
   }
 
-  isPickingUpCash(): boolean {
+  isPickingUp(): boolean {
     return this.pickupAnim !== null;
   }
 
   startDoorAnimation(
     doorId: string,
+    opening: boolean,
     approachWorldPos: Vector2,
     doorHandlePos: Vector2
   ): boolean {
     if (this.doorAnim || this.pickupAnim) return false;
 
     const handStartPos = this.getFrontHandWorldPos();
-    let faceNormal = approachWorldPos.sub(doorHandlePos);
-    if (faceNormal.magSq() > 0.001) {
-      faceNormal = faceNormal.normalize();
-    } else {
-      faceNormal = new Vector2(1, 0);
-    }
-
     this.doorAnim = {
       phase: 'toHandle',
       doorId,
-      approachWorldPos: approachWorldPos.clone(),
-      doorHandlePos: doorHandlePos.clone(),
-      doorFaceNormal: faceNormal,
+      opening,
+      approachWorldPos,
+      doorHandlePos,
       trackedHandlePos: approachWorldPos.clone(),
       phaseStartPos: handStartPos,
       phaseElapsed: 0,
@@ -539,43 +500,38 @@ export class Player {
     return true;
   }
 
-  updateDoorAnimation(dt: number, map: Map): { handleReached: boolean } {
+  /** Returns true only on the frame when the hand operates the latch. */
+  updateDoorAnimation(dt: number, handle: Vector2 | null, approach: Vector2 | null): boolean {
     const anim = this.doorAnim;
-    if (!anim) return { handleReached: false };
-
-    let handleReached = false;
-
-    if (anim.phase === 'push') {
-      anim.phaseElapsed += dt;
-      const handlePos = map.getDoorHandleWorldPos(anim.doorId);
-      if (handlePos) anim.trackedHandlePos = handlePos;
-
-      if (anim.phaseElapsed >= Player.DOOR_PUSH_DURATION) {
-        const gunHandPos = this.getFrontHandWorldPos();
-        anim.phase = 'toGun';
-        anim.phaseStartPos = anim.trackedHandlePos.clone();
-        anim.phaseElapsed = 0;
-        anim.phaseDuration = this.handAnimPhaseDuration(anim.trackedHandlePos, gunHandPos, Player.DOOR_APPROACH_SPEED);
+    if (!anim) return false;
+    anim.phaseElapsed += dt;
+    if (anim.phase === 'toHandle') {
+      if (!handle || !approach) {
+        this.doorAnim = null;
+        return false;
       }
-    } else {
-      anim.phaseElapsed += dt;
-
-      if (anim.phaseElapsed >= anim.phaseDuration) {
-        if (anim.phase === 'toHandle') {
-          handleReached = true;
-
-          const handlePos = map.getDoorHandleWorldPos(anim.doorId);
-          anim.trackedHandlePos = handlePos ?? anim.approachWorldPos.clone();
-          anim.phase = 'push';
-          anim.phaseStartPos = anim.trackedHandlePos.clone();
-          anim.phaseElapsed = 0;
-        } else {
-          this.doorAnim = null;
-        }
-      }
+      anim.doorHandlePos = handle;
+      anim.approachWorldPos = approach;
+      if (anim.phaseElapsed < anim.phaseDuration) return false;
+      anim.trackedHandlePos = handle;
+      anim.phase = 'push';
+      anim.phaseElapsed = 0;
+      return true;
     }
-
-    return { handleReached };
+    if (anim.phase === 'push') {
+      if (handle) anim.trackedHandlePos = handle;
+      if (!handle || anim.phaseElapsed >= Player.DOOR_PUSH_DURATION) {
+        anim.phase = 'toGun';
+        anim.phaseStartPos = anim.trackedHandlePos;
+        anim.phaseElapsed = 0;
+        anim.phaseDuration = this.handAnimPhaseDuration(
+          anim.phaseStartPos, this.getFrontHandWorldPos(), Player.DOOR_APPROACH_SPEED,
+        );
+      }
+    } else if (anim.phaseElapsed >= anim.phaseDuration) {
+      this.doorAnim = null;
+    }
+    return false;
   }
 
   isOpeningDoor(): boolean {
@@ -592,8 +548,8 @@ export class Player {
       const t = Math.min(1, anim.phaseElapsed / anim.phaseDuration);
       let pos = lerp(anim.phaseStartPos, anim.approachWorldPos, t);
 
-      const pastDoor =
-        pos.sub(anim.doorHandlePos).dot(anim.doorFaceNormal) < 0;
+      const normal = anim.approachWorldPos.sub(anim.doorHandlePos);
+      const pastDoor = pos.sub(anim.doorHandlePos).dot(normal) < 0;
       if (pastDoor) {
         pos = anim.approachWorldPos.clone();
       }
@@ -624,7 +580,7 @@ export class Player {
     const t = ease(Math.min(1, anim.phaseElapsed / anim.phaseDuration));
 
     if (anim.phase === 'toItem') {
-      return lerp(anim.phaseStartPos, anim.cashWorldPos, t);
+      return lerp(anim.phaseStartPos, anim.itemWorldPos, t);
     } else if (anim.phase === 'toBody') {
       return lerp(anim.phaseStartPos, this.pos, t);
     } else {

@@ -1,4 +1,5 @@
 import { Vector2 } from '../engine/Vector2';
+import { WALL_PADDING } from '../engine/Placement';
 import type { LineSegment } from '../engine/Raycaster';
 import type { CabinetCollider } from './LargeCabinet';
 
@@ -81,7 +82,7 @@ export class SmallCabinet {
 
   resolveWalls(walls: LineSegment[]) {
     // Cabinet vs Walls (AABB vs Axis-Aligned LineSegment)
-    const thickness = 2; // match typical wall thickness buffer
+    const thickness = WALL_PADDING;
     for (const wall of walls) {
       const minX = Math.min(wall.p1.x, wall.p2.x) - thickness;
       const maxX = Math.max(wall.p1.x, wall.p2.x) + thickness;

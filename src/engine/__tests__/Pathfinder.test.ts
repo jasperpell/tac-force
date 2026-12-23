@@ -67,6 +67,50 @@ describe('Pathfinder', () => {
     expect(path).toEqual([]);
   });
 
+  it.each(['wall', 'window'])('routes around a %s reduced to short fragments and bullet holes', kind => {
+    const map = makeMapStub();
+    const wall = (start: number, end: number): LineSegment => ({
+      p1: new Vector2(40, start), p2: new Vector2(40, end), isWindow: kind === 'window',
+    });
+    const fragments = [wall(0, 9), wall(19, 11), wall(21, 29), wall(40, 31)];
+    const start = new Vector2(20, 20);
+    const goal = new Vector2(60, 20);
+    const detour = Pathfinder.findPath(start, goal, map, fragments);
+    expect(detour).toEqual([new Vector2(20, 60), new Vector2(60, 60), goal]);
+    expect(Pathfinder.findPath(goal, start, map, [...fragments, wall(40, 240)])).toEqual([]);
+    expect(Pathfinder.findPath(start, goal, map, [fragments[0], fragments[3]])).toEqual([goal]);
+  });
+
+  it('checks the moving body against both sides of a breach, including angled chips', () => {
+    const map = makeMapStub();
+    const start = new Vector2(20, 20);
+    const goal = new Vector2(20, 60);
+    const fragments = [
+      { p1: new Vector2(0, 40), p2: new Vector2(10, 40) },
+      { p1: new Vector2(240, 40), p2: new Vector2(30, 40) },
+    ];
+    // Exact tangency is allowed by the guard's circle/segment collision response.
+    expect(Pathfinder.findPath(start, goal, map, fragments, [], 10)).toEqual([goal]);
+    expect(Pathfinder.findPath(start, goal, map, fragments, [], 10.01)).toEqual([]);
+    fragments.push({ p1: new Vector2(10, 40), p2: new Vector2(11, 42) });
+    expect(Pathfinder.findPath(start, goal, map, fragments)).toEqual([]);
+    expect(Pathfinder.findPath(goal, start, map, fragments, [], 8)).toEqual([start]);
+  });
+
+  it('counts a shared seam, corner or chipped vertex only once, in either direction', () => {
+    const from = new Vector2(0, 40);
+    const to = new Vector2(120, 40);
+    const walls: LineSegment[] = [
+      { p1: new Vector2(40, 0), p2: new Vector2(40, 40), id: 'one' },
+      { p1: new Vector2(40, 40), p2: new Vector2(40, 80), id: 'two' },
+      { p1: new Vector2(40, 40), p2: new Vector2(42, 41), isDoor: true },
+    ];
+    expect(Pathfinder.countObstructingWalls(from, to, walls)).toBe(1);
+    expect(Pathfinder.countObstructingWalls(to, from, walls)).toBe(1);
+    walls.push({ p1: new Vector2(80, 20), p2: new Vector2(80, 60) });
+    expect(Pathfinder.countObstructingWalls(from, to, walls.reverse())).toBe(2);
+  });
+
   it('counts solid walls and ignores windows in countObstructingWalls', () => {
     const walls: LineSegment[] = [
       { p1: new Vector2(40, 0), p2: new Vector2(40, 40), id: 'solid' },

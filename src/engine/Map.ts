@@ -1,51 +1,55 @@
 import type { LineSegment } from './Raycaster';
 import { Raycaster, dentSegmentList } from './Raycaster';
+import { wallContact } from './BodyCollision';
 import type { SmallCabinetData, LargeCabinetData, Room, PlayBounds } from './MapGenerator';
 import { MapGenerator } from './MapGenerator';
 import { Vector2 } from './Vector2';
 import { soundSystem } from './SoundSystem';
-import { isPointInFOV } from '../entities/Cash';
+
+import { isPointInFOV } from './Vision';
 import type { Player } from '../entities/Player';
 import type { LargeCabinet } from '../entities/LargeCabinet';
 import { INTERACT_PROXIMITY_FADE_TILES } from './InteractTooltip';
 
+import { canReach } from './Clearance';
+
+const DOOR_DRAG = 5;
+const OPEN_ANGLE = 85 * Math.PI / 180;
+const LATCH_OVERSHOOT = 0.2;
+
+// The handle stays aligned to the entire leaf, even if its last fragment is a small dent.
+export function doorAxis(seg: LineSegment): Vector2 {
+  return seg.p2.sub(seg.doorHinge ?? seg.p1).normalize();
+}
+
 export function getDoorHandlePos(seg: LineSegment): Vector2 {
-  const dx = seg.p2.x - seg.p1.x;
-  const dy = seg.p2.y - seg.p1.y;
-  const len = Math.sqrt(dx * dx + dy * dy);
-  if (len === 0) return seg.p2.clone();
-
-  const dirX = dx / len;
-  const dirY = dy / len;
-  const offset = 4;
-
-  return new Vector2(seg.p2.x - dirX * offset, seg.p2.y - dirY * offset);
+  return seg.p2.sub(doorAxis(seg).mul(4));
 }
 
 export function getDoorApproachPos(seg: LineSegment, fromPos: Vector2, standOff: number = 4): Vector2 {
   const handlePos = getDoorHandlePos(seg);
-  const dx = seg.p2.x - seg.p1.x;
-  const dy = seg.p2.y - seg.p1.y;
-  const nx = -dy;
-  const ny = dx;
-  const toFrom = fromPos.sub(handlePos);
-  const sign = toFrom.x * nx + toFrom.y * ny >= 0 ? 1 : -1;
-  const len = Math.sqrt(nx * nx + ny * ny);
-  if (len === 0) return handlePos;
-
-  return new Vector2(
-    handlePos.x + (nx / len) * sign * standOff,
-    handlePos.y + (ny / len) * sign * standOff
-  );
+  const axis = doorAxis(seg);
+  const normal = new Vector2(-axis.y, axis.x);
+  const sign = fromPos.sub(handlePos).dot(normal) >= 0 ? 1 : -1;
+  return handlePos.add(normal.mul(standOff * sign));
 }
 
-export type DamagedSpot = {
-  id?: string;
-  rootId?: string;
+interface DamagedSpot {
+  surface: string | LineSegment;
+  // A door stores hits in its closed position, just like the source geometry.
   pos: Vector2;
-  segDist: number;
-  damage: number;
-};
+}
+
+export interface DetachedChunk {
+  p1: Vector2;
+  p2: Vector2;
+  isDoor: boolean;
+  hasHandle?: boolean;
+}
+
+function rotateAround(point: Vector2, hinge: Vector2, angle: number): Vector2 {
+  return angle === 0 ? point : hinge.add(point.sub(hinge).rotate(angle));
+}
 
 export class Map {
   public tileSize = 40;
@@ -57,6 +61,8 @@ export class Map {
   public rooms: Room[] = [];
   public playBounds: PlayBounds;
 
+  public doorTooltipPositions: Vector2[] = [];
+  public doorProximityPositions: Vector2[] = [];
   private allSegments: LineSegment[] = [];
   private segmentsDirty: boolean = true;
   private cachedSegments: LineSegment[] | null = null;
@@ -70,12 +76,11 @@ export class Map {
   public doorMaxSwing: Record<string, number> = {};
   public doorHinges: Record<string, Vector2> = {};
   public doorIsBroken: Record<string, boolean> = {};
-  public damagedSpots: DamagedSpot[] = [];
-  public doorTooltipPositions: Vector2[] = [];
-  public doorProximityPositions: Vector2[] = [];
+  private doorAxes: Record<string, Vector2> = {};
+  private damagedSpots: DamagedSpot[] = [];
 
-  constructor(width: number, height: number) {
-    const data = MapGenerator.generate(width, height, this.tileSize);
+  constructor(width: number, height: number, random = Math.random) {
+    const data = MapGenerator.generate(width, height, this.tileSize, random);
     this.width = data.width;
     this.height = data.height;
     
@@ -98,6 +103,8 @@ export class Map {
         this.doorCurrentAngles[doorId] = 0;
         this.doorAngularVelocity[doorId] = 0;
         this.doorHinges[doorId] = seg.p1.clone();
+        seg.doorHinge = this.doorHinges[doorId];
+        this.doorAxes[doorId] = doorAxis(seg);
       }
     }
   }
@@ -120,19 +127,8 @@ export class Map {
       return false;
     }
 
-    const pos = new Vector2(x, y);
     for (const wall of this.getSegments()) {
-      const ab = wall.p2.sub(wall.p1);
-      const abMagSq = ab.magSq();
-      if (abMagSq === 0) continue;
-      const p_a = pos.sub(wall.p1);
-      let t = p_a.dot(ab) / abMagSq;
-      t = Math.max(0, Math.min(1, t));
-      const closestPoint = wall.p1.add(ab.mul(t));
-
-      if (pos.distSq(closestPoint) < radius * radius) {
-        return false;
-      }
+      if (wallContact(x, y, radius, wall)) return false;
     }
 
     for (const cab of cabinets) {
@@ -157,27 +153,22 @@ export class Map {
 
   public update(dt: number, playerPos: Vector2) {
     let anyDoorAngleChanged = false;
+    const dragFactor = Math.exp(-DOOR_DRAG * dt);
 
     for (const id in this.doorCurrentAngles) {
-      if (this.doorAngularVelocity[id] === undefined) {
-        this.doorAngularVelocity[id] = 0;
-      }
-
       const prevV = this.doorAngularVelocity[id];
+      if (!prevV) continue;
       const prevAngle = this.doorCurrentAngles[id];
-      let v = prevV;
       let current = prevAngle;
 
-      // Friction
-      v -= v * 5 * dt;
-
-      let newCurrent = current + v * dt;
+      // Integrate angular drag exactly. A free impulse v0 travels v0 / drag
+      // radians, independent of the simulation timestep.
+      let v = prevV * dragFactor;
+      let newCurrent = current + (prevV - v) / DOOR_DRAG;
 
       // Skip wall collision checks for stationary doors
       if (Math.abs(v) <= 0.001 && Math.abs(newCurrent - prevAngle) <= 0.0001) {
-        if (prevV !== 0) {
-          this.doorAngularVelocity[id] = 0;
-        }
+        this.doorAngularVelocity[id] = 0;
         continue;
       }
 
@@ -201,9 +192,9 @@ export class Map {
             const isHingeP2 = wall.p2.distSq(hinge) < 0.1;
 
             if (isHingeP1 || isHingeP2) {
-              const dx = seg.p2.x - seg.p1.x;
-              const dy = seg.p2.y - seg.p1.y;
-              const baseAngle = Math.atan2(dy, dx);
+              // A chip changes the panel's outline, never its hinge axis.
+              const axis = this.doorAxes[id];
+              const baseAngle = Math.atan2(axis.y, axis.x);
 
               const wx = isHingeP1 ? wall.p2.x - wall.p1.x : wall.p1.x - wall.p2.x;
               const wy = isHingeP1 ? wall.p2.y - wall.p1.y : wall.p1.y - wall.p2.y;
@@ -231,20 +222,8 @@ export class Map {
               }
             } else {
               // Standard raycast for walls not sharing hinge
-              const cosA = Math.cos(newCurrent);
-              const sinA = Math.sin(newCurrent);
-
-              const p1Rel = seg.p1.sub(hinge);
-              const p1Rot = new Vector2(
-                hinge.x + (p1Rel.x * cosA - p1Rel.y * sinA),
-                hinge.y + (p1Rel.x * sinA + p1Rel.y * cosA)
-              );
-
-              const p2Rel = seg.p2.sub(hinge);
-              const p2Rot = new Vector2(
-                hinge.x + (p2Rel.x * cosA - p2Rel.y * sinA),
-                hinge.y + (p2Rel.x * sinA + p2Rel.y * cosA)
-              );
+              const p1Rot = rotateAround(seg.p1, hinge, newCurrent);
+              const p2Rot = rotateAround(seg.p2, hinge, newCurrent);
 
               const doorSubDir = p2Rot.sub(p1Rot);
               const hit = Raycaster.getIntersection(p1Rot, doorSubDir, wall);
@@ -317,29 +296,11 @@ export class Map {
       }
       return true;
     }).map(seg => {
-      if (seg.isDoor) {
-        const doorId = seg.doorId || seg.id;
-        if (doorId && this.doorHinges[doorId]) {
-          const currentAngle = this.doorCurrentAngles[doorId] || 0;
-          if (Math.abs(currentAngle) > 0.001) {
-            const hinge = this.doorHinges[doorId];
-            const cosA = Math.cos(currentAngle);
-            const sinA = Math.sin(currentAngle);
-            
-            const rotatePoint = (p: Vector2) => {
-              const dx = p.x - hinge.x;
-              const dy = p.y - hinge.y;
-              const nx = dx * cosA - dy * sinA;
-              const ny = dx * sinA + dy * cosA;
-              return new Vector2(hinge.x + nx, hinge.y + ny);
-            };
-
-            return {
-              ...seg,
-              p1: rotatePoint(seg.p1),
-              p2: rotatePoint(seg.p2)
-            };
-          }
+      if (seg.doorId) {
+        const angle = this.getDoorAngle(seg.doorId);
+        const hinge = this.doorHinges[seg.doorId];
+        if (hinge && angle !== 0) {
+          return { ...seg, p1: rotateAround(seg.p1, hinge, angle), p2: rotateAround(seg.p2, hinge, angle) };
         }
       }
       return seg;
@@ -424,105 +385,71 @@ export class Map {
     hitPos: Vector2,
     bulletDir: Vector2,
     spotRadius: number = 15
-  ): { punctured: boolean; detachedChunks: { p1: Vector2; p2: Vector2; isDoor: boolean; hasHandle?: boolean }[] } {
-    const segId = seg.id;
-    const rootId = segId ? segId.match(/^(seg_\d+)/)?.[1] || segId : undefined;
-    const segDist = hitPos.dist(seg.p1);
-
-    const spotIdx = this.damagedSpots.findIndex(spot => {
-      if (hitPos.dist(spot.pos) <= spotRadius) return true;
-      if (segId && spot.id && (segId === spot.id || (rootId && spot.rootId && rootId === spot.rootId))) {
-        if (Math.abs(segDist - spot.segDist) <= spotRadius) return true;
-      }
-      return false;
-    });
+  ): { punctured: boolean; detachedChunks: DetachedChunk[] } {
+    const surface = seg.doorId ?? seg.id?.match(/^seg_\d+/)?.[0] ?? seg.id ?? seg;
+    const pos = this.toClosedPosition(seg, hitPos);
+    const spotIdx = this.damagedSpots.findIndex(spot =>
+      spot.surface === surface && pos.distSq(spot.pos) <= spotRadius * spotRadius);
 
     if (spotIdx !== -1) {
       this.damagedSpots.splice(spotIdx, 1);
-      const res = this.breakWallChunk(seg, hitPos, 2);
-      if ((seg.isDoor || seg.isBrokenDoor) && (rootId || segId)) {
-        this.doorIsBroken[rootId || segId!] = true;
-      }
-      return { punctured: true, detachedChunks: res.detachedChunks };
-    } else {
-      this.damagedSpots.push({
-        id: segId,
-        rootId,
-        pos: hitPos.clone(),
-        segDist,
-        damage: 0.5
-      });
-      this.dentWallChunk(seg, hitPos, bulletDir, 1, 1);
-      return { punctured: false, detachedChunks: [] };
+      return { punctured: true, ...this.breakWallChunk(seg, hitPos, 2) };
     }
+    this.damagedSpots.push({ surface, pos: pos.clone() });
+    this.dentWallChunk(seg, hitPos, bulletDir, 1, 1);
+    return { punctured: false, detachedChunks: [] };
   }
 
-  public breakWallChunk(seg: LineSegment, hitPos: Vector2, chunkSize: number = 15): { detachedChunks: { p1: Vector2, p2: Vector2, isDoor: boolean, hasHandle?: boolean }[] } {
-    const isDoor = seg.isDoor || false;
-    const doorId = seg.doorId || seg.id;
+  private toClosedPosition(seg: LineSegment, point: Vector2): Vector2 {
+    if (!seg.doorId) return point;
+    return rotateAround(point, this.doorHinges[seg.doorId], -this.getDoorAngle(seg.doorId));
+  }
 
-    if (isDoor && doorId && this.doorHinges[doorId]) {
-      const hinge = this.doorHinges[doorId];
-      const doorSegments = this.allSegments.filter(s => (s.doorId || s.id) === doorId);
-      
-      const distHit = hitPos.dist(hinge);
-      const split1EndDist = distHit - chunkSize / 2;
-      const split2StartDist = distHit + chunkSize / 2;
-
-      let detachedChunks: { p1: Vector2, p2: Vector2, isDoor: boolean, hasHandle?: boolean }[] = [];
-
-      for (const s of doorSegments) {
-        const idx = this.allSegments.indexOf(s);
-        if (idx !== -1) {
-          this.allSegments.splice(idx, 1);
-        }
-
-        const d1 = s.p1.dist(hinge);
-        const d2 = s.p2.dist(hinge);
-        const sMin = Math.min(d1, d2);
-        const sMax = Math.max(d1, d2);
-
-        const dir = s.p2.sub(s.p1).mag() > 0 ? s.p2.sub(s.p1).normalize() : new Vector2(1, 0);
-
-        if (sMax <= split1EndDist) {
-          // Completely before the hole (connected to hinge) -> keep on door
-          this.allSegments.push(s);
-        } else if (sMin >= split2StartDist) {
-          // Completely beyond the hole -> broken off chunk (becomes debris)
-          detachedChunks.push({ p1: s.p1, p2: s.p2, isDoor: true, hasHandle: s.hasHandle });
-        } else {
-          // Straddles the hole -> split into hinge part & broken off part
-          const cut1Dist = Math.max(0, split1EndDist - sMin);
-          const cut2Dist = Math.min(sMax - sMin, split2StartDist - sMin);
-
-          if (cut1Dist > 1) {
-            const p1End = s.p1.add(dir.mul(cut1Dist));
-            this.allSegments.push({
-              ...s,
-              p1: s.p1,
-              p2: p1End,
-              isDoor: true,
-              isBrokenDoor: true,
-              hasHandle: false
-            });
-          }
-
-          if (cut2Dist < (sMax - sMin) - 1) {
-            const p2Start = s.p1.add(dir.mul(cut2Dist));
-            detachedChunks.push({
-              p1: p2Start,
-              p2: s.p2,
-              isDoor: true,
-              hasHandle: s.hasHandle
-            });
-          }
-        }
+  private breakDoor(doorId: string, closedHit: Vector2, chunkSize: number): DetachedChunk[] {
+    const hinge = this.doorHinges[doorId];
+    const axis = this.doorAxes[doorId];
+    const angle = this.getDoorAngle(doorId);
+    const along = (p: Vector2) => p.sub(hinge).dot(axis);
+    const start = along(closedHit) - chunkSize / 2;
+    const end = start + chunkSize;
+    const detached: DetachedChunk[] = [];
+    const retained: LineSegment[] = [];
+    for (const segment of this.allSegments) {
+      if (segment.doorId !== doorId) {
+        retained.push(segment);
+        continue;
       }
-
-      if (doorSegments.length > 0) {
-        this.markWallsDirty();
+      // Project onto the original leaf. A dent can make a segment diagonal
+      // or even point back toward the hinge.
+      const a = along(segment.p1);
+      const b = along(segment.p2);
+      const near = a <= b ? segment.p1 : segment.p2;
+      const far = a <= b ? segment.p2 : segment.p1;
+      const lo = Math.min(a, b);
+      const hi = Math.max(a, b);
+      const cut = (at: number) => near.add(far.sub(near).mul((at - lo) / (hi - lo)));
+      if (lo < start) {
+        const p2 = hi <= start ? far : cut(start);
+        retained.push({ ...segment, p1: near, p2, isBrokenDoor: true, hasHandle: false });
       }
-      return { detachedChunks };
+      if (hi > end) {
+        const p1 = lo >= end ? near : cut(end);
+        detached.push({
+          p1: rotateAround(p1, hinge, angle), p2: rotateAround(far, hinge, angle),
+          isDoor: true, hasHandle: segment.hasHandle,
+        });
+      }
+    }
+    this.allSegments = retained;
+    this.damagedSpots = this.damagedSpots.filter(spot => spot.surface !== doorId || along(spot.pos) < start);
+    this.doorIsBroken[doorId] = true;
+    this.markWallsDirty();
+    return detached;
+  }
+
+  public breakWallChunk(seg: LineSegment, hitPos: Vector2, chunkSize: number = 15): { detachedChunks: DetachedChunk[] } {
+    if (seg.doorId) {
+      return { detachedChunks: this.breakDoor(seg.doorId, this.toClosedPosition(seg, hitPos), chunkSize) };
     }
 
     // Standard wall breaking logic for non-door walls
@@ -536,7 +463,7 @@ export class Map {
     const dy = originalSeg.p2.y - originalSeg.p1.y;
     const len = Math.sqrt(dx * dx + dy * dy);
     
-    let detachedChunks: { p1: Vector2, p2: Vector2, isDoor: boolean, hasHandle?: boolean }[] = [];
+    const detachedChunks: DetachedChunk[] = [];
 
     if (len <= chunkSize) {
       // Too small to split, just destroy it
@@ -578,7 +505,7 @@ export class Map {
     return { detachedChunks };
   }
 
-  public shatterWindow(baseId: string): { p1: Vector2, p2: Vector2, isDoor: boolean, hasHandle?: boolean }[] {
+  public shatterWindow(baseId: string): DetachedChunk[] {
     const toShatter = this.allSegments.filter(s => s.id && s.id.startsWith(baseId) && s.isWindow);
     const detachedChunks = [];
     for (const seg of toShatter) {
@@ -606,7 +533,10 @@ export class Map {
   }
 
   public dentWallChunk(seg: LineSegment, hitPos: Vector2, bulletDir: Vector2, radius: number = 12, depth: number = 10) {
-    if (dentSegmentList(this.allSegments, seg, hitPos, bulletDir, radius, depth)) {
+    const original = seg.doorId ? this.allSegments.find(s => s.id === seg.id) : seg;
+    if (!original) return;
+    const dir = seg.doorId ? bulletDir.rotate(-this.getDoorAngle(seg.doorId)) : bulletDir;
+    if (dentSegmentList(this.allSegments, original, this.toClosedPosition(seg, hitPos), dir, radius, depth)) {
       this.markWallsDirty();
     }
   }
@@ -614,7 +544,7 @@ export class Map {
   isDoorClosed(doorId: string): boolean {
     const currentAngle = this.doorCurrentAngles[doorId] || 0;
     const angVel = this.doorAngularVelocity[doorId] || 0;
-    return Math.abs(currentAngle) < 0.25 && Math.abs(angVel) < 0.1;
+    return !this.doorIsBroken[doorId] && Math.abs(currentAngle) < 0.25 && Math.abs(angVel) < 0.1;
   }
 
   getDoorAngle(doorId: string): number {
@@ -626,7 +556,7 @@ export class Map {
   }
 
   getRotatedDoorSegment(doorId: string): LineSegment | null {
-    return this.getSegments().find((s) => s.isDoor && (s.doorId || s.id) === doorId) ?? null;
+    return this.getSegments().find((s) => s.isDoor && s.hasHandle !== false && (s.doorId || s.id) === doorId) ?? null;
   }
 
   getDoorHandleWorldPos(doorId: string): Vector2 | null {
@@ -635,45 +565,41 @@ export class Map {
   }
 
   interactDoorById(doorId: string, worldX: number, worldY: number): void {
-    const nearestDoorSeg = this.allSegments.find((s) => (s.doorId || s.id) === doorId);
+    const nearestDoorSeg = this.allSegments.find(s =>
+      s.isDoor && s.hasHandle !== false && (s.doorId || s.id) === doorId
+    );
     if (!nearestDoorSeg) return;
 
     const doorsToOpen = [nearestDoorSeg];
-
+    const axis = nearestDoorSeg.p2.sub(this.doorHinges[doorId] ?? nearestDoorSeg.p1);
     for (const seg of this.allSegments) {
-      if (seg.isDoor && (seg.doorId || seg.id) !== doorId && seg.p2.distSq(nearestDoorSeg.p2) < 0.01) {
-        doorsToOpen.push(seg);
-      }
+      const id = seg.doorId ?? seg.id;
+      if (!seg.isDoor || seg.hasHandle === false || !id || id === doorId) continue;
+      if (seg.p2.distSq(nearestDoorSeg.p2) >= 0.01) continue;
+      // Only collinear, opposing leaves make a double door.
+      const otherAxis = seg.p2.sub(this.doorHinges[id] ?? seg.p1);
+      if (axis.normalize().dot(otherAxis.normalize()) < -0.99) doorsToOpen.push(seg);
     }
 
-    let soundPlayed = false;
+    const opening = this.isDoorClosed(doorId);
+    if (opening) soundSystem.playDoorOpen(getDoorHandlePos(nearestDoorSeg), new Vector2(worldX, worldY));
 
     for (const doorSeg of doorsToOpen) {
       const id = doorSeg.doorId || doorSeg.id!;
       const currentAngle = this.doorCurrentAngles[id] || 0;
-      if (Math.abs(currentAngle) < 0.05 && Math.abs(this.doorAngularVelocity[id] || 0) < 0.1) {
-        const dx = doorSeg.p2.x - doorSeg.p1.x;
-        const dy = doorSeg.p2.y - doorSeg.p1.y;
-
-        const nx = -dy;
-        const ny = dx;
-
-        const px = doorSeg.p1.x - worldX;
-        const py = doorSeg.p1.y - worldY;
-
-        const dot = px * nx + py * ny;
+      if (opening) {
+        if (!this.isDoorClosed(id)) continue;
+        const hinge = this.doorHinges[id] ?? doorSeg.p1;
+        const axis = doorSeg.p2.sub(hinge);
+        const dot = (hinge.y - worldY) * axis.x - (hinge.x - worldX) * axis.y;
         const sign = dot > 0 ? 1 : -1;
 
         this.doorMaxSwing[id] = sign * (Math.PI * 0.75);
-        this.doorAngularVelocity[id] = sign * 1.5;
-
-        if (!soundPlayed) {
-          soundSystem.playDoorOpen(getDoorHandlePos(doorSeg), new Vector2(worldX, worldY));
-          soundPlayed = true;
-        }
+        this.doorAngularVelocity[id] = DOOR_DRAG * (sign * OPEN_ANGLE - currentAngle);
       } else {
-        const sign = Math.sign(currentAngle) || 1;
-        this.doorAngularVelocity[id] = (this.doorAngularVelocity[id] || 0) - sign * (Math.PI * 2.5);
+        // Reach the latch even after a strong push, or when reversing mid-swing.
+        const sign = Math.sign(currentAngle || this.doorAngularVelocity[id]);
+        this.doorAngularVelocity[id] = -DOOR_DRAG * (currentAngle + sign * LATCH_OVERSHOOT);
       }
     }
   }
@@ -725,13 +651,14 @@ export class Map {
     let nearestProximityDist = Infinity;
 
     for (const seg of this.getSegments()) {
-      if (!seg.isDoor || !(seg.doorId || seg.id)) continue;
+      if (!seg.isDoor || seg.hasHandle === false || !(seg.doorId || seg.id)) continue;
 
       const handlePos = getDoorHandlePos(seg);
       const dist = player.pos.dist(handlePos);
       if (dist > proximityRange) continue;
       if (!isPointInFOV(player, handlePos, walls, largeCabinets)) continue;
 
+      if (!canReach(player.pos, handlePos, walls, largeCabinets, seg.doorId ?? seg.id)) continue;
       if (dist < nearestProximityDist) {
         nearestProximityDist = dist;
         nearestProximityHandle = handlePos;
@@ -742,15 +669,25 @@ export class Map {
       this.doorProximityPositions.push(nearestProximityHandle);
     }
 
-    const nearest = this.findNearestDoor(player.pos.x, player.pos.y, 20);
-    if (!nearest) return;
-
-    const handlePos = getDoorHandlePos(nearest.seg);
-    if (isPointInFOV(player, handlePos, walls, largeCabinets)) {
-      this.doorTooltipPositions.push(handlePos);
-    }
+    const nearest = this.findReachableDoor(player, walls, largeCabinets);
+    if (nearest) this.doorTooltipPositions.push(getDoorHandlePos(nearest.seg));
   }
-  
+
+  findReachableDoor(player: Player, walls: LineSegment[], largeCabinets: LargeCabinet[]) {
+    let nearest: { doorId: string; seg: LineSegment; distSq: number } | null = null;
+    for (const seg of walls) {
+      const doorId = seg.doorId ?? seg.id;
+      if (!seg.isDoor || seg.hasHandle === false || !doorId) continue;
+      const handle = getDoorHandlePos(seg);
+      const distSq = player.pos.distSq(handle);
+      if (distSq > (player.radius + 24) ** 2 || (nearest && distSq >= nearest.distSq)) continue;
+      if (!isPointInFOV(player, handle, walls, largeCabinets)) continue;
+      if (!canReach(player.pos, handle, walls, largeCabinets, doorId)) continue;
+      nearest = { doorId, seg, distSq };
+    }
+    return nearest;
+  }
+
   public interact(worldX: number, worldY: number, radius: number = 150) {
     const nearest = this.findNearestDoor(worldX, worldY, radius);
     if (!nearest) return;

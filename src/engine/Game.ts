@@ -1,3 +1,5 @@
+import type { DetachedChunk } from './Map';
+import { canReach } from './Clearance';
 import { Player } from '../entities/Player';
 import { Enemy } from '../entities/Enemy';
 import { Bullet } from '../entities/Bullet';
@@ -5,7 +7,8 @@ import { Debris } from '../entities/Debris';
 import { Casing } from '../entities/Casing';
 import { Vector2 } from './Vector2';
 import { Raycaster } from './Raycaster';
-import { traceShot } from './Shot';
+import { canFire, traceShot } from './Shot';
+import { resolveWallContacts, separateBodies } from './BodyCollision';
 import type { LineSegment } from './Raycaster';
 import rifleMagazineUrl from '../assets/assault_rifle_magazine.svg';
 import rifleLoadedMagazineUrl from '../assets/assault_rifle_magazine_loaded.svg';
@@ -15,7 +18,7 @@ import { GunDrop } from '../entities/GunDrop';
 import { BloodSplatter } from '../entities/BloodSplatter';
 import { SmallCabinet } from '../entities/SmallCabinet';
 import { LargeCabinet } from '../entities/LargeCabinet';
-import { Cash, isPointInFOV } from '../entities/Cash';
+import { Cash } from '../entities/Cash';
 import { Medkit } from '../entities/Medkit';
 import { soundSystem } from './SoundSystem';
 import { Map, getDoorApproachPos, getDoorHandlePos } from './Map';
@@ -28,9 +31,11 @@ import { RenderSystem } from './RenderSystem';
 import type { ExtractionZone, FloatingText } from './RenderSystem';
 import { SoundIndicator } from './SoundIndicator';
 import { Pathfinder } from './Pathfinder';
+import { overlaps, segmentBounds } from './Placement';
 import { weaponRegistry } from '../assets/3d-models/WeaponRegistry';
 import type { WeaponId } from '../assets/3d-models/types';
-import { getWeaponGrip, gunPivotWorld } from '../assets/3d-models/gripPose';
+import { barrelOffset, fitBarrel } from './Barrel';
+import { getWeaponGrip, gunLocalToWorld, gunPivotWorld } from '../assets/3d-models/gripPose';
 
 export type RunStatus = 'playing' | 'dead' | 'extracted';
 
@@ -53,9 +58,7 @@ export class Game {
   cashes: Cash[] = [];
   medkits: Medkit[] = [];
   floatingTexts: FloatingText[] = [];
-  pendingPickupCash: Cash | null = null;
-  pendingPickupGun: GunDrop | null = null;
-  pendingPickupMedkit: Medkit | null = null;
+  private pendingPickup: { kind: 'cash'; item: Cash } | { kind: 'ammo'; item: GunDrop } | { kind: 'heal'; item: Medkit } | null = null;
   walls: LineSegment[] = [];
   map: Map;
   extractionZone: ExtractionZone;
@@ -77,6 +80,7 @@ export class Game {
   currentBaseAccuracy: number = Math.PI / 48;
 
   muzzleFlashTimer: number = 0;
+  muzzleFlashPos = new Vector2(0, 0);
   visualRecoil: number = 0;
   cameraShake: number = 0;
   hitmarkerTimer: number = 0;
@@ -99,9 +103,6 @@ export class Game {
   private startGeneration = 0;
   private simulationTime = 0;
   private deathDelayTimer = 0;
-  private hasSnappedCamera = false;
-  private wasMouseDown = false;
-
   constructor(canvas: HTMLCanvasElement, options: GameOptions = {}) {
     this.canvas = canvas;
     this.floor = options.floor ?? 1;
@@ -110,7 +111,9 @@ export class Game {
     this.map = new Map(32, 32);
     this.player = new Player(
       this.map.spawnRoom.centerX * this.map.tileSize,
-      this.map.spawnRoom.centerY * this.map.tileSize
+      this.map.spawnRoom.centerY * this.map.tileSize,
+      // Spawn edges are ordered top, right, bottom, left. Look into the building.
+      [Math.PI / 2, Math.PI, -Math.PI / 2, 0][this.map.spawnEdge]
     );
     this.snapCameraToPlayer();
 
@@ -147,12 +150,23 @@ export class Game {
       const halfH = Math.max(cab.h / 2 - cabinetCashMargin, 0);
 
       for (let i = 0; i < cashCount; i++) {
-        const cashX = cab.pos.x + (Math.random() * 2 - 1) * halfW;
-        const cashY = cab.pos.y + (Math.random() * 2 - 1) * halfH;
+        // Two stacks share a long cabinet. Keep each on its own half with a gap.
+        const side = i === 0 ? -1 : 1;
+        const x = cashCount === 2 && cab.w > cab.h ? side * (0.5 + Math.random() * 0.5) : Math.random() * 2 - 1;
+        const y = cashCount === 2 && cab.h > cab.w ? side * (0.5 + Math.random() * 0.5) : Math.random() * 2 - 1;
+        const cashX = cab.pos.x + x * halfW;
+        const cashY = cab.pos.y + y * halfH;
         const cash = new Cash(new Vector2(cashX, cashY));
         cash.setParentCabinet(cab);
         this.cashes.push(cash);
       }
+    }
+    // A floor should still offer loot if every cabinet rolled empty.
+    if (this.cashes.length === 0) {
+      const cabinet = this.smallCabinets[Math.floor(Math.random() * this.smallCabinets.length)];
+      const cash = new Cash((cabinet?.pos ?? this.extractionZone.center).clone());
+      if (cabinet) cash.setParentCabinet(cabinet);
+      this.cashes.push(cash);
     }
     this.totalCash = this.cashes.reduce((sum, cash) => sum + cash.getValue(), 0);
 
@@ -287,19 +301,12 @@ export class Game {
         return db - da;
       });
 
-    const overlapsCabinet = (x: number, y: number, w: number, h: number): boolean => {
-      const margin = 4;
-      for (const cab of allCabinets) {
-        const minX = cab.pos.x - cab.w / 2 - margin;
-        const maxX = cab.pos.x + cab.w / 2 + margin;
-        const minY = cab.pos.y - cab.h / 2 - margin;
-        const maxY = cab.pos.y + cab.h / 2 + margin;
-        if (x < maxX && x + w > minX && y < maxY && y + h > minY) {
-          return true;
-        }
-      }
-      return false;
-    };
+    const blockers = [
+      ...this.walls.map(segmentBounds),
+      ...allCabinets.map(cab => ({
+        x: cab.pos.x - cab.w / 2, y: cab.pos.y - cab.h / 2, w: cab.w, h: cab.h,
+      })),
+    ];
 
     const makeZone = (x: number, y: number, w: number, h: number): ExtractionZone => ({
       x,
@@ -339,35 +346,19 @@ export class Game {
       return candidates;
     };
 
-    let fallback: ExtractionZone | null = null;
-    let fallbackRoom: Room | null = null;
     for (const room of ranked) {
-      for (const candidate of getCandidates(room)) {
-        if (!fallback) {
-          fallback = candidate;
-          fallbackRoom = room;
-        }
-        if (!overlapsCabinet(candidate.x, candidate.y, candidate.w, candidate.h)) {
-          this.extractionRoomRect = {
-            x: room.x * ts,
-            y: room.y * ts,
-            w: room.w * ts,
-            h: room.h * ts,
-          };
-          return candidate;
-        }
+      // Each room has a clear center. Cover only extends one tile in from
+      // the edges of rooms that measure at least four tiles in both axes.
+      const zone = getCandidates(room).find(candidate => !blockers.some(rect => overlaps(candidate, rect, 4)));
+      if (zone) {
+        this.extractionRoomRect = { x: room.x * ts, y: room.y * ts, w: room.w * ts, h: room.h * ts };
+        return zone;
       }
     }
 
-    if (fallbackRoom) {
-      this.extractionRoomRect = {
-        x: fallbackRoom.x * ts,
-        y: fallbackRoom.y * ts,
-        w: fallbackRoom.w * ts,
-        h: fallbackRoom.h * ts,
-      };
-    }
-    return fallback!;
+    // Defensive fallback for custom maps with no usable outer rooms.
+    this.extractionRoomRect = { x: sr.x * ts, y: sr.y * ts, w: sr.w * ts, h: sr.h * ts };
+    return makeZone(sr.centerX * ts - targetSpan / 2, sr.centerY * ts - targetDepth / 2, targetSpan, targetDepth);
   }
 
   private isPlayerAtExtraction(): boolean {
@@ -379,11 +370,24 @@ export class Game {
       py >= z.y - margin && py <= z.y + z.h + margin;
   }
 
+  resize(width: number, height: number) {
+    if (this.canvas.width === width && this.canvas.height === height) return;
+    this.canvas.width = width;
+    this.canvas.height = height;
+    const pointer = this.inputManager.screenMousePos;
+    if (pointer && (pointer.x >= width || pointer.y >= height)) {
+      this.inputManager.screenMousePos = null;
+    }
+    this.snapCameraToPlayer();
+  }
+
   snapCameraToPlayer() {
     const cx = this.canvas.width / 2;
     const cy = this.canvas.height / 2;
+    // Keep at least nine by six tiles in view where possible.
+    const tileSize = this.map.tileSize;
+    this.cameraZoom = Math.max(1.5, Math.min(3, this.canvas.width / (tileSize * 9), this.canvas.height / (tileSize * 6)));
     this.cameraPos = new Vector2(this.player.pos.x - cx, this.player.pos.y - cy);
-    this.hasSnappedCamera = this.canvas.width > 0 && this.canvas.height > 0;
   }
 
   getRunStats(): RunStats {
@@ -458,7 +462,6 @@ export class Game {
     });
 
     const unbindSound = eventBus.on('sound:played', ({ pos, loudness, type, delay }) => {
-      if (isPointInFOV(this.player, pos, this.walls, this.largeCabinets)) return;
       this.soundIndicator.spawn(pos, loudness, type, delay ?? 0);
     });
 
@@ -476,6 +479,12 @@ export class Game {
     });
 
     const unbindDied = eventBus.on('player:died', () => {
+      const pickup = this.pendingPickup;
+      if (pickup && pickup.kind !== 'ammo' && pickup.item.isBeingPickedUp) {
+        pickup.item.isBeingPickedUp = false;
+        pickup.item.pos = this.player.pos.clone();
+      }
+      this.pendingPickup = null;
       this.deathDelayTimer = 0.65;
       this.cameraShake = Math.max(this.cameraShake, 6);
     });
@@ -492,9 +501,85 @@ export class Game {
     );
   }
 
+  private canFinishReach(pos: Vector2, handleId?: string) {
+    return this.player.pos.distSq(pos) <= (this.player.radius + 24) ** 2 &&
+      canReach(this.player.pos, pos, this.walls, this.largeCabinets, handleId);
+  }
+
+  private updateDoorReach(dt: number) {
+    const { player, map } = this;
+    const anim = player.doorAnim;
+    if (!anim) return;
+    const { doorId, opening, phase } = anim;
+    const active = phase === 'push' || (phase === 'toHandle' && opening === map.isDoorClosed(doorId));
+    const leaf = active ? map.getRotatedDoorSegment(doorId) : null;
+    const handle = leaf && getDoorHandlePos(leaf);
+    const reachable = handle && this.canFinishReach(handle, doorId);
+    const approach = reachable && phase === 'toHandle' ? getDoorApproachPos(leaf, player.pos) : null;
+    const touched = player.updateDoorAnimation(dt, reachable ? handle : null, approach);
+    if (touched && handle) {
+      map.interactDoorById(doorId, player.pos.x, player.pos.y);
+      this.alertEnemies(handle, 95, 0.14);
+    }
+  }
+
+  private updatePickup(dt: number) {
+    const { player, pendingPickup: pickup } = this;
+    if (pickup && player.pickupAnim?.phase === 'toItem') {
+      if (!this.canFinishReach(pickup.item.pos)) {
+        player.pickupAnim = null;
+        this.pendingPickup = null;
+        return;
+      }
+      player.pickupAnim.itemWorldPos = pickup.item.pos.clone();
+    }
+
+    const { itemReached, bodyReached } = player.updatePickupAnimation(dt);
+    if (!pickup) return;
+
+    if (pickup.kind === 'ammo') {
+      if (!itemReached) return;
+      const gun = pickup.item;
+      player.pickupDroppedWeapon(gun.weapon.config.id === 'pistol' ? 'pistol' : 'assault_rifle', gun.ammoAmount);
+      this.spawnFloatingText(gun.pos, `+${gun.ammoAmount} ${gun.ammoType.toUpperCase()}`, '#f5f5f5');
+      this.gunDrops = this.gunDrops.filter(item => item !== gun);
+      this.pendingPickup = null;
+      soundSystem.playMagDrop(gun.pos, player.pos, 0.35, false);
+      return;
+    }
+
+    const item = pickup.item;
+    if (itemReached) {
+      item.isBeingPickedUp = true;
+      item.parentCabinet = null;
+    }
+    if (!bodyReached) {
+      if (item.isBeingPickedUp) item.pos = player.getPickupHandWorldPos() ?? player.pos.clone();
+      return;
+    }
+
+    this.pendingPickup = null;
+    if (pickup.kind === 'cash') {
+      const value = pickup.item.getValue();
+      player.money += value;
+      this.cashes = this.cashes.filter(cash => cash !== item);
+      soundSystem.playCashPickup();
+      eventBus.emit('player:moneyChanged', { money: player.money });
+      this.emitStats();
+      this.spawnFloatingText(player.pos.add(new Vector2(0, -14)), `+${value}`, '#8de086');
+    } else {
+      const healAmount = Math.min(pickup.item.healAmount, player.maxHealth - player.health);
+      this.medkits = this.medkits.filter(medkit => medkit !== item);
+      if (player.heal(healAmount)) {
+        soundSystem.playMedkitPickup();
+        this.spawnFloatingText(player.pos.add(new Vector2(0, -14)), `+${healAmount} HP`, '#ff8a8a');
+      }
+    }
+  }
+
   tryInteract(): boolean {
     if (this.runStatus !== 'playing' || this.player.isDead) return false;
-    if (this.player.isOpeningDoor() || this.player.isPickingUpCash()) return false;
+    if (this.player.isOpeningDoor() || this.player.isPickingUp()) return false;
 
     type Candidate = { dist: number; run: () => boolean };
     const candidates: Candidate[] = [];
@@ -509,23 +594,9 @@ export class Game {
       });
     }
 
-    const nearestDoor = this.map.findNearestDoor(this.player.pos.x, this.player.pos.y, 24);
+    const nearestDoor = this.map.findReachableDoor(this.player, this.walls, this.largeCabinets);
     if (nearestDoor) {
-      const handlePos = getDoorHandlePos(nearestDoor.seg);
-      if (isPointInFOV(this.player, handlePos, this.walls, this.largeCabinets)) {
-        candidates.push({
-          dist: handlePos.dist(this.player.pos),
-          run: () => {
-            const approachPos = getDoorApproachPos(nearestDoor.seg, this.player.pos);
-            const handlePosAtStart = getDoorHandlePos(nearestDoor.seg);
-            if (!this.player.startDoorAnimation(nearestDoor.doorId, approachPos, handlePosAtStart)) {
-              return false;
-            }
-            this.alertEnemies(handlePosAtStart, 95, 0.14);
-            return true;
-          },
-        });
-      }
+      candidates.push({ dist: Math.sqrt(nearestDoor.distSq), run: () => this.tryDoorInteract() });
     }
 
     for (const gun of this.gunDrops) {
@@ -534,7 +605,7 @@ export class Game {
         dist: gun.pos.dist(this.player.pos),
         run: () => {
           if (!this.player.startPickupAnimation(gun.pos)) return false;
-          this.pendingPickupGun = gun;
+          this.pendingPickup = { kind: 'ammo', item: gun };
           return true;
         },
       });
@@ -546,7 +617,7 @@ export class Game {
         dist: cash.pos.dist(this.player.pos),
         run: () => {
           if (!this.player.startPickupAnimation(cash.pos)) return false;
-          this.pendingPickupCash = cash;
+          this.pendingPickup = { kind: 'cash', item: cash };
           return true;
         },
       });
@@ -562,7 +633,7 @@ export class Game {
             return false;
           }
           if (!this.player.startPickupAnimation(medkit.pos)) return false;
-          this.pendingPickupMedkit = medkit;
+          this.pendingPickup = { kind: 'heal', item: medkit };
           return true;
         },
       });
@@ -576,19 +647,14 @@ export class Game {
   }
 
   tryDoorInteract(): boolean {
-    if (this.player.isOpeningDoor() || this.player.isPickingUpCash()) return false;
+    if (this.player.isOpeningDoor() || this.player.isPickingUp()) return false;
 
-    const nearest = this.map.findNearestDoor(this.player.pos.x, this.player.pos.y, 24);
+    const nearest = this.map.findReachableDoor(this.player, this.walls, this.largeCabinets);
     if (!nearest) return false;
-
-    const handlePos = getDoorHandlePos(nearest.seg);
-    if (!isPointInFOV(this.player, handlePos, this.walls, this.largeCabinets)) return false;
-
-    const approachPos = getDoorApproachPos(nearest.seg, this.player.pos);
-    const handlePosAtStart = getDoorHandlePos(nearest.seg);
-    if (!this.player.startDoorAnimation(nearest.doorId, approachPos, handlePosAtStart)) return false;
-    this.alertEnemies(handlePosAtStart, 95, 0.14);
-    return true;
+    return this.player.startDoorAnimation(
+      nearest.doorId, this.map.isDoorClosed(nearest.doorId),
+      getDoorApproachPos(nearest.seg, this.player.pos), getDoorHandlePos(nearest.seg)
+    );
   }
 
   tryPickupNearby() {
@@ -611,7 +677,6 @@ export class Game {
     this.startGeneration++;
     this.gameLoop.stop();
     this.inputManager.destroy();
-    this.wasMouseDown = false;
   }
 
   pause() {
@@ -628,51 +693,21 @@ export class Game {
 
   triggerReload() {
     const wasEmpty = this.player.ammo === 0;
-    if (this.player.reload()) {
-      const weapon = weaponRegistry.get(this.player.equippedWeaponId);
-      const grip = getWeaponGrip(weapon.config);
-      const gunPivot = gunPivotWorld(
-        this.player.pos,
-        this.player.playerAngle,
-        this.player.adsProgress,
-        grip
-      );
-      const gunAngle = this.player.gunAngle;
-      const gunLength = weapon.config.render.gunLength;
-
-      const magOriginX = gunPivot.x + Math.cos(gunAngle) * (gunLength * 0.4 - this.player.gunPushBack);
-      const magOriginY = gunPivot.y + Math.sin(gunAngle) * (gunLength * 0.4 - this.player.gunPushBack);
-      const variant = this.player.equippedWeaponId === 'pistol' ? 'pistol' : 'rifle';
-
-      this.spawnMagazineDrop(magOriginX, magOriginY, gunAngle, wasEmpty, false, variant);
-    }
+    if (this.player.reload()) this.spawnMagazineDrop(this.player, wasEmpty);
   }
 
   private enemyTriggerReload(enemy: Enemy) {
     const wasEmpty = enemy.ammo === 0;
-    if (!enemy.startReload()) return;
-
-    const weapon = weaponRegistry.get(enemy.equippedWeaponId);
-    const grip = getWeaponGrip(weapon.config);
-    const gunPivot = gunPivotWorld(enemy.pos, enemy.playerAngle, enemy.adsProgress, grip);
-    const gunAngle = enemy.gunAngle;
-    const gunLength = weapon.config.render.gunLength;
-
-    const magOriginX = gunPivot.x + Math.cos(gunAngle) * (gunLength * 0.4 - enemy.gunPushBack);
-    const magOriginY = gunPivot.y + Math.sin(gunAngle) * (gunLength * 0.4 - enemy.gunPushBack);
-    const variant = enemy.equippedWeaponId === 'pistol' ? 'pistol' : 'rifle';
-
-    this.spawnMagazineDrop(magOriginX, magOriginY, gunAngle, wasEmpty, true, variant);
+    if (enemy.startReload()) this.spawnMagazineDrop(enemy, wasEmpty);
   }
 
-  private spawnMagazineDrop(
-    magOriginX: number,
-    magOriginY: number,
-    gunAngle: number,
-    wasEmpty: boolean,
-    emitIndicator: boolean = true,
-    variant: 'rifle' | 'pistol' = 'rifle'
-  ) {
+  private spawnMagazineDrop(owner: Player | Enemy, wasEmpty: boolean) {
+    const { config } = weaponRegistry.get(owner.equippedWeaponId);
+    const { pos, playerAngle, adsProgress, gunAngle, gunPose } = owner;
+    const pivot = gunPivotWorld(pos, playerAngle, adsProgress, getWeaponGrip(config));
+    const along = barrelOffset(gunPose, config.render.gunLength * 0.4);
+    const origin = gunLocalToWorld(pivot, gunAngle, along, 0);
+    const variant = owner.equippedWeaponId === 'pistol' ? 'pistol' : 'rifle';
     const isRight = Math.random() > 0.5;
     const dropAngle = gunAngle + (isRight ? Math.PI / 2 : -Math.PI / 2);
     const dropSpeed = 80 + Math.random() * 40;
@@ -680,14 +715,14 @@ export class Game {
 
     const dropImage = wasEmpty ? this.rifleMagazineImage : this.rifleLoadedMagazineImage;
     this.magazines.push(
-      new MagazineDrop(new Vector2(magOriginX, magOriginY), dropVel, dropImage, variant, !wasEmpty)
+      new MagazineDrop(origin, dropVel, dropImage, variant, !wasEmpty)
     );
     const maxMagazines = 40;
     if (this.magazines.length > maxMagazines) {
       this.magazines.splice(0, this.magazines.length - maxMagazines);
     }
 
-    soundSystem.playMagDrop(new Vector2(magOriginX, magOriginY), this.player.pos, 0.4, emitIndicator);
+    soundSystem.playMagDrop(origin, this.player.pos, 0.4, owner !== this.player);
   }
 
   private alertEnemies(pos: Vector2, radius: number, meterBump: number) {
@@ -714,7 +749,7 @@ export class Game {
     if (enemy.isReloading || this.player.isDead || this.runStatus !== 'playing') return;
 
     const spread = this.getEnemySpread(enemy);
-    if (time - enemy.lastShotTime < enemy.fireRate) return;
+    if (!canFire(time, enemy.lastShotTime, enemy.fireRate)) return;
 
     if (enemy.ammo <= 0) {
       this.enemyTriggerReload(enemy);
@@ -731,13 +766,16 @@ export class Game {
     const gunAngle = enemy.gunAngle + aimSpread;
 
     const bulletDir = new Vector2(Math.cos(gunAngle), Math.sin(gunAngle));
+    const obstacles = this.getEnvironmentSegments();
+    enemy.gunPose = fitBarrel(gunRoot, bulletDir, gunLength, obstacles, enemy.recoil);
     const { muzzle, impact, target, wall } = traceShot(
-      gunRoot, bulletDir, gunLength - enemy.gunPushBack, this.getEnvironmentSegments(), [this.player]
+      gunRoot, bulletDir, barrelOffset(enemy.gunPose, gunLength), obstacles, [this.player]
     );
 
     enemy.ammo--;
     enemy.lastShotTime = time;
-    enemy.gunPushBack = 3;
+    enemy.recoil = 3;
+    enemy.muzzleFlashPos = muzzle;
     enemy.muzzleFlashTimer = 0.05;
     soundSystem.playGunshot(muzzle, this.player.pos, true, isPistol ? 'pistol' : 'rifle');
 
@@ -759,7 +797,8 @@ export class Game {
   }
 
   tryShoot(time: number) {
-    if (this.player.shoot(time, this.getAccuracyAngle())) {
+    const obstacles = this.getEnvironmentSegments();
+    if (this.player.shoot(time, this.getAccuracyAngle(), obstacles)) {
       const weapon = weaponRegistry.get(this.player.equippedWeaponId);
       const stats = weapon.config.stats;
       const grip = getWeaponGrip(weapon.config);
@@ -777,25 +816,19 @@ export class Game {
         this.player.adsProgress,
         grip
       );
-      const recoiledPivot = new Vector2(
-        gunPivot.x + Math.cos(gunAngle) * -this.player.gunPushBack,
-        gunPivot.y + Math.sin(gunAngle) * -this.player.gunPushBack
-      );
-
       const bulletDir = new Vector2(Math.cos(gunAngle), Math.sin(gunAngle));
       const { muzzle, impact, target: hitEnemy, wall } = traceShot(
-        gunPivot, bulletDir, gunLength - this.player.gunPushBack, this.getEnvironmentSegments(), this.enemies
+        gunPivot, bulletDir, barrelOffset(this.player.gunPose, gunLength), obstacles, this.enemies
       );
+      this.muzzleFlashPos = muzzle;
       this.alertEnemiesToGunshot(this.player.pos, stats.alertRadius);
 
       const ejectCasing = () => {
         const casingEjectAngle = gunAngle + Math.PI / 2 + (Math.random() - 0.5) * 0.5;
         const casingSpeed = 300 + Math.random() * 150;
         const casingVel = new Vector2(Math.cos(casingEjectAngle), Math.sin(casingEjectAngle)).mul(casingSpeed);
-        const casingOrigin = new Vector2(
-          recoiledPivot.x + Math.cos(gunAngle) * (gunLength * 0.3 - this.player.gunPushBack),
-          recoiledPivot.y + Math.sin(gunAngle) * (gunLength * 0.3 - this.player.gunPushBack)
-        );
+        const along = barrelOffset(this.player.gunPose, gunLength * 0.3);
+        const casingOrigin = gunLocalToWorld(gunPivot, gunAngle, along, 0);
         this.casings.push(new Casing(casingOrigin, casingVel, this.casingImage, false));
         const maxCasings = 200;
         if (this.casings.length > maxCasings) {
@@ -804,7 +837,7 @@ export class Game {
       };
 
       if (hitEnemy) {
-        hitEnemy.takeDamage(stats.damage, bulletDir, stats.knockback);
+        hitEnemy.takeDamage(stats.damage, bulletDir, stats.knockback, this.player.pos);
         this.shotsHit++;
         this.hitmarkerDuration = hitEnemy.isDead ? 0.26 : 0.16;
         this.hitmarkerTimer = this.hitmarkerDuration;
@@ -876,45 +909,6 @@ export class Game {
     return isMoving ? Math.PI / 16 : Math.PI / 48;
   }
 
-  private clampMoveByWalls(pos: Vector2, radius: number, dir: Vector2, maxDist: number): number {
-    let safeDist = maxDist;
-    for (const wall of this.walls) {
-      const hit = Raycaster.getIntersection(pos, dir, wall);
-      if (hit && hit.param > 0) {
-        const allowed = hit.param - radius - 0.1;
-        if (allowed < safeDist) {
-          safeDist = Math.max(0, allowed);
-        }
-      }
-    }
-    return safeDist;
-  }
-
-  private resolveCircleWallCollision(pos: Vector2, radius: number) {
-    for (const wall of this.walls) {
-      const ab = wall.p2.sub(wall.p1);
-      const abMagSq = ab.magSq();
-      if (abMagSq === 0) continue;
-      const p_a = pos.sub(wall.p1);
-      let t = p_a.dot(ab) / abMagSq;
-      t = Math.max(0, Math.min(1, t));
-      const closestPoint = wall.p1.add(ab.mul(t));
-
-      const distSq = pos.distSq(closestPoint);
-      if (distSq < radius * radius && distSq > 0) {
-        const dist = Math.sqrt(distSq);
-        const pushDist = radius - dist;
-        const pushDir = pos.sub(closestPoint).normalize();
-        pos.x += pushDir.x * pushDist;
-        pos.y += pushDir.y * pushDist;
-
-        if (wall.isDoor && wall.id) {
-          this.map.pushDoor(wall.id, pushDir, pushDist, closestPoint);
-        }
-      }
-    }
-  }
-
   private resolveCircleCabinetCollision(
     pos: Vector2,
     radius: number,
@@ -977,12 +971,6 @@ export class Game {
     listenerPos: Vector2,
     emitIndicator: boolean = true
   ) {
-    const wallVec = closestWall.p2.sub(closestWall.p1);
-    let normal = new Vector2(-wallVec.y, wallVec.x).normalize();
-    if (bulletDir.dot(normal) > 0) {
-      normal = normal.mul(-1);
-    }
-
     const oppositeDir = bulletDir.mul(-1);
     let impactColor = undefined;
     if (closestWall.isDoor || closestWall.isBrokenDoor) impactColor = '#8b5a2b';
@@ -999,7 +987,7 @@ export class Game {
       if (closestWall.isDoor || closestWall.isBrokenDoor) {
         this.map.applyBulletForceToDoor(closestWall, hitPos, bulletDir);
       }
-      let detachedChunks: any[] = [];
+      let detachedChunks: DetachedChunk[] = [];
 
       if (closestWall.isWindow && closestWall.id) {
         const baseId = closestWall.id.split('_').slice(0, 2).join('_');
@@ -1064,6 +1052,8 @@ export class Game {
     } else if (!closestWall.isDoor) {
       this.map.dentWallChunk(closestWall, hitPos, bulletDir, 1, 1);
     }
+    // Later shots and actors in this same tick should see the new opening.
+    this.walls = this.map.getSegments();
   }
 
   spawnDebris(pos: Vector2, normal?: Vector2, color?: string, emitIndicatorOnBounce: boolean = true) {
@@ -1092,10 +1082,6 @@ export class Game {
 
   update(dt: number) {
     if (this.runStatus !== 'playing') return;
-    if (!this.hasSnappedCamera && this.canvas.width > 0 && this.canvas.height > 0) {
-      this.snapCameraToPlayer();
-    }
-
     this.map.update(dt, this.player.pos);
     this.walls = this.map.getSegments();
     this.currentBaseAccuracy += (this.getTargetBaseAccuracy() - this.currentBaseAccuracy) * 10 * dt;
@@ -1140,7 +1126,11 @@ export class Game {
       }
     }
 
-    this.inputManager.updateWorldMousePos(this.cameraPos, this.cameraZoom, this.canvas.width, this.canvas.height);
+    const firePress = this.inputManager.takeFirePress();
+    this.inputManager.updateWorldMousePos(
+      this.cameraPos, this.cameraZoom, this.canvas.width, this.canvas.height, this.player.pos,
+      firePress ?? this.inputManager.screenMousePos
+    );
 
     this.player.update(
       dt,
@@ -1148,28 +1138,15 @@ export class Game {
       this.inputManager.mousePos,
       this.walls,
       this.getAccuracyAngle(),
-      this.map,
-      this.getEnvironmentSegments()
+      this.map
     );
 
     this.simulationTime += dt;
     const time = this.simulationTime;
 
-    if (!this.player.isDead) {
-      const mouseDown = this.inputManager.input.isMouseDown;
-      const weaponStats = weaponRegistry.get(this.player.equippedWeaponId).config.stats;
-      if (weaponStats.fireMode === 'auto') {
-        if (mouseDown) {
-          this.tryShoot(time);
-        }
-      } else if (mouseDown && !this.wasMouseDown) {
-        // Semi-auto: one shot per trigger pull (Safe Action striker-fired).
-        this.tryShoot(time);
-      }
-      this.wasMouseDown = mouseDown;
-    } else {
-      this.wasMouseDown = false;
-    }
+    const holdingAuto = this.inputManager.input.isMouseDown &&
+      weaponRegistry.get(this.player.equippedWeaponId).config.stats.fireMode === 'auto';
+    if (!this.player.isDead && (firePress || holdingAuto)) this.tryShoot(time);
 
     const allCabinets = [...this.smallCabinets, ...this.largeCabinets];
 
@@ -1189,92 +1166,6 @@ export class Game {
         enemy.hasDroppedGun = true;
         this.spawnBloodAround(enemy.pos, enemy.radius, 1.4);
         this.gunDrops.push(new GunDrop(enemy.pos.clone(), weaponRegistry.get(enemy.equippedWeaponId)));
-      }
-
-      if (isPointInFOV(this.player, enemy.pos, this.walls, this.largeCabinets)) {
-        enemy.lastSeenPos = enemy.pos.clone();
-        enemy.lastSeenAngle = enemy.playerAngle;
-      }
-    }
-
-    const { itemReached, bodyReached } = this.player.updatePickupAnimation(dt);
-
-    const { handleReached } = this.player.updateDoorAnimation(dt, this.map);
-    if (handleReached && this.player.doorAnim) {
-      this.map.interactDoorById(
-        this.player.doorAnim.doorId,
-        this.player.pos.x,
-        this.player.pos.y
-      );
-    }
-
-    if (itemReached && this.pendingPickupGun) {
-      const gunPos = this.pendingPickupGun.pos.clone();
-      const droppedId = this.pendingPickupGun.weapon.config.id;
-      if (droppedId === 'pistol') {
-        this.player.pickupDroppedWeapon('pistol', 34);
-        this.spawnFloatingText(gunPos, '+34 PISTOL', '#f5f5f5');
-      } else {
-        this.player.pickupDroppedWeapon('assault_rifle', 60);
-        this.spawnFloatingText(gunPos, '+60 AR', '#f5f5f5');
-      }
-      this.gunDrops = this.gunDrops.filter((gun) => gun !== this.pendingPickupGun);
-      this.pendingPickupGun = null;
-      const handPos = this.player.getPickupHandWorldPos();
-      soundSystem.playMagDrop(handPos ?? this.player.pos, this.player.pos, 0.35, false);
-    }
-
-    if (itemReached && this.pendingPickupCash) {
-      this.pendingPickupCash.isBeingPickedUp = true;
-      this.pendingPickupCash.parentCabinet = null;
-      const handPos = this.player.getPickupHandWorldPos();
-      if (handPos) {
-        this.pendingPickupCash.pos = handPos;
-      }
-    }
-
-    if (bodyReached && this.pendingPickupCash) {
-      const value = this.pendingPickupCash.getValue();
-      this.player.money += value;
-      this.cashes = this.cashes.filter((cash) => cash !== this.pendingPickupCash);
-      this.pendingPickupCash = null;
-      soundSystem.playCashPickup();
-      eventBus.emit('player:moneyChanged', { money: this.player.money });
-      this.emitStats();
-      this.spawnFloatingText(this.player.pos.add(new Vector2(0, -14)), `+$${value}`, '#8de086');
-    }
-
-    if (this.pendingPickupCash?.isBeingPickedUp) {
-      const handPos = this.player.getPickupHandWorldPos();
-      if (handPos) {
-        this.pendingPickupCash.pos = handPos;
-      }
-    }
-
-    if (itemReached && this.pendingPickupMedkit) {
-      this.pendingPickupMedkit.isBeingPickedUp = true;
-      this.pendingPickupMedkit.parentCabinet = null;
-      const handPos = this.player.getPickupHandWorldPos();
-      if (handPos) {
-        this.pendingPickupMedkit.pos = handPos;
-      }
-    }
-
-    if (bodyReached && this.pendingPickupMedkit) {
-      const healAmount = this.pendingPickupMedkit.healAmount;
-      const healed = this.player.heal(healAmount);
-      this.medkits = this.medkits.filter((medkit) => medkit !== this.pendingPickupMedkit);
-      this.pendingPickupMedkit = null;
-      if (healed) {
-        soundSystem.playMedkitPickup();
-        this.spawnFloatingText(this.player.pos.add(new Vector2(0, -14)), `+${healAmount} HP`, '#ff8a8a');
-      }
-    }
-
-    if (this.pendingPickupMedkit?.isBeingPickedUp) {
-      const handPos = this.player.getPickupHandWorldPos();
-      if (handPos) {
-        this.pendingPickupMedkit.pos = handPos;
       }
     }
 
@@ -1337,66 +1228,24 @@ export class Game {
 
     // Re-clamp player and living enemies against cabinets (without re-pushing them) and walls
     this.resolveCircleCabinetCollision(this.player.pos, this.player.radius, allCabinets);
-    this.resolveCircleWallCollision(this.player.pos, this.player.radius);
+    resolveWallContacts(this.player, this.walls, this.map);
     for (const enemy of this.enemies) {
       if (enemy.isDead) continue;
       this.resolveCircleCabinetCollision(enemy.pos, enemy.radius, allCabinets);
-      this.resolveCircleWallCollision(enemy.pos, enemy.radius);
+      resolveWallContacts(enemy, this.walls, this.map);
     }
 
-    // Enemy vs enemy separation so chasing enemies do not stack on the same pixel
-    for (let i = 0; i < this.enemies.length; i++) {
-      const a = this.enemies[i];
-      if (a.isDead) continue;
-      for (let j = i + 1; j < this.enemies.length; j++) {
-        const b = this.enemies[j];
-        if (b.isDead) continue;
-        const distSq = a.pos.distSq(b.pos);
-        const minD = a.radius + b.radius;
-        if (distSq >= minD * minD || distSq <= 0.0001) continue;
-        const dist = Math.sqrt(distSq);
-        const overlap = minD - dist;
-        const pushDir = a.pos.sub(b.pos).normalize();
-        const negDir = pushDir.mul(-1);
-        const pushA = this.clampMoveByWalls(a.pos, a.radius, pushDir, overlap * 0.5);
-        const pushB = this.clampMoveByWalls(b.pos, b.radius, negDir, overlap * 0.5);
-        a.pos = a.pos.add(pushDir.mul(pushA));
-        b.pos = b.pos.add(negDir.mul(pushB));
-      }
-    }
+    separateBodies([...this.enemies, this.player], this.walls, allCabinets);
 
-    // Player vs enemy: equal weight, wall-clamped so neither can be pushed through walls.
-    // Dead enemies are inert and can be walked over freely.
+    // Movement, shots and pushed furniture can all change muzzle clearance this tick.
+    const cover = this.getEnvironmentSegments();
+    this.player.fitWeapon(cover, this.visualRecoil * 5);
     for (const enemy of this.enemies) {
-      if (enemy.isDead) continue;
-      const distSq = this.player.pos.distSq(enemy.pos);
-      const minD = this.player.radius + enemy.radius;
-      if (distSq >= minD * minD || distSq <= 0.0001) continue;
-
-      const dist = Math.sqrt(distSq);
-      let overlap = minD - dist;
-      const pushDir = this.player.pos.sub(enemy.pos).normalize();
-      const enemyPushDir = pushDir.mul(-1);
-
-      let enemyPush = this.clampMoveByWalls(enemy.pos, enemy.radius, enemyPushDir, overlap * 0.5);
-      let playerPush = this.clampMoveByWalls(this.player.pos, this.player.radius, pushDir, overlap * 0.5);
-
-      overlap -= enemyPush + playerPush;
-      if (overlap > 0.001) {
-        const extraPlayer = this.clampMoveByWalls(this.player.pos, this.player.radius, pushDir, overlap);
-        playerPush += extraPlayer;
-        overlap -= extraPlayer;
-
-        if (overlap > 0.001) {
-          enemyPush += this.clampMoveByWalls(enemy.pos, enemy.radius, enemyPushDir, overlap);
-        }
-      }
-
-      enemy.pos = enemy.pos.add(enemyPushDir.mul(enemyPush));
-      this.player.pos = this.player.pos.add(pushDir.mul(playerPush));
-
-      this.resolveCircleWallCollision(this.player.pos, this.player.radius);
-      this.resolveCircleWallCollision(enemy.pos, enemy.radius);
+      if (enemy.isDead || enemy.awarenessState === 'idle') continue;
+      const { config } = weaponRegistry.get(enemy.equippedWeaponId);
+      const pivot = gunPivotWorld(enemy.pos, enemy.playerAngle, enemy.adsProgress, getWeaponGrip(config));
+      const direction = new Vector2(Math.cos(enemy.gunAngle), Math.sin(enemy.gunAngle));
+      enemy.gunPose = fitBarrel(pivot, direction, config.render.gunLength, cover, enemy.recoil);
     }
 
     for (const debris of this.debrisList) {
@@ -1478,6 +1327,8 @@ export class Game {
       medkit.update(this.player, this.walls, this.largeCabinets);
     }
 
+    this.updateDoorReach(dt);
+    this.updatePickup(dt);
     this.extractionZone.isPlayerNearby = this.isPlayerAtExtraction();
 
     this.map.updateDoorTooltips(this.player, this.walls, this.largeCabinets);
@@ -1602,7 +1453,7 @@ export class Game {
         cameraPos: new Vector2(this.cameraPos.x + shakeX, this.cameraPos.y + shakeY),
         cameraZoom: this.cameraZoom,
         muzzleFlashTimer: this.muzzleFlashTimer,
-        visualRecoil: this.visualRecoil,
+        muzzleFlashPos: this.muzzleFlashPos,
         devMode: this.devMode,
         accuracyAngle: this.getAccuracyAngle(),
         soundFlashes: this.soundIndicator.flashes,
@@ -1629,7 +1480,7 @@ export class Game {
         hitmarkerDuration: this.hitmarkerDuration,
         hitmarkerIsKill: this.hitmarkerIsKill,
         damageFlashTimer: this.damageFlashTimer,
-        screenMousePos: this.inputManager.screenMousePos,
+        screenMousePos: this.inputManager.screenMousePos ?? new Vector2(this.canvas.width / 2, this.canvas.height / 2),
         simTime: this.simulationTime,
       },
       alpha

@@ -8,7 +8,11 @@ import { GunDrop } from '../entities/GunDrop';
 import { BloodSplatter } from '../entities/BloodSplatter';
 import { SmallCabinet } from '../entities/SmallCabinet';
 import { LargeCabinet } from '../entities/LargeCabinet';
-import { Cash, VISION_FOV_HALF_ANGLE_DEG } from '../entities/Cash';
+import type { Cash } from '../entities/Cash';
+import { eyePosition } from './Vision';
+import { PlayerView } from './PlayerView';
+import { GuardMemory } from './GuardMemory';
+import { doorAxis, getDoorHandlePos } from './Map';
 import { Medkit } from '../entities/Medkit';
 import { drawInteractTooltip, drawInteractProximityCircle } from './InteractTooltip';
 import { Vector2 } from './Vector2';
@@ -16,6 +20,7 @@ import { Raycaster } from './Raycaster';
 import type { LineSegment } from './Raycaster';
 import type { LoadedWeapon } from '../assets/3d-models/WeaponRegistry';
 import type { WeaponId, WeaponRenderConfig } from '../assets/3d-models/types';
+import type { BarrelPose } from './Barrel';
 import { getWeaponGrip, gunPivotWorld, resolveCombatGrip } from '../assets/3d-models/gripPose';
 import bulletNoCasingSvgUrl from '../assets/bullet_no_casing.svg';
 import type { SoundFlash } from './SoundIndicator';
@@ -96,7 +101,7 @@ export interface RenderState {
   cameraPos: Vector2;
   cameraZoom: number;
   muzzleFlashTimer: number;
-  visualRecoil: number;
+  muzzleFlashPos: Vector2;
   devMode: boolean;
   accuracyAngle: number;
   soundFlashes: SoundFlash[];
@@ -117,8 +122,6 @@ export interface RenderState {
 }
 
 const DEFAULT_FOW_MAP_SIZE = 1280;
-const FOW_POS_EPSILON = 0.1;
-const FOW_ANGLE_EPSILON = 0.002;
 const EXTRACTION_EDGE_MARGIN = 36;
 const SOUND_OFFSCREEN_MARGIN = 20;
 const LOUD_SOUND_INDICATOR_THRESHOLD = 0.45;
@@ -137,12 +140,8 @@ export class RenderSystem {
 
   bulletImage: HTMLImageElement;
 
-  private lastFowStamp: {
-    eyeX: number;
-    eyeY: number;
-    facingAngle: number;
-    wallsVersion: number;
-  } | null = null;
+  private guardMemory = new GuardMemory();
+  private view: PlayerView | null = null;
   private lastSimTime: number = -1;
 
   constructor(canvas: HTMLCanvasElement) {
@@ -166,7 +165,7 @@ export class RenderSystem {
     this.bulletImage.src = bulletNoCasingSvgUrl;
   }
 
-  private resolveEnemyWeapon(state: RenderState, enemy: Enemy): LoadedWeapon {
+  private resolveEnemyWeapon(state: RenderState, enemy: Pick<Enemy, 'equippedWeaponId'>): LoadedWeapon {
     return state.enemyWeapons?.[enemy.equippedWeaponId] ?? state.enemyWeapon;
   }
 
@@ -247,19 +246,11 @@ export class RenderSystem {
   }
 
   drawDoorHandle(ctx: CanvasRenderingContext2D, wall: LineSegment, isDim: boolean) {
-    const dx = wall.p2.x - wall.p1.x;
-    const dy = wall.p2.y - wall.p1.y;
-    const len = Math.sqrt(dx * dx + dy * dy);
-    if (len === 0) return;
-
-    const dirX = dx / len;
-    const dirY = dy / len;
+    const { x: dirX, y: dirY } = doorAxis(wall);
+    if (dirX === 0 && dirY === 0) return;
     const nx = -dirY;
     const ny = dirX;
-
-    const offset = 4;
-    const baseX = wall.p2.x - dirX * offset;
-    const baseY = wall.p2.y - dirY * offset;
+    const { x: baseX, y: baseY } = getDoorHandlePos(wall);
 
     ctx.strokeStyle = isDim ? '#606060' : '#c0c0c0';
     ctx.lineWidth = 1.5;
@@ -380,12 +371,10 @@ export class RenderSystem {
     playerAngle: number,
     gunAngle: number,
     adsProgress: number,
-    gunPushBack: number,
+    pose: BarrelPose | null,
     style: CharacterStyle,
     weapon: LoadedWeapon,
-    visualRecoil: number = 0,
-    pickupHandWorldPos: Vector2 | null = null,
-    restPose: boolean = false
+    pickupHandWorldPos: Vector2 | null = null
   ) {
     if (style === 'dead') {
       this.drawCharacterBody(ctx, pos, 10, playerAngle, style);
@@ -394,10 +383,7 @@ export class RenderSystem {
 
     ctx.save();
 
-    let gunPivotOffsetX: number;
-    let gunPivotOffsetY: number;
-
-    if (restPose) {
+    if (!pose) {
       const grip = getWeaponGrip(weapon.config);
       // Low-ready carry: hands placed in body-local space (X forward, Y left),
       // gun pivots so the barrel runs from the trigger hand toward the off hand,
@@ -429,11 +415,6 @@ export class RenderSystem {
       const gunWorldX = mainHandWorld.x - Math.cos(gunAngle) * gripLocalX;
       const gunWorldY = mainHandWorld.y - Math.sin(gunAngle) * gripLocalX;
 
-      const recoilKickBack = visualRecoil * 5;
-      const totalPushBack = gunPushBack + recoilKickBack;
-      const recoiledGunWorldX = gunWorldX + Math.cos(gunAngle) * -totalPushBack;
-      const recoiledGunWorldY = gunWorldY + Math.sin(gunAngle) * -totalPushBack;
-
       // Hand positions relative to the gun's pivot (not the main hand), since the
       // sprite/hands are drawn in the pivot-centered local frame after translate+rotate.
       const offLocalX =
@@ -443,7 +424,7 @@ export class RenderSystem {
         -(offHandWorld.x - gunWorldX) * Math.sin(gunAngle) +
         (offHandWorld.y - gunWorldY) * Math.cos(gunAngle);
 
-      ctx.translate(recoiledGunWorldX, recoiledGunWorldY);
+      ctx.translate(gunWorldX, gunWorldY);
       ctx.rotate(gunAngle);
 
       this.drawHand(ctx, offLocalX, offLocalY, style);
@@ -459,19 +440,9 @@ export class RenderSystem {
 
     const grip = getWeaponGrip(weapon.config);
     const combatGrip = resolveCombatGrip(grip, adsProgress);
-    gunPivotOffsetX = combatGrip.pivotOffsetX;
-    gunPivotOffsetY = combatGrip.pivotOffsetY;
-
-    const cosA = Math.cos(playerAngle);
-    const sinA = Math.sin(playerAngle);
-
-    const gunWorldX = pos.x + gunPivotOffsetX * cosA - gunPivotOffsetY * sinA;
-    const gunWorldY = pos.y + gunPivotOffsetX * sinA + gunPivotOffsetY * cosA;
-
-    const recoilKickBack = visualRecoil * 5;
-    const totalPushBack = gunPushBack + recoilKickBack;
-    const recoiledGunWorldX = gunWorldX + Math.cos(gunAngle) * -totalPushBack;
-    const recoiledGunWorldY = gunWorldY + Math.sin(gunAngle) * -totalPushBack;
+    const pivot = gunPivotWorld(pos, playerAngle, adsProgress, grip);
+    const recoiledGunWorldX = pivot.x - Math.cos(gunAngle) * pose.pullBack;
+    const recoiledGunWorldY = pivot.y - Math.sin(gunAngle) * pose.pullBack;
 
     ctx.translate(recoiledGunWorldX, recoiledGunWorldY);
     ctx.rotate(gunAngle);
@@ -486,38 +457,17 @@ export class RenderSystem {
 
       this.drawHand(ctx, localHandX, localHandY, style);
     } else {
-      this.drawHand(ctx, combatGrip.offHandX, combatGrip.offHandY, style);
+      this.drawHand(ctx, combatGrip.offHandX * pose.scale, combatGrip.offHandY, style);
     }
 
-    this.drawHand(ctx, combatGrip.mainHandX, combatGrip.mainHandY, style);
+    this.drawHand(ctx, combatGrip.mainHandX * pose.scale, combatGrip.mainHandY, style);
 
+    ctx.scale(pose.scale, 1);
     this.drawWeaponSprite(ctx, weapon);
 
     ctx.restore();
 
     this.drawCharacterBody(ctx, pos, 10, playerAngle, style);
-  }
-
-  private getCharacterGunTip(
-    pos: Vector2,
-    playerAngle: number,
-    gunAngle: number,
-    adsProgress: number,
-    gunPushBack: number,
-    weapon: LoadedWeapon,
-    visualRecoil: number = 0
-  ): Vector2 {
-    const grip = getWeaponGrip(weapon.config);
-    const gunPivot = gunPivotWorld(pos, playerAngle, adsProgress, grip);
-    const recoilKickBack = visualRecoil * 5;
-    const totalPushBack = gunPushBack + recoilKickBack;
-    const recoiledGunWorldX = gunPivot.x + Math.cos(gunAngle) * -totalPushBack;
-    const recoiledGunWorldY = gunPivot.y + Math.sin(gunAngle) * -totalPushBack;
-    const gunLength = weapon.config.render.gunLength;
-    return new Vector2(
-      recoiledGunWorldX + Math.cos(gunAngle) * gunLength,
-      recoiledGunWorldY + Math.sin(gunAngle) * gunLength
-    );
   }
 
   private drawMuzzleFlash(
@@ -526,33 +476,17 @@ export class RenderSystem {
     flashTimer: number,
     walls: LineSegment[],
     largeCabinets: LargeCabinet[],
-    fovPoly?: Vector2[],
-    eyePos?: Vector2,
-    facingAngle?: number,
-    lightRadius: number = 600
+    lightRadius: number,
+    view?: { polygon: Path2D; cone: Path2D }
   ) {
     if (flashTimer <= 0) return;
 
     ctx.save();
     const flashIntensity = Math.max(0, flashTimer / 0.05);
 
-    if (fovPoly && fovPoly.length > 0) {
-      ctx.beginPath();
-      ctx.moveTo(fovPoly[0].x, fovPoly[0].y);
-      for (let i = 1; i < fovPoly.length; i++) {
-        ctx.lineTo(fovPoly[i].x, fovPoly[i].y);
-      }
-      ctx.closePath();
-      ctx.clip();
-    }
-
-    if (eyePos !== undefined && facingAngle !== undefined) {
-      ctx.beginPath();
-      ctx.moveTo(eyePos.x, eyePos.y);
-      const fovHalfAngle = (VISION_FOV_HALF_ANGLE_DEG * Math.PI) / 180;
-      ctx.arc(eyePos.x, eyePos.y, 3000, facingAngle - fovHalfAngle, facingAngle + fovHalfAngle);
-      ctx.closePath();
-      ctx.clip();
+    if (view) {
+      ctx.clip(view.polygon);
+      ctx.clip(view.cone);
     }
 
     const flashWalls = Raycaster.cullSegmentsToRadius(walls, gunTip, lightRadius);
@@ -645,10 +579,10 @@ export class RenderSystem {
     if (this.fowMaskCanvas.width !== mapWidthPx || this.fowMaskCanvas.height !== mapHeightPx) {
       this.fowMaskCanvas.width = mapWidthPx;
       this.fowMaskCanvas.height = mapHeightPx;
-      this.lastFowStamp = null;
+      this.view = null;
     } else if (state.simTime < this.lastSimTime) {
       this.fowMaskCtx.clearRect(0, 0, this.fowMaskCanvas.width, this.fowMaskCanvas.height);
-      this.lastFowStamp = null;
+      this.view = null;
     }
     this.lastSimTime = state.simTime;
 
@@ -662,85 +596,32 @@ export class RenderSystem {
     const viewHeight = this.canvas.height / state.cameraZoom;
     const boundLeft = state.cameraPos.x + cx - viewWidth / 2;
     const boundTop = state.cameraPos.y + cy - viewHeight / 2;
-    const boundRight = boundLeft + viewWidth;
-    const boundBottom = boundTop + viewHeight;
     const startX = Math.floor(boundLeft / gridSpacing) * gridSpacing;
     const endX = boundLeft + viewWidth + gridSpacing;
     const startY = Math.floor(boundTop / gridSpacing) * gridSpacing;
     const endY = boundTop + viewHeight + gridSpacing;
 
-    const eyePos = state.player.pos.add(state.player.dir.mul(state.player.radius * 0.5));
-    const facingAngle = Math.atan2(state.player.dir.y, state.player.dir.x);
-    const viewCenterX = boundLeft + viewWidth * 0.5;
-    const viewCenterY = boundTop + viewHeight * 0.5;
-    const eyeOffset = Math.hypot(eyePos.x - viewCenterX, eyePos.y - viewCenterY);
-    const viewHalfDiag = Math.hypot(viewWidth, viewHeight) * 0.5;
-    const fovMargin = 120;
-    const cullRadius = viewHalfDiag + fovMargin + eyeOffset;
-    const bboxPad = 48;
-    const bboxMinX = Math.min(boundLeft - bboxPad, eyePos.x - bboxPad);
-    const bboxMaxX = Math.max(boundRight + bboxPad, eyePos.x + bboxPad);
-    const bboxMinY = Math.min(boundTop - bboxPad, eyePos.y - bboxPad);
-    const bboxMaxY = Math.max(boundBottom + bboxPad, eyePos.y + bboxPad);
-
-    const visionWalls = Raycaster.cullSegmentsToRadius(state.walls, eyePos, cullRadius).filter(w => !w.isWindow);
-    for (const cab of state.largeCabinets) {
-      const halfDiag = Math.hypot(cab.w, cab.h) * 0.5;
-      if (
-        Math.abs(cab.pos.x - eyePos.x) > cullRadius + halfDiag ||
-        Math.abs(cab.pos.y - eyePos.y) > cullRadius + halfDiag
-      ) {
-        continue;
-      }
-      visionWalls.push(...Raycaster.cullSegmentsToRadius(cab.getVisionSegments(eyePos), eyePos, cullRadius));
+    const input = {
+      eye: eyePosition(state.player),
+      facing: Math.atan2(state.player.dir.y, state.player.dir.x),
+      left: boundLeft, top: boundTop, width: viewWidth, height: viewHeight,
+      walls: state.walls, wallsVersion: state.wallsVersion, cabinets: state.largeCabinets,
+    };
+    if (!this.view?.matches(input)) {
+      this.view = new PlayerView(input);
+      this.view.remember(this.fowMaskCtx);
     }
-    visionWalls.push(...Raycaster.getBoundingBoxSegments(bboxMinX, bboxMinY, bboxMaxX, bboxMaxY));
-    const fovPoly = Raycaster.getVisibilityPolygon(eyePos, visionWalls);
+    const view = this.view;
+    const { polygon, cone } = view;
 
-    // Update persistent memory mask (skip redundant re-stamps when pose and walls haven't changed)
-    const canSkipFowStamp =
-      state.wallsVersion !== undefined &&
-      this.lastFowStamp !== null &&
-      this.lastFowStamp.wallsVersion === state.wallsVersion &&
-      Math.hypot(eyePos.x - this.lastFowStamp.eyeX, eyePos.y - this.lastFowStamp.eyeY) < FOW_POS_EPSILON &&
-      Math.abs(
-        Math.atan2(
-          Math.sin(facingAngle - this.lastFowStamp.facingAngle),
-          Math.cos(facingAngle - this.lastFowStamp.facingAngle)
-        )
-      ) < FOW_ANGLE_EPSILON;
-
-    if (fovPoly.length > 0 && !canSkipFowStamp) {
-      this.fowMaskCtx.save();
-
-      this.fowMaskCtx.beginPath();
-      this.fowMaskCtx.moveTo(fovPoly[0].x, fovPoly[0].y);
-      for (let i = 1; i < fovPoly.length; i++) {
-        this.fowMaskCtx.lineTo(fovPoly[i].x, fovPoly[i].y);
-      }
-      this.fowMaskCtx.closePath();
-      this.fowMaskCtx.clip();
-
-      this.fowMaskCtx.beginPath();
-      this.fowMaskCtx.moveTo(eyePos.x, eyePos.y);
-      const fovHalfAngle = (VISION_FOV_HALF_ANGLE_DEG * Math.PI) / 180;
-      this.fowMaskCtx.arc(eyePos.x, eyePos.y, Math.max(3000, cullRadius), facingAngle - fovHalfAngle, facingAngle + fovHalfAngle);
-      this.fowMaskCtx.closePath();
-
-      this.fowMaskCtx.fillStyle = '#ffffff';
-      this.fowMaskCtx.fill();
-
-      this.fowMaskCtx.restore();
-
-      if (state.wallsVersion !== undefined) {
-        this.lastFowStamp = {
-          eyeX: eyePos.x,
-          eyeY: eyePos.y,
-          facingAngle,
-          wallsVersion: state.wallsVersion,
-        };
-      }
-    }
+    // Check moving guards even when the player's view is unchanged.
+    const visible = (pos: Vector2) => view.contains(ctx, pos);
+    this.guardMemory.update(state.enemies, visible);
+    this.guardMemory.observeEvidence(state.gunDrops, visible);
+    this.guardMemory.observeEvidence(state.bloodSplatters, visible);
+    // Delayed sounds can start after a turn or camera pan. Evaluate them
+    // against the frame being shown, including the edges of the viewport.
+    const unseenSounds = state.soundFlashes.length ? state.soundFlashes.filter(flash => !visible(flash.pos)) : state.soundFlashes;
 
     ctx.save();
 
@@ -805,7 +686,7 @@ export class RenderSystem {
     }
 
     for (const splatter of state.bloodSplatters) {
-      splatter.draw(ctx, true);
+      if (this.guardMemory.hasSeen(splatter)) splatter.draw(ctx, true);
     }
 
     for (const debris of state.debrisList) {
@@ -829,12 +710,13 @@ export class RenderSystem {
     // Only the last position the player actually saw an enemy at is remembered in
     // the fog of war - never its true live position while out of sight.
     for (const enemy of state.enemies) {
-      if (!enemy.lastSeenPos) continue;
-      const enemyWeapon = this.resolveEnemyWeapon(state, enemy);
-      this.drawCharacter(ctx, enemy.lastSeenPos, enemy.lastSeenAngle, 0, 0, 0, enemy.isDead ? 'dead' : 'memory', enemyWeapon, 0, null, true);
+      const seen = this.guardMemory.get(enemy);
+      if (!seen) continue;
+      const weapon = this.resolveEnemyWeapon(state, seen);
+      this.drawCharacter(ctx, seen.pos, seen.playerAngle, 0, 0, null, seen.isDead ? 'dead' : 'memory', weapon);
     }
     for (const gun of state.gunDrops) {
-      gun.draw(ctx, true);
+      if (this.guardMemory.hasSeen(gun)) gun.draw(ctx, true);
     }
 
     ctx.restore();
@@ -856,14 +738,15 @@ export class RenderSystem {
 
     ctx.drawImage(this.darknessCanvas, 0, 0);
 
-    if (state.soundFlashes.length > 0) {
+    const playerScreen = this.worldToScreen(state.player.pos, state.cameraPos, state.cameraZoom, cx, cy);
+    if (unseenSounds.length > 0) {
       ctx.save();
       ctx.translate(cx, cy);
       ctx.scale(state.cameraZoom, state.cameraZoom);
       ctx.translate(-cx, -cy);
       ctx.translate(-state.cameraPos.x, -state.cameraPos.y);
 
-      for (const flash of state.soundFlashes) {
+      for (const flash of unseenSounds) {
         this.drawSoundFlash(ctx, flash);
       }
 
@@ -877,24 +760,11 @@ export class RenderSystem {
     ctx.translate(-cx, -cy);
     ctx.translate(-state.cameraPos.x, -state.cameraPos.y);
 
-    if (fovPoly.length > 0) {
+    if (!view.empty) {
       ctx.save();
 
-      ctx.beginPath();
-      ctx.moveTo(fovPoly[0].x, fovPoly[0].y);
-      for (let i = 1; i < fovPoly.length; i++) {
-        ctx.lineTo(fovPoly[i].x, fovPoly[i].y);
-      }
-      ctx.closePath();
-      ctx.clip();
-
-      ctx.beginPath();
-      ctx.moveTo(eyePos.x, eyePos.y);
-      const angle = Math.atan2(state.player.dir.y, state.player.dir.x);
-      const fovHalfAngle = (VISION_FOV_HALF_ANGLE_DEG * Math.PI) / 180;
-      ctx.arc(eyePos.x, eyePos.y, 3000, angle - fovHalfAngle, angle + fovHalfAngle);
-      ctx.closePath();
-      ctx.clip();
+      ctx.clip(polygon);
+      ctx.clip(cone);
 
       this.drawOfficeCarpet(ctx, boundLeft, boundTop, viewWidth, viewHeight, false);
 
@@ -976,35 +846,10 @@ export class RenderSystem {
         const useCombatPose =
           !enemy.isDead &&
           (enemy.awarenessState === 'engaged' || enemy.awarenessState === 'investigating');
-        if (useCombatPose) {
-          this.drawCharacter(
-            ctx,
-            enemy.pos,
-            enemy.playerAngle,
-            enemy.gunAngle,
-            enemy.adsProgress,
-            enemy.gunPushBack,
-            'enemy',
-            enemyWeapon,
-            0,
-            null,
-            false
-          );
-        } else {
-          this.drawCharacter(
-            ctx,
-            enemy.pos,
-            enemy.playerAngle,
-            0,
-            0,
-            0,
-            enemy.isDead ? 'dead' : 'enemy',
-            enemyWeapon,
-            0,
-            null,
-            true
-          );
-        }
+        this.drawCharacter(
+          ctx, enemy.pos, enemy.playerAngle, enemy.gunAngle, enemy.adsProgress,
+          useCombatPose ? enemy.gunPose : null, enemy.isDead ? 'dead' : 'enemy', enemyWeapon
+        );
         if (!enemy.isDead) {
           enemy.drawAwarenessIndicator(
             ctx,
@@ -1016,23 +861,12 @@ export class RenderSystem {
         }
 
         if (!enemy.isDead && enemy.muzzleFlashTimer > 0 && useCombatPose) {
-          const gunTip = this.getCharacterGunTip(
-            enemy.pos,
-            enemy.playerAngle,
-            enemy.gunAngle,
-            enemy.adsProgress,
-            enemy.gunPushBack,
-            enemyWeapon
-          );
           this.drawMuzzleFlash(
             ctx,
-            gunTip,
+            enemy.muzzleFlashPos,
             enemy.muzzleFlashTimer,
             state.walls,
             state.largeCabinets,
-            undefined,
-            undefined,
-            undefined,
             300
           );
         }
@@ -1079,10 +913,9 @@ export class RenderSystem {
       playerAngle,
       gunAngle,
       p,
-      state.player.gunPushBack,
+      state.player.gunPose,
       state.player.isDead ? 'dead' : 'player',
       state.playerWeapon,
-      state.visualRecoil,
       pickupHandWorldPos
     );
 
@@ -1125,39 +958,14 @@ export class RenderSystem {
       ctx.restore();
     }
 
-    const gunTip = this.getCharacterGunTip(
-      state.player.pos,
-      playerAngle,
-      gunAngle,
-      p,
-      state.player.gunPushBack,
-      state.playerWeapon,
-      state.visualRecoil
-    );
-
-    const grip = getWeaponGrip(state.playerWeapon.config);
-    const gunPivot = gunPivotWorld(state.player.pos, playerAngle, p, grip);
-    const recoilKickBack = state.visualRecoil * 5;
-    const totalPushBack = state.player.gunPushBack + recoilKickBack;
-    const recoiledGunWorldX = gunPivot.x + Math.cos(gunAngle) * -totalPushBack;
-    const recoiledGunWorldY = gunPivot.y + Math.sin(gunAngle) * -totalPushBack;
-
     if (state.devMode) {
       ctx.save();
 
-      if (fovPoly.length > 0) {
-        ctx.beginPath();
-        ctx.moveTo(fovPoly[0].x, fovPoly[0].y);
-        for (let i = 1; i < fovPoly.length; i++) {
-          ctx.lineTo(fovPoly[i].x, fovPoly[i].y);
-        }
-        ctx.closePath();
-        ctx.clip();
-      }
+      ctx.clip(polygon);
 
       const baseGunAngle = state.player.baseGunAngle;
-      const coneOriginX = recoiledGunWorldX;
-      const coneOriginY = recoiledGunWorldY;
+      const grip = getWeaponGrip(state.playerWeapon.config);
+      const { x: coneOriginX, y: coneOriginY } = gunPivotWorld(state.player.pos, playerAngle, p, grip);
 
       ctx.translate(coneOriginX, coneOriginY);
       ctx.rotate(baseGunAngle);
@@ -1190,14 +998,12 @@ export class RenderSystem {
     if (state.muzzleFlashTimer > 0) {
       this.drawMuzzleFlash(
         ctx,
-        gunTip,
+        state.muzzleFlashPos,
         state.muzzleFlashTimer,
         state.walls,
         state.largeCabinets,
-        fovPoly,
-        eyePos,
-        facingAngle,
-        600
+        600,
+        { polygon, cone }
       );
     }
 
@@ -1221,11 +1027,11 @@ export class RenderSystem {
     }
 
     // Off-screen directional indicators (screen space)
-    if (state.soundFlashes.length > 0) {
-      this.drawSoundEdgeArcs(ctx, state, cx, cy);
+    if (unseenSounds.length > 0) {
+      this.drawSoundEdgeArcs(ctx, state, unseenSounds, playerScreen);
     }
     if (state.damageIndicators && state.damageIndicators.length > 0) {
-      this.drawDamageDirectionArcs(ctx, state, cx, cy);
+      this.drawDamageDirectionArcs(ctx, state, playerScreen.x, playerScreen.y);
     }
     if (!state.player.isDead) {
       this.drawExtractionEdgeIndicator(ctx, state, cx, cy);
@@ -1457,18 +1263,20 @@ export class RenderSystem {
   private drawSoundEdgeArcs(
     ctx: CanvasRenderingContext2D,
     state: RenderState,
-    cx: number,
-    cy: number
+    sounds: SoundFlash[],
+    player: Vector2
   ) {
     const w = this.canvas.width;
     const h = this.canvas.height;
+    const cx = w / 2;
+    const cy = h / 2;
     const margin = SOUND_OFFSCREEN_MARGIN;
     const radius = Math.min(w, h) * 0.24;
     const halfSpan = 0.25;
 
     ctx.save();
     ctx.lineCap = 'round';
-    for (const flash of state.soundFlashes) {
+    for (const flash of sounds) {
       if (flash.timer <= 0 || flash.duration <= 0 || flash.loudness < LOUD_SOUND_INDICATOR_THRESHOLD) {
         continue;
       }
@@ -1478,8 +1286,8 @@ export class RenderSystem {
         continue;
       }
 
-      const dx = sp.x - cx;
-      const dy = sp.y - cy;
+      const dx = sp.x - player.x;
+      const dy = sp.y - player.y;
       if (dx * dx + dy * dy < 1) continue;
 
       const angle = Math.atan2(dy, dx);
@@ -1491,13 +1299,13 @@ export class RenderSystem {
       ctx.strokeStyle = `rgba(245, 176, 65, ${alpha * 0.28})`;
       ctx.lineWidth = 6;
       ctx.beginPath();
-      ctx.arc(cx, cy, radius, angle - halfSpan, angle + halfSpan);
+      ctx.arc(player.x, player.y, radius, angle - halfSpan, angle + halfSpan);
       ctx.stroke();
 
       ctx.strokeStyle = `rgba(255, 196, 92, ${alpha})`;
       ctx.lineWidth = 2.4;
       ctx.beginPath();
-      ctx.arc(cx, cy, radius, angle - halfSpan, angle + halfSpan);
+      ctx.arc(player.x, player.y, radius, angle - halfSpan, angle + halfSpan);
       ctx.stroke();
     }
     ctx.restore();
@@ -1522,9 +1330,8 @@ export class RenderSystem {
     for (const ind of indicators) {
       if (ind.timer <= 0 || ind.duration <= 0) continue;
 
-      const sp = this.worldToScreen(ind.sourcePos, state.cameraPos, state.cameraZoom, cx, cy);
-      const dx = sp.x - cx;
-      const dy = sp.y - cy;
+      const dx = ind.sourcePos.x - state.player.pos.x;
+      const dy = ind.sourcePos.y - state.player.pos.y;
       if (dx * dx + dy * dy < 1e-4) continue;
 
       const angle = Math.atan2(dy, dx);
