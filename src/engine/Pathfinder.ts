@@ -33,7 +33,8 @@ export class Pathfinder {
     goal: Vector2,
     map: GameMap,
     walls: LineSegment[],
-    cabinets: CabinetObstacle[] = []
+    cabinets: CabinetObstacle[] = [],
+    radius = 10
   ): Vector2[] {
     const ts = map.tileSize;
     const pb = map.playBounds;
@@ -58,6 +59,20 @@ export class Pathfinder {
     const blockedEdges = new Set<string>();
     const doorEdges = new Set<string>();
 
+    // A step crosses a tile edge at its center. Expand each fragment along
+    // that edge by the guard's radius, leaving exact tangency passable.
+    // Testing both projections also covers tiny angled dents near the grid line.
+    const clearance = radius / ts;
+    const blockCrossings = (fixed: number, from: number, to: number, vertical: boolean) => {
+      const first = Math.floor(Math.min(from, to) + 0.5 - clearance);
+      const end = Math.max(from, to) - 0.5 + clearance;
+      for (let i = first; i < end; i++) {
+        blockedEdges.add(vertical
+          ? edgeKey(fixed, i, fixed, i + 1)
+          : edgeKey(i, fixed, i + 1, fixed));
+      }
+    };
+
     for (const seg of walls) {
       if (seg.isLargeCabinet) continue;
       const sx1 = seg.p1.x / ts;
@@ -79,33 +94,9 @@ export class Pathfinder {
         continue;
       }
 
-      // Check axis-aligned tile walls (skip tiny chipped/dented slivers under 0.35 tiles)
-      const segLenTiles = Math.hypot(sx2 - sx1, sy2 - sy1);
-      if (segLenTiles < 0.35) continue;
-
-      const isVertical = Math.abs(sx1 - sx2) < 0.15;
-      const isHorizontal = Math.abs(sy1 - sy2) < 0.15;
-      if (isVertical) {
-        const gx = Math.round((sx1 + sx2) * 0.5);
-        const yMin = Math.min(sy1, sy2);
-        const yMax = Math.max(sy1, sy2);
-        for (let gy = Math.floor(yMin); gy <= Math.ceil(yMax) - 1; gy++) {
-          const overlap = Math.min(yMax, gy + 1) - Math.max(yMin, gy);
-          if (overlap >= 0.35) {
-            blockedEdges.add(edgeKey(gx, gy, gx, gy + 1));
-          }
-        }
-      } else if (isHorizontal) {
-        const gy = Math.round((sy1 + sy2) * 0.5);
-        const xMin = Math.min(sx1, sx2);
-        const xMax = Math.max(sx1, sx2);
-        for (let gx = Math.floor(xMin); gx <= Math.ceil(xMax) - 1; gx++) {
-          const overlap = Math.min(xMax, gx + 1) - Math.max(xMin, gx);
-          if (overlap >= 0.35) {
-            blockedEdges.add(edgeKey(gx, gy, gx + 1, gy));
-          }
-        }
-      }
+      if (sx1 === sx2 && sy1 === sy2) continue;
+      blockCrossings(Math.round((sx1 + sx2) / 2), sy1, sy2, true);
+      blockCrossings(Math.round((sy1 + sy2) / 2), sx1, sx2, false);
     }
 
     // Soft penalty for tiles containing cabinets so enemies steer around furniture when easy

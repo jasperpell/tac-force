@@ -87,6 +87,26 @@ describe('Facility placement', () => {
   });
 });
 
+describe('Guard movement', () => {
+  it('reaches an investigation target by walking around a riddled panel', () => {
+    game.map.playBounds = { x: 0, y: 0, w: 6, h: 6 };
+    const guard = new Enemy(20, 20, undefined, 'pistol', () => 0);
+    const target = new Vector2(60, 20);
+    game.player.isDead = true;
+    guard.alertTo(target, 0.5, 25);
+    const fragments = [[0, 9], [11, 19], [21, 29], [31, 40]].map(([a, b]) => ({
+      p1: new Vector2(40, a), p2: new Vector2(40, b),
+    }));
+    let crossing = 0;
+    for (let tick = 0; tick < 60 * 20; tick++) {
+      guard.update(1 / 60, fragments, game.player, [], tick / 60, () => {}, game.map);
+      if (guard.pos.x >= 40 && !crossing) crossing = guard.pos.y;
+    }
+    expect(crossing).toBeGreaterThanOrEqual(40 + guard.radius - 0.01);
+    expect(guard.pos.dist(target)).toBeLessThanOrEqual(12);
+  });
+});
+
 describe('Door traversal', () => {
   it('lets the player open the starting door and walk straight through', async () => {
     game.stop();

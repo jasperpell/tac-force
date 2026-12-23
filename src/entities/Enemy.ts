@@ -446,7 +446,7 @@ export class Enemy {
       this.pathTimer -= dt;
       const goalMoved = !this.lastPathGoal || this.lastPathGoal.dist(target) > map.tileSize * 0.75;
       if (this.path.length === 0 || this.pathTimer <= 0 || goalMoved) {
-        this.path = Pathfinder.findPath(this.pos, target, map, walls, cabinets);
+        this.path = Pathfinder.findPath(this.pos, target, map, walls, cabinets, this.radius);
         this.lastPathGoal = target.clone();
         this.pathTimer = 0.45 + this.random() * 0.2;
       }
