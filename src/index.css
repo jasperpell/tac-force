@@ -308,6 +308,22 @@ canvas {
   --ammo-text-color: #ef5350;
 }
 
+.weapon-box.reloading {
+  --ammo-fill-color: #9cdafa;
+}
+
+.weapon-status {
+  position: absolute;
+  top: 5px;
+  left: 8px;
+  font-weight: 700;
+  font-size: 0.6875rem;
+  line-height: 1;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--ammo-fill-color);
+}
+
 .weapon-box-bottom-edge {
   position: absolute;
   bottom: -2px;

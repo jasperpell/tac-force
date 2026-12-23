@@ -191,6 +191,7 @@ export function HUD({ gameRef, paused }: { gameRef: React.RefObject<Game | null>
   const renderWeaponBox = (
     slotIndex: 0 | 1,
     weaponName: string,
+    fireMode: string,
     keybind: number,
     isActive: boolean,
     currentAmmo: number,
@@ -199,13 +200,13 @@ export function HUD({ gameRef, paused }: { gameRef: React.RefObject<Game | null>
     transitionDurationStr: string,
     icon?: string
   ) => {
-    const ammoToneClass = !isActive
-      ? ''
-      : percent <= 0.001
-        ? 'ammo-empty'
-        : percent < 0.25
-          ? 'ammo-low'
-          : '';
+    let ammoToneClass = '';
+    if (isActive) {
+      if (isReloading) ammoToneClass = 'reloading';
+      else if (percent <= 0.001) ammoToneClass = 'ammo-empty';
+      else if (percent < 0.25) ammoToneClass = 'ammo-low';
+    }
+    const showReloadHint = percent < 0.25 && reserveAmmo > 0;
     return (
       <div className={isActive ? 'weapon-primary' : 'weapon-secondary'}>
         <div
@@ -234,6 +235,12 @@ export function HUD({ gameRef, paused }: { gameRef: React.RefObject<Game | null>
             <img src={icon} alt={weaponName} className="weapon-icon" />
           ) : (
             <span className="weapon-placeholder">{weaponName}</span>
+          )}
+
+          {isActive && (
+            <div className="weapon-status">
+              {isReloading ? 'Reloading' : showReloadHint ? 'R Reload' : fireMode}
+            </div>
           )}
 
           <div className="weapon-box-bottom-edge">
@@ -351,6 +358,7 @@ export function HUD({ gameRef, paused }: { gameRef: React.RefObject<Game | null>
         {renderWeaponBox(
           0,
           assaultRifleConfig.displayName,
+          assaultRifleConfig.stats.fireMode,
           1,
           activeWeapon === 1,
           ammo,
@@ -362,6 +370,7 @@ export function HUD({ gameRef, paused }: { gameRef: React.RefObject<Game | null>
         {renderWeaponBox(
           1,
           pistolConfig.displayName,
+          pistolConfig.stats.fireMode,
           2,
           activeWeapon === 2,
           pistolAmmo,
