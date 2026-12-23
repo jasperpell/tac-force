@@ -15,6 +15,7 @@ import { drawDecoy, drawDecoyAim } from './DrawDecoy';
 import { drawInteractTooltip, drawInteractProximityCircle } from './InteractTooltip';
 import type { Interactions } from './Interactions';
 import { Vector2 } from './Vector2';
+import { GuardMemory } from './GuardMemory';
 import { Raycaster } from './Raycaster';
 import type { LineSegment } from './Raycaster';
 import type { LoadedWeapon } from '../assets/3d-models/WeaponRegistry';
@@ -140,6 +141,7 @@ export class RenderSystem {
 
   bulletImage: HTMLImageElement;
 
+  private guardMemory = new GuardMemory();
   private lastFowStamp: {
     eyeX: number;
     eyeY: number;
@@ -169,7 +171,7 @@ export class RenderSystem {
     this.bulletImage.src = bulletNoCasingSvgUrl;
   }
 
-  private resolveEnemyWeapon(state: RenderState, enemy: Enemy): LoadedWeapon {
+  private resolveEnemyWeapon(state: RenderState, enemy: Pick<Enemy, 'equippedWeaponId'>): LoadedWeapon {
     return state.enemyWeapons?.[enemy.equippedWeaponId] ?? state.enemyWeapon;
   }
 
@@ -529,33 +531,17 @@ export class RenderSystem {
     flashTimer: number,
     walls: LineSegment[],
     largeCabinets: LargeCabinet[],
-    fovPoly?: Vector2[],
-    eyePos?: Vector2,
-    facingAngle?: number,
-    lightRadius: number = 600
+    lightRadius: number,
+    view?: { polygon: Path2D; cone: Path2D }
   ) {
     if (flashTimer <= 0) return;
 
     ctx.save();
     const flashIntensity = Math.max(0, flashTimer / 0.05);
 
-    if (fovPoly && fovPoly.length > 0) {
-      ctx.beginPath();
-      ctx.moveTo(fovPoly[0].x, fovPoly[0].y);
-      for (let i = 1; i < fovPoly.length; i++) {
-        ctx.lineTo(fovPoly[i].x, fovPoly[i].y);
-      }
-      ctx.closePath();
-      ctx.clip();
-    }
-
-    if (eyePos !== undefined && facingAngle !== undefined) {
-      ctx.beginPath();
-      ctx.moveTo(eyePos.x, eyePos.y);
-      const fovHalfAngle = (VISION_FOV_HALF_ANGLE_DEG * Math.PI) / 180;
-      ctx.arc(eyePos.x, eyePos.y, 3000, facingAngle - fovHalfAngle, facingAngle + fovHalfAngle);
-      ctx.closePath();
-      ctx.clip();
+    if (view) {
+      ctx.clip(view.polygon);
+      ctx.clip(view.cone);
     }
 
     const flashWalls = Raycaster.cullSegmentsToRadius(walls, gunTip, lightRadius);
@@ -709,6 +695,23 @@ export class RenderSystem {
     }
     visionWalls.push(...Raycaster.getBoundingBoxSegments(bboxMinX, bboxMinY, bboxMaxX, bboxMaxY));
     const fovPoly = Raycaster.getVisibilityPolygon(eyePos, visionWalls);
+    const polygon = new Path2D();
+    for (const point of fovPoly) polygon.lineTo(point.x, point.y);
+    polygon.closePath();
+    const cone = new Path2D();
+    const halfAngle = VISION_FOV_HALF_ANGLE_DEG * Math.PI / 180;
+    cone.moveTo(eyePos.x, eyePos.y);
+    cone.arc(eyePos.x, eyePos.y, Math.max(3000, cullRadius), facingAngle - halfAngle, facingAngle + halfAngle);
+    cone.closePath();
+
+    // Test with the exact same world-space clip paths as the visible frame.
+    // The context still has its identity transform here.
+    const visible = ({ x, y }: Vector2) =>
+      x >= boundLeft && x < boundLeft + viewWidth && y >= boundTop && y < boundTop + viewHeight &&
+      ctx.isPointInPath(cone, x, y) && ctx.isPointInPath(polygon, x, y);
+    this.guardMemory.update(state.enemies, visible);
+    this.guardMemory.observeEvidence(state.gunDrops, visible);
+    this.guardMemory.observeEvidence(state.bloodSplatters, visible);
 
     // Update persistent memory mask (skip redundant re-stamps when pose and walls haven't changed)
     const canSkipFowStamp =
@@ -726,22 +729,9 @@ export class RenderSystem {
     if (fovPoly.length > 0 && !canSkipFowStamp) {
       this.fowMaskCtx.save();
 
-      this.fowMaskCtx.beginPath();
-      this.fowMaskCtx.moveTo(fovPoly[0].x, fovPoly[0].y);
-      for (let i = 1; i < fovPoly.length; i++) {
-        this.fowMaskCtx.lineTo(fovPoly[i].x, fovPoly[i].y);
-      }
-      this.fowMaskCtx.closePath();
-      this.fowMaskCtx.clip();
-
-      this.fowMaskCtx.beginPath();
-      this.fowMaskCtx.moveTo(eyePos.x, eyePos.y);
-      const fovHalfAngle = (VISION_FOV_HALF_ANGLE_DEG * Math.PI) / 180;
-      this.fowMaskCtx.arc(eyePos.x, eyePos.y, Math.max(3000, cullRadius), facingAngle - fovHalfAngle, facingAngle + fovHalfAngle);
-      this.fowMaskCtx.closePath();
-
+      this.fowMaskCtx.clip(polygon);
       this.fowMaskCtx.fillStyle = '#ffffff';
-      this.fowMaskCtx.fill();
+      this.fowMaskCtx.fill(cone);
 
       this.fowMaskCtx.restore();
 
@@ -818,7 +808,7 @@ export class RenderSystem {
     }
 
     for (const splatter of state.bloodSplatters) {
-      splatter.draw(ctx, true);
+      if (this.guardMemory.hasSeen(splatter)) splatter.draw(ctx, true);
     }
 
     for (const debris of state.debrisList) {
@@ -839,17 +829,15 @@ export class RenderSystem {
       medkit.draw(ctx, true);
     }
     this.drawExtractionZone(ctx, state.extractionZone, state.reducedFlashes ? 0 : state.simTime, true);
-    // Only the last position the player actually saw an enemy at is remembered in
-    // the fog of war - never its true live position while out of sight.
     for (const enemy of state.enemies) {
-      if (!enemy.lastSeenPos) continue;
-      const enemyWeapon = this.resolveEnemyWeapon(state, enemy);
-      this.drawCharacter(ctx, enemy.lastSeenPos, enemy.lastSeenAngle, 0, 0, 0, enemy.isDead ? 'dead' : 'memory', enemyWeapon, 0, null, true);
+      const seen = this.guardMemory.get(enemy);
+      if (!seen) continue;
+      const weapon = this.resolveEnemyWeapon(state, seen);
+      this.drawCharacter(ctx, seen.pos, seen.playerAngle, 0, 0, 0, seen.isDead ? 'dead' : 'memory', weapon, 0, null, true);
     }
     for (const gun of state.gunDrops) {
-      gun.draw(ctx, true);
+      if (this.guardMemory.hasSeen(gun)) gun.draw(ctx, true);
     }
-
     ctx.restore();
 
     // Darkness Mask
@@ -893,21 +881,8 @@ export class RenderSystem {
     if (fovPoly.length > 0) {
       ctx.save();
 
-      ctx.beginPath();
-      ctx.moveTo(fovPoly[0].x, fovPoly[0].y);
-      for (let i = 1; i < fovPoly.length; i++) {
-        ctx.lineTo(fovPoly[i].x, fovPoly[i].y);
-      }
-      ctx.closePath();
-      ctx.clip();
-
-      ctx.beginPath();
-      ctx.moveTo(eyePos.x, eyePos.y);
-      const angle = Math.atan2(state.player.dir.y, state.player.dir.x);
-      const fovHalfAngle = (VISION_FOV_HALF_ANGLE_DEG * Math.PI) / 180;
-      ctx.arc(eyePos.x, eyePos.y, 3000, angle - fovHalfAngle, angle + fovHalfAngle);
-      ctx.closePath();
-      ctx.clip();
+      ctx.clip(polygon);
+      ctx.clip(cone);
 
       this.drawOfficeCarpet(ctx, boundLeft, boundTop, viewWidth, viewHeight, false);
 
@@ -1043,9 +1018,6 @@ export class RenderSystem {
             enemy.muzzleFlashTimer,
             state.walls,
             state.largeCabinets,
-            undefined,
-            undefined,
-            undefined,
             300
           );
         }
@@ -1141,15 +1113,7 @@ export class RenderSystem {
     if (state.devMode) {
       ctx.save();
 
-      if (fovPoly.length > 0) {
-        ctx.beginPath();
-        ctx.moveTo(fovPoly[0].x, fovPoly[0].y);
-        for (let i = 1; i < fovPoly.length; i++) {
-          ctx.lineTo(fovPoly[i].x, fovPoly[i].y);
-        }
-        ctx.closePath();
-        ctx.clip();
-      }
+      ctx.clip(polygon);
 
       const baseGunAngle = state.player.baseGunAngle;
       const coneOriginX = recoiledGunWorldX;
@@ -1190,10 +1154,8 @@ export class RenderSystem {
         state.muzzleFlashTimer,
         state.walls,
         state.largeCabinets,
-        fovPoly,
-        eyePos,
-        facingAngle,
-        600
+        600,
+        { polygon, cone }
       );
     }
 

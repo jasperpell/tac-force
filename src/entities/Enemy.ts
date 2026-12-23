@@ -96,10 +96,6 @@ export class Enemy {
 
 
 
-  lastSeenPos: Vector2 | null = null;
-
-  lastSeenAngle: number = 0;
-
 
 
   awarenessState: AwarenessState = 'idle';

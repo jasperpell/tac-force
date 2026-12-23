@@ -1192,11 +1192,6 @@ export class Game {
         this.spawnBloodAround(enemy.pos, enemy.radius, 1.4);
         this.gunDrops.push(new GunDrop(enemy.pos.clone(), weaponRegistry.get(enemy.equippedWeaponId)));
       }
-
-      if (isPointInFOV(this.player, enemy.pos, this.walls, this.largeCabinets)) {
-        enemy.lastSeenPos = enemy.pos.clone();
-        enemy.lastSeenAngle = enemy.playerAngle;
-      }
     }
 
     const { itemReached, bodyReached } = this.player.updatePickupAnimation(dt);
