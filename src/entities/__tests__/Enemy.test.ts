@@ -13,6 +13,23 @@ import { Player } from '../Player';
 import { Vector2 } from '../../engine/Vector2';
 
 describe('Enemy', () => {
+  it('abandons a lure for visual contact or a new sound and ignores it during combat', () => {
+    const guard = new Enemy(100, 100, undefined, 'pistol', () => 0);
+    const player = new Player(150, 100);
+    const decoy = new Vector2(210, 200);
+    guard.hearDecoy(decoy);
+    expect(guard.investigateTarget).toEqual(decoy);
+    guard.alertToGunshot(new Vector2(160, 120));
+    expect(guard.investigateTarget).toEqual(new Vector2(160, 120));
+    guard.update(1 / 60, [], player, [], 0, () => {});
+    expect(guard.investigateTarget).toEqual(player.pos);
+    guard.alertToGunshot(player.pos);
+    guard.update(1 / 60, [], player, [], 1 / 60, () => {});
+    expect(guard.awarenessState).toBe('engaged');
+    guard.hearDecoy(decoy);
+    expect(guard.investigateTarget).toEqual(player.pos);
+  });
+
   it('raises visual suspicion during the gunshot investigation', () => {
     const enemy = new Enemy(100, 100);
     enemy.playerAngle = 0;

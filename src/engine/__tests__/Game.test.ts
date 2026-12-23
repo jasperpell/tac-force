@@ -156,6 +156,45 @@ describe('Body separation', () => {
 });
 
 describe('Guard movement', () => {
+  it('walks all the way to a distant audible decoy, searches and returns to patrol', () => {
+    game.map.playBounds = { x: 0, y: 0, w: 10, h: 10 };
+    const guard = new Enemy(50, 50, undefined, 'pistol', () => 0);
+    const target = new Vector2(194, 158); // 180 px, the outer edge of the hearing radius.
+    game.player.isDead = true;
+    const shoot = vi.fn();
+    let arrived = 0;
+    for (let tick = 0; tick < 60 * 16; tick++) {
+      if (tick === 0 || tick === 120 || tick === 240) guard.hearDecoy(target);
+      guard.update(1 / 60, [], game.player, [], tick / 60, shoot, game.map);
+      expect(guard.suspicionMeter).toBeLessThanOrEqual(0.3);
+      if (guard.pos.dist(target) <= 12 && !arrived) {
+        arrived = tick;
+        expect(guard.awarenessState).toBe('investigating');
+      }
+      if (tick === 60 * 10) {
+        expect(guard.pos.dist(target)).toBeLessThanOrEqual(12);
+        expect(guard.awarenessState).toBe('investigating');
+      }
+    }
+    expect(arrived).toBeGreaterThan(0);
+    expect(guard.awarenessState).toBe('idle');
+    expect(guard.investigateTarget).toBeNull();
+    expect(shoot).not.toHaveBeenCalled();
+  });
+
+  it('gives up on an inaccessible decoy without crossing glass', () => {
+    game.map.playBounds = { x: 0, y: 0, w: 6, h: 6 };
+    const guard = new Enemy(20, 20, undefined, 'pistol', () => 0);
+    game.player.isDead = true;
+    const glass = [{ p1: new Vector2(40, 0), p2: new Vector2(40, 240), isWindow: true }];
+    guard.hearDecoy(new Vector2(190, 20));
+    for (let tick = 0; tick < 60 * 13; tick++) {
+      guard.update(1 / 60, glass, game.player, [], tick / 60, () => {}, game.map);
+    }
+    expect(guard.pos.x).toBeLessThanOrEqual(30);
+    expect(guard.awarenessState).toBe('idle');
+  });
+
   it('reaches an investigation target by walking around a riddled panel', () => {
     game.map.playBounds = { x: 0, y: 0, w: 6, h: 6 };
     const guard = new Enemy(20, 20, undefined, 'pistol', () => 0);

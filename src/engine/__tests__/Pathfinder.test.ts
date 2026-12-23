@@ -14,6 +14,19 @@ function makeMapStub() {
 }
 
 describe('Pathfinder', () => {
+  it('only takes a direct approach when the whole body clears walls and furniture', () => {
+    const start = new Vector2(20, 20);
+    const target = new Vector2(160, 20);
+    const corner = { p1: new Vector2(50, 29), p2: new Vector2(50, 60) };
+    const cabinet = { pos: new Vector2(110, 35), w: 20, h: 20 };
+    expect(Pathfinder.canApproach(start, target, [corner], [], 10, 12)).toBe(false);
+    expect(Pathfinder.canApproach(start, target, [], [cabinet], 10, 12)).toBe(false);
+    expect(Pathfinder.canApproach(start, target, [], [], 10, 12)).toBe(true);
+    const edge = { p1: new Vector2(160, 0), p2: new Vector2(160, 40) };
+    expect(Pathfinder.canApproach(start, target, [edge], [], 10, 12)).toBe(true);
+    expect(Pathfinder.canApproach(start, target, [edge], [], 10, 6)).toBe(false);
+  });
+
   it('routes around a solid wall through an open doorway gap', () => {
     const map = makeMapStub();
     // Vertical wall along x=80 from y=0 to y=200, leaving gap at y=200..240

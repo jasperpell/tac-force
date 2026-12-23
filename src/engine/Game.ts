@@ -603,8 +603,7 @@ export class Game {
       if (distance > DECOY_RADIUS) continue;
       const walls = Pathfinder.countObstructingWalls(pos, guard.pos, this.walls);
       if (walls > 1 || (walls === 1 && distance > DECOY_RADIUS / 2)) continue;
-      // Repeated chirps hold attention without building up combat suspicion.
-      guard.alertTo(pos, Math.max(0, 0.3 - guard.suspicionMeter), 4);
+      guard.hearDecoy(pos);
     }
   }
 

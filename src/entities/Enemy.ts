@@ -43,6 +43,7 @@ export class Enemy {
   static readonly ADS_WALK_SPEED_MULT = 0.5;
 
   static readonly SUSPICION_DECAY = 0.25;
+  private static readonly SEARCH_RADIUS = 12;
 
   /** Seconds out of line-of-sight before dropping from combat to investigating (?). */
   static readonly INVESTIGATE_AFTER_LOS_TIME = 1.5;
@@ -121,6 +122,7 @@ export class Enemy {
   private statusIndicatorTimer: number = 0;
 
   private soundAlertTimer = 0;
+  private decoyTime = 0;
 
   lastShotTime = -Infinity;
 
@@ -251,10 +253,22 @@ export class Enemy {
   alertTo(pos: Vector2, meterBump: number, graceSeconds = 0.65) {
     if (this.isDead) return;
     if (this.awarenessState === 'idle') this.setAwarenessState('investigating');
+    if (this.decoyTime > 0) this.lastPathGoal = null;
+    this.decoyTime = 0;
     this.investigateTarget = pos.clone();
     this.isSearching = false;
     this.suspicionMeter = Math.min(1, this.suspicionMeter + meterBump);
     this.soundAlertTimer = Math.max(this.soundAlertTimer, graceSeconds);
+  }
+
+  hearDecoy(pos: Vector2) {
+    if (this.isDead || this.awarenessState === 'engaged') return;
+    this.lastPathGoal = null;
+    // A chirp sustains interest without adding more suspicion each time.
+    this.alertTo(pos, Math.max(0, 0.3 - this.suspicionMeter), 4);
+    // Allow for a detour and a short search. An unreachable decoy must
+    // eventually release the guard even if a door remains blocked.
+    this.decoyTime = Math.min(12, this.pos.dist(pos) / Enemy.WALK_SPEED + 4);
   }
 
   alertToGunshot(pos: Vector2, bump: number = Enemy.GUNSHOT_SUSPICION_BUMP) {
@@ -314,6 +328,8 @@ export class Enemy {
 
   private updateAwareness(dt: number, player: Player, canSee: boolean) {
     if (canSee) {
+      if (this.decoyTime > 0) this.lastPathGoal = null;
+      this.decoyTime = 0;
       this.losLostTimer = 0;
       this.isSearching = false;
       this.investigateTarget = player.pos.clone();
@@ -332,7 +348,7 @@ export class Enemy {
       }
     } else if (this.awarenessState === 'investigating' && this.soundAlertTimer <= 0) {
       this.suspicionMeter = Math.max(0, this.suspicionMeter - Enemy.SUSPICION_DECAY * dt);
-      if (this.suspicionMeter <= 0) this.setAwarenessState('idle');
+      if (this.suspicionMeter <= 0 && this.decoyTime <= 0) this.setAwarenessState('idle');
     }
   }
 
@@ -357,7 +373,7 @@ export class Enemy {
     this.baseGunAngle = lookAngle;
     this.gunAngle = this.moveTowardsAngle(this.gunAngle, lookAngle, this.gunTurnSpeed * dt);
 
-    let aimDownSights = this.awarenessState === 'investigating';
+    let aimDownSights = this.awarenessState === 'investigating' && (this.decoyTime <= 0 || this.isSearching);
     if (engaged && canSee) {
       const distance = this.pos.dist(player.pos);
       aimDownSights = distance >= Enemy.COMBAT_CLOSE_RANGE &&
@@ -398,7 +414,9 @@ export class Enemy {
       this.pathTimer -= dt;
       const goalMoved = !this.lastPathGoal || this.lastPathGoal.dist(target) > map.tileSize * 0.75;
       if (this.path.length === 0 || this.pathTimer <= 0 || goalMoved) {
-        this.path = Pathfinder.findPath(this.pos, target, map, walls, cabinets, this.radius);
+        this.path = this.decoyTime > 0 && Pathfinder.canApproach(this.pos, target, walls, cabinets, this.radius, Enemy.SEARCH_RADIUS)
+          ? [target.clone()]
+          : Pathfinder.findPath(this.pos, target, map, walls, cabinets, this.radius);
         this.lastPathGoal = target.clone();
         this.pathTimer = 0.45 + this.random() * 0.2;
       }
@@ -525,29 +543,19 @@ export class Enemy {
     } else if (this.awarenessState === 'investigating' && this.investigateTarget) {
 
       const dist = this.investigateTarget.dist(this.pos);
-
-      if (dist > 12 && !this.isSearching) {
-
-        currentSpeed = Enemy.WALK_SPEED * Enemy.ADS_WALK_SPEED_MULT * this.pushingCabinetSpeedMult;
-
+      if (dist > Enemy.SEARCH_RADIUS && !this.isSearching) {
+        const pace = this.decoyTime > 0 ? 1 : Enemy.ADS_WALK_SPEED_MULT;
+        currentSpeed = Enemy.WALK_SPEED * pace * this.pushingCabinetSpeedMult;
         moved = this.followTargetWithPath(dt, this.investigateTarget, currentSpeed, walls, map, cabinets);
-
       } else {
-
         this.isSearching = true;
-
+        this.decoyTime = Math.min(this.decoyTime, 2);
         this.searchTimer -= dt;
-
         if (this.searchTimer <= 0) {
-
           this.searchLookDir *= -1;
-
           this.searchTimer = 0.8 + this.random() * 0.7;
-
         }
-
       }
-
     } else if (this.awarenessState === 'engaged') {
 
       if (!canSeePlayer && this.investigateTarget) {
@@ -722,13 +730,8 @@ export class Enemy {
 
 
 
-    if (this.soundAlertTimer > 0) {
-
-      this.soundAlertTimer = Math.max(0, this.soundAlertTimer - dt);
-
-    }
-
-
+    this.soundAlertTimer = Math.max(0, this.soundAlertTimer - dt);
+    this.decoyTime = Math.max(0, this.decoyTime - dt);
 
     if (this.doorOpenCooldown > 0) {
 

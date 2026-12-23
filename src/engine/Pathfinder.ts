@@ -1,4 +1,5 @@
 import { Vector2 } from './Vector2';
+import { clearTravel } from './Clearance';
 import { Raycaster } from './Raycaster';
 import type { LineSegment } from './Raycaster';
 import type { Map as GameMap } from './Map';
@@ -28,6 +29,32 @@ function edgeKey(x1: number, y1: number, x2: number, y2: number): string {
  * small penalty so enemies prefer open routes but will still path through and open doors.
  */
 export class Pathfinder {
+  /** A straight approach can end within reach of a sound, including at the
+   * edge of a cabinet. Sweep the whole body before skipping tile waypoints.
+   */
+  static canApproach(
+    start: Vector2, target: Vector2, walls: LineSegment[], cabinets: CabinetObstacle[], radius: number, reach: number,
+  ): boolean {
+    const delta = target.sub(start);
+    const distance = delta.mag();
+    if (distance <= reach) return true;
+    const direction = delta.div(distance);
+    const travel = distance - reach;
+    if (clearTravel(start, direction, travel, radius, walls) < travel) return false;
+    const left = Math.min(start.x, target.x) - radius;
+    const right = Math.max(start.x, target.x) + radius;
+    const top = Math.min(start.y, target.y) - radius;
+    const bottom = Math.max(start.y, target.y) + radius;
+    for (const { pos, w, h } of cabinets) {
+      const x = pos.x - w / 2;
+      const y = pos.y - h / 2;
+      if (x > right || x + w < left || y > bottom || y + h < top) continue;
+      const edges = Raycaster.getBoundingBoxSegments(x, y, x + w, y + h);
+      if (clearTravel(start, direction, travel, radius, edges) < travel) return false;
+    }
+    return true;
+  }
+
   static findPath(
     start: Vector2,
     goal: Vector2,
