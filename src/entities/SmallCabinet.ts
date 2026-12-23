@@ -121,16 +121,23 @@ export class SmallCabinet {
   }
 
   draw(ctx: CanvasRenderingContext2D, isDim: boolean = false, isDevMode: boolean = false) {
-    ctx.fillStyle = isDim ? '#78746a' : '#D3CDBB'; // cabinet color
-    ctx.fillRect(this.pos.x - this.w / 2, this.pos.y - this.h / 2, this.w, this.h);
+    const left = this.pos.x - this.w / 2;
+    const top = this.pos.y - this.h / 2;
+
+    // Very light contact shadow so low cabinets stay grounded yet unmistakably lower than tall cabinets
+    ctx.fillStyle = isDim ? 'rgba(0, 0, 0, 0.08)' : 'rgba(0, 0, 0, 0.14)';
+    ctx.fillRect(left + 0.8, top + 0.9, this.w, this.h);
+
+    ctx.fillStyle = isDim ? '#7f7b71' : '#dad4c2'; // lighter low-profile cabinet top
+    ctx.fillRect(left, top, this.w, this.h);
     
-    // Draw some cabinet details (like a handle or drawer lines)
-    ctx.strokeStyle = isDim ? '#504d46' : '#a09b8c';
-    ctx.lineWidth = 1;
-    ctx.strokeRect(this.pos.x - this.w / 2, this.pos.y - this.h / 2, this.w, this.h);
+    // Crisp thin border for low-profile feel
+    ctx.strokeStyle = isDim ? '#5a564e' : '#a7a191';
+    ctx.lineWidth = 0.85;
+    ctx.strokeRect(left, top, this.w, this.h);
     
     // Draw U-shaped handles on the FRONT edge (facing away from the wall into the room)
-    const handleColor = isDim ? '#606060' : '#d0d0d0';
+    const handleColor = isDim ? '#646058' : '#e4dfd2';
     ctx.strokeStyle = handleColor;
     ctx.lineWidth = 1;
     ctx.lineCap = 'round';

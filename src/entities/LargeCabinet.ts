@@ -151,28 +151,83 @@ export class LargeCabinet {
   }
 
   draw(ctx: CanvasRenderingContext2D, isDim: boolean = false, isDevMode: boolean = false) {
-    ctx.fillStyle = isDim ? '#78746a' : '#D3CDBB'; // cabinet color
-    ctx.strokeStyle = isDim ? '#504d46' : '#a09b8c';
-    ctx.lineWidth = 1;
+    const hw = this.w / 2;
+    const hh = this.h / 2;
+    const left = this.pos.x - hw;
+    const top = this.pos.y - hh;
 
-    ctx.beginPath();
-    if (this.localSegments.length > 0) {
-      ctx.moveTo(this.pos.x + this.localSegments[0].p1.x, this.pos.y + this.localSegments[0].p1.y);
-      for (let i = 0; i < this.localSegments.length; i++) {
-        const p2 = this.localSegments[i].p2;
-        ctx.lineTo(this.pos.x + p2.x, this.pos.y + p2.y);
+    const traceOutline = (ox: number = 0, oy: number = 0) => {
+      ctx.beginPath();
+      if (this.localSegments.length > 0) {
+        ctx.moveTo(this.pos.x + this.localSegments[0].p1.x + ox, this.pos.y + this.localSegments[0].p1.y + oy);
+        for (let i = 0; i < this.localSegments.length; i++) {
+          const p2 = this.localSegments[i].p2;
+          ctx.lineTo(this.pos.x + p2.x + ox, this.pos.y + p2.y + oy);
+        }
+      } else {
+        ctx.rect(left + ox, top + oy, this.w, this.h);
       }
-    } else {
-      ctx.rect(this.pos.x - this.w / 2, this.pos.y - this.h / 2, this.w, this.h);
-    }
-    ctx.closePath();
+      ctx.closePath();
+    };
+
+    // Subtle grounded drop shadow to convey tall, vision-blocking mass
+    ctx.save();
+    traceOutline(2.6, 3.2);
+    ctx.fillStyle = isDim ? 'rgba(0, 0, 0, 0.24)' : 'rgba(0, 0, 0, 0.38)';
     ctx.fill();
+    ctx.restore();
+
+    // Heavy darker top fill with gentle top-left to bottom-right height gradient
+    const topGrad = ctx.createLinearGradient(left, top, left + this.w, top + this.h);
+    if (isDim) {
+      topGrad.addColorStop(0, '#4c4840');
+      topGrad.addColorStop(1, '#393630');
+    } else {
+      topGrad.addColorStop(0, '#8f8879');
+      topGrad.addColorStop(1, '#686256');
+    }
+    traceOutline();
+    ctx.fillStyle = topGrad;
+    ctx.fill();
+
+    // Inner bevel shading & top-surface panel seam clipped to outline (preserves dents)
+    ctx.save();
+    traceOutline();
+    ctx.clip();
+
+    traceOutline();
+    ctx.strokeStyle = isDim ? 'rgba(18, 16, 14, 0.45)' : 'rgba(26, 22, 16, 0.36)';
+    ctx.lineWidth = 3.2;
     ctx.stroke();
-    
+
+    // Subtle directional bevel highlight on upper-left edge
+    ctx.strokeStyle = isDim ? 'rgba(255, 252, 240, 0.06)' : 'rgba(255, 250, 232, 0.18)';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(left + 1.5, top + this.h - 2);
+    ctx.lineTo(left + 1.5, top + 1.5);
+    ctx.lineTo(left + this.w - 2, top + 1.5);
+    ctx.stroke();
+
+    // Inset top cap seam to read like a tall locker/filing cabinet roof
+    if (this.w > 10 && this.h > 10) {
+      ctx.strokeStyle = isDim ? 'rgba(20, 18, 16, 0.35)' : 'rgba(34, 30, 24, 0.32)';
+      ctx.lineWidth = 0.7;
+      ctx.strokeRect(left + 3, top + 3, this.w - 6, this.h - 6);
+    }
+
+    ctx.restore();
+
+    // Crisp dark rim edge separating tall cover clearly from low cabinets and floor
+    traceOutline();
+    ctx.strokeStyle = isDim ? '#24211d' : '#2d2822';
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+
     // Draw I-shaped handles on the FRONT edge (facing away from the wall into the room)
-    const handleColor = isDim ? '#606060' : '#d0d0d0';
+    const handleColor = isDim ? '#56524b' : '#c6bfb0';
     ctx.strokeStyle = handleColor;
-    ctx.lineWidth = 1;
+    ctx.lineWidth = 1.1;
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
 
@@ -238,7 +293,7 @@ export class LargeCabinet {
       ctx.font = '4.5px sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillStyle = isDim ? '#404040' : '#505050';
+      ctx.fillStyle = isDim ? '#8a857b' : '#e4dfd3';
 
       const lineHeight = 7;
       const totalHeight = lines.length * lineHeight;

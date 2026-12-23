@@ -68,6 +68,123 @@ canvas {
   gap: 0.25rem 1rem;
 }
 
+.floor-banner {
+  position: absolute;
+  top: 2.25rem;
+  left: 50%;
+  transform: translateX(-50%);
+  text-align: center;
+  white-space: nowrap;
+  pointer-events: none;
+  text-shadow: 1px 1px 2px rgba(0, 0, 0, 0.9);
+}
+
+.floor-banner::before,
+.floor-banner::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: rgba(255, 255, 255, 0.22);
+  opacity: 0;
+}
+
+.floor-banner::before {
+  left: 50%;
+  animation: floorBannerEdgeLeft 3.2s forwards;
+}
+
+.floor-banner::after {
+  right: 50%;
+  animation: floorBannerEdgeRight 3.2s forwards;
+}
+
+.floor-banner-inner {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.55rem 1.25rem;
+  background: rgba(0, 0, 0, 0.55);
+  border-top: 1px solid rgba(255, 255, 255, 0.22);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.22);
+  clip-path: inset(0 50% 0 50%);
+  opacity: 0;
+  animation: floorBannerReveal 3.2s forwards;
+}
+
+.floor-banner-title {
+  font-size: 0.9rem;
+  font-weight: 700;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  line-height: 1.2;
+}
+
+@keyframes floorBannerReveal {
+  0% {
+    clip-path: inset(0 50% 0 50%);
+    opacity: 0;
+    animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  14% {
+    clip-path: inset(0 0 0 0);
+    opacity: 1;
+  }
+  86% {
+    clip-path: inset(0 0 0 0);
+    opacity: 1;
+    animation-timing-function: cubic-bezier(0.64, 0, 0.78, 0);
+  }
+  100% {
+    clip-path: inset(0 50% 0 50%);
+    opacity: 0;
+  }
+}
+
+@keyframes floorBannerEdgeLeft {
+  0% {
+    left: 50%;
+    opacity: 0;
+    animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  14% {
+    left: 0;
+    opacity: 1;
+  }
+  86% {
+    left: 0;
+    opacity: 1;
+    animation-timing-function: cubic-bezier(0.64, 0, 0.78, 0);
+  }
+  100% {
+    left: 50%;
+    opacity: 0;
+  }
+}
+
+@keyframes floorBannerEdgeRight {
+  0% {
+    right: 50%;
+    opacity: 0;
+    animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  14% {
+    right: 0;
+    opacity: 1;
+  }
+  86% {
+    right: 0;
+    opacity: 1;
+    animation-timing-function: cubic-bezier(0.64, 0, 0.78, 0);
+  }
+  100% {
+    right: 50%;
+    opacity: 0;
+  }
+}
+
 .hud-top-right {
   position: absolute;
   top: 2rem;
@@ -128,8 +245,31 @@ canvas {
 }
 
 .weapon-box {
+  --seg-left-len: 12;
+  --seg-border-left-len: 120;
+  --seg-border-top-len: 238;
+  --seg-top-len: 49;
+  --seg-keybind-len: 22;
+  --seg-bottom-len: 49;
+  --seg-right-len: 12;
+  --seg-name-len: 117;
+  --seg-mid-len: 64;
+  --seg-border-left-start: var(--seg-left-len);
+  --seg-border-top-start: calc(var(--seg-border-left-start) + var(--seg-border-left-len));
+  --seg-top-start: calc(var(--seg-border-top-start) + var(--seg-border-top-len));
+  --seg-keybind-start: calc(var(--seg-top-start) + var(--seg-top-len));
+  --seg-bottom-start: calc(var(--seg-keybind-start) + var(--seg-keybind-len));
+  --seg-right-start: calc(var(--seg-bottom-start) + var(--seg-bottom-len));
+  --seg-name-start: calc(var(--seg-right-start) + var(--seg-right-len));
+  --seg-mid-start: calc(var(--seg-name-start) + var(--seg-name-len));
+  --seg-keybind-mid: calc(var(--seg-keybind-start) + var(--seg-keybind-len) / 2);
+  --seg-name-mid: calc(var(--seg-name-start) + var(--seg-name-len) / 2);
+  --edge-perimeter: max(1, calc(var(--seg-mid-start) + var(--seg-mid-len)));
+  --ammo-fill-color: #ffffff;
+  --ammo-border-color: rgba(255, 255, 255, 0.15);
+  --ammo-text-color: #ffffff;
   background: rgba(0, 0, 0, 0.6);
-  border: 2px solid rgba(255, 255, 255, 0.15);
+  border: 2px solid var(--ammo-border-color);
   border-bottom: none;
   border-right: none;
   border-radius: 0;
@@ -143,6 +283,17 @@ canvas {
   position: relative;
   margin-bottom: 2px;
   transition: all 0.3s ease, --ammo-percent var(--reload-duration, 0.15s) linear;
+}
+
+.weapon-box.ammo-low {
+  --ammo-fill-color: #f5b041;
+  --ammo-text-color: #f5b041;
+}
+
+.weapon-box.ammo-empty {
+  --ammo-fill-color: #ef5350;
+  --ammo-border-color: rgba(239, 83, 80, 0.6);
+  --ammo-text-color: #ef5350;
 }
 
 .weapon-box-bottom-edge {
@@ -164,7 +315,7 @@ canvas {
 
 .edge-left, .edge-right, .edge-mid {
   height: 2px;
-  background: rgba(255, 255, 255, 0.15);
+  background: var(--ammo-border-color);
 }
 
 .edge-left, .edge-right {
@@ -178,7 +329,7 @@ canvas {
 .weapon-box.small {
   width: 120px;
   height: 60px;
-  border: 2px solid rgba(255, 255, 255, 0.15);
+  border: 2px solid var(--ammo-border-color);
   border-bottom: none;
   border-right: none;
   padding: 0.5rem;
@@ -204,18 +355,40 @@ canvas {
 
 
 .edge-fill {
-  background: white;
+  background: var(--ammo-fill-color, #ffffff);
   width: 100%;
   height: 100%;
+  transition: background-color 0.15s ease;
 }
 
-.edge-left .edge-fill { transform-origin: right; transform: scaleX(clamp(0, (var(--ammo-percent) * 600 - 0) / 12, 1)); }
-.weapon-box-border-left .edge-fill { transform-origin: bottom; transform: scaleY(clamp(0, (var(--ammo-percent) * 600 - 12) / 118, 1)); }
-.weapon-box-border-top .edge-fill { transform-origin: left; transform: scaleX(clamp(0, (var(--ammo-percent) * 600 - 130) / 236, 1)); }
-.edge-top .edge-fill { transform-origin: top; transform: scaleY(clamp(0, (var(--ammo-percent) * 600 - 366) / 45, 1)); }
-.edge-bottom .edge-fill { transform-origin: top; transform: scaleY(clamp(0, (var(--ammo-percent) * 600 - 411) / 45, 1)); }
-.edge-right .edge-fill { transform-origin: right; transform: scaleX(clamp(0, (var(--ammo-percent) * 600 - 456) / 12, 1)); }
-.edge-mid .edge-fill { transform-origin: right; transform: scaleX(clamp(0, (var(--ammo-percent) * 600 - 468) / 132, 1)); }
+.edge-left .edge-fill {
+  transform-origin: right;
+  transform: scaleX(clamp(0, (var(--ammo-percent) * var(--edge-perimeter)) / max(var(--seg-left-len), 0.001), 1));
+}
+.weapon-box-border-left .edge-fill {
+  transform-origin: bottom;
+  transform: scaleY(clamp(0, (var(--ammo-percent) * var(--edge-perimeter) - var(--seg-border-left-start)) / max(var(--seg-border-left-len), 0.001), 1));
+}
+.weapon-box-border-top .edge-fill {
+  transform-origin: left;
+  transform: scaleX(clamp(0, (var(--ammo-percent) * var(--edge-perimeter) - var(--seg-border-top-start)) / max(var(--seg-border-top-len), 0.001), 1));
+}
+.edge-top .edge-fill {
+  transform-origin: top;
+  transform: scaleY(clamp(0, (var(--ammo-percent) * var(--edge-perimeter) - var(--seg-top-start)) / max(var(--seg-top-len), 0.001), 1));
+}
+.edge-bottom .edge-fill {
+  transform-origin: top;
+  transform: scaleY(clamp(0, (var(--ammo-percent) * var(--edge-perimeter) - var(--seg-bottom-start)) / max(var(--seg-bottom-len), 0.001), 1));
+}
+.edge-right .edge-fill {
+  transform-origin: right;
+  transform: scaleX(clamp(0, (var(--ammo-percent) * var(--edge-perimeter) - var(--seg-right-start)) / max(var(--seg-right-len), 0.001), 1));
+}
+.edge-mid .edge-fill {
+  transform-origin: right;
+  transform: scaleX(clamp(0, (var(--ammo-percent) * var(--edge-perimeter) - var(--seg-mid-start)) / max(var(--seg-mid-len), 0.001), 1));
+}
 
 
 .weapon-box-right-edge {
@@ -236,7 +409,7 @@ canvas {
 
 .edge-top, .edge-bottom {
   width: 2px;
-  background: rgba(255, 255, 255, 0.15);
+  background: var(--ammo-border-color);
   flex-grow: 1;
 }
 
@@ -247,7 +420,7 @@ canvas {
   font-weight: 700;
   line-height: 1;
   text-shadow: 1px 1px 2px rgba(0,0,0,0.8);
-  opacity: 0.95;
+  opacity: calc(0.15 + 0.85 * clamp(0, (var(--ammo-percent) * var(--edge-perimeter) - var(--seg-keybind-mid)) * 1000, 1));
 }
 
 
@@ -271,7 +444,7 @@ canvas {
   line-height: 1;
   text-shadow: 1px 1px 2px rgba(0,0,0,0.8);
   white-space: nowrap;
-  opacity: 0.95;
+  opacity: calc(0.15 + 0.85 * clamp(0, (var(--ammo-percent) * var(--edge-perimeter) - var(--seg-name-mid)) * 1000, 1));
   max-width: 120px;
   overflow: hidden;
   transition: max-width 0.3s ease, padding 0.3s ease, opacity 0.3s ease;
@@ -288,10 +461,15 @@ canvas {
   line-height: 1;
   text-shadow: 1px 1px 2px rgba(0,0,0,0.8);
   white-space: nowrap;
+  color: var(--ammo-text-color, #ffffff);
   opacity: calc(0.15 + 0.85 * clamp(0, var(--ammo-percent) * 1000, 1));
   max-width: 120px;
   overflow: hidden;
-  transition: max-width 0.3s ease, padding 0.3s ease, opacity 0.3s ease;
+  transition: max-width 0.3s ease, padding 0.3s ease, opacity 0.3s ease, color 0.15s ease;
+}
+
+.weapon-box.ammo-empty:not(.small) .ammo-count {
+  opacity: 0.85;
 }
 
 .weapon-box.small .ammo-count,

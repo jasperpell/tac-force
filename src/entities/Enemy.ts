@@ -17,6 +17,8 @@ import { soundSystem } from '../engine/SoundSystem';
 import type { Map as GameMap } from '../engine/Map';
 import { Pathfinder } from '../engine/Pathfinder';
 import type { CabinetObstacle } from '../engine/Pathfinder';
+import pistolConfig from '../assets/3d-models/pistol/pistol.json';
+import type { WeaponId } from '../assets/3d-models/types';
 
 
 
@@ -122,6 +124,7 @@ export class Enemy {
 
   lastShotTime = -Infinity;
 
+  equippedWeaponId: WeaponId;
   ammo: number = 30;
   maxAmmo: number = 30;
   reserveAmmo: number = 120;
@@ -154,13 +157,28 @@ export class Enemy {
   private searchLookDir: number = Math.random() < 0.5 ? 1 : -1;
   private onEngaged?: () => void;
 
-  constructor(x: number, y: number, onEngaged?: () => void) {
+  constructor(
+    x: number,
+    y: number,
+    onEngaged?: () => void,
+    equippedWeaponId: WeaponId = 'assault_rifle'
+  ) {
 
     this.pos = new Vector2(x, y);
 
     this.lastStuckPos = this.pos.clone();
 
     this.onEngaged = onEngaged;
+
+    this.equippedWeaponId = equippedWeaponId;
+
+    if (equippedWeaponId === 'pistol') {
+      this.ammo = pistolConfig.stats.magSize;
+      this.maxAmmo = pistolConfig.stats.magSize;
+      this.reserveAmmo = pistolConfig.stats.reserve;
+      this.fireRate = pistolConfig.stats.fireRate;
+      this.reloadDuration = pistolConfig.stats.reloadDuration;
+    }
 
     this.dir = new Vector2(Math.cos(this.wanderAngle), Math.sin(this.wanderAngle));
 

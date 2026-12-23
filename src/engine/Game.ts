@@ -28,6 +28,7 @@ import type { ExtractionZone, FloatingText } from './RenderSystem';
 import { SoundIndicator } from './SoundIndicator';
 import { Pathfinder } from './Pathfinder';
 import { weaponRegistry } from '../assets/3d-models/WeaponRegistry';
+import type { WeaponId } from '../assets/3d-models/types';
 import { getWeaponGrip, gunPivotWorld } from '../assets/3d-models/gripPose';
 
 export type RunStatus = 'playing' | 'dead' | 'extracted';
@@ -57,6 +58,7 @@ export class Game {
   walls: LineSegment[] = [];
   map: Map;
   extractionZone: ExtractionZone;
+  extractionRoomRect?: { x: number; y: number; w: number; h: number };
 
   canvas: HTMLCanvasElement;
   inputManager: InputManager;
@@ -80,6 +82,7 @@ export class Game {
   hitmarkerDuration: number = 0.16;
   hitmarkerIsKill: boolean = false;
   damageFlashTimer: number = 0;
+  damageIndicators: Array<{ sourcePos: Vector2; timer: number; duration: number }> = [];
   devMode: boolean = false;
   soundIndicator: SoundIndicator = new SoundIndicator();
 
@@ -215,13 +218,36 @@ export class Game {
       }
 
       if (placed) {
+        const weaponId: WeaponId = Math.random() < 0.35 ? 'pistol' : 'assault_rifle';
         this.enemies.push(
-          new Enemy(ex, ey, () => {
-            this.timesSpotted++;
-            this.emitStats();
-          })
+          new Enemy(
+            ex,
+            ey,
+            () => {
+              this.timesSpotted++;
+              this.emitStats();
+            },
+            weaponId
+          )
         );
       }
+    }
+
+    if (
+      this.enemies.length >= 3 &&
+      !this.enemies.some((e) => e.equippedWeaponId === 'pistol')
+    ) {
+      const idx = Math.floor(Math.random() * this.enemies.length);
+      const target = this.enemies[idx];
+      this.enemies[idx] = new Enemy(
+        target.pos.x,
+        target.pos.y,
+        () => {
+          this.timesSpotted++;
+          this.emitStats();
+        },
+        'pistol'
+      );
     }
 
     this.setupEvents();
@@ -313,15 +339,33 @@ export class Game {
     };
 
     let fallback: ExtractionZone | null = null;
+    let fallbackRoom: Room | null = null;
     for (const room of ranked) {
       for (const candidate of getCandidates(room)) {
-        if (!fallback) fallback = candidate;
+        if (!fallback) {
+          fallback = candidate;
+          fallbackRoom = room;
+        }
         if (!overlapsCabinet(candidate.x, candidate.y, candidate.w, candidate.h)) {
+          this.extractionRoomRect = {
+            x: room.x * ts,
+            y: room.y * ts,
+            w: room.w * ts,
+            h: room.h * ts,
+          };
           return candidate;
         }
       }
     }
 
+    if (fallbackRoom) {
+      this.extractionRoomRect = {
+        x: fallbackRoom.x * ts,
+        y: fallbackRoom.y * ts,
+        w: fallbackRoom.w * ts,
+        h: fallbackRoom.h * ts,
+      };
+    }
     return fallback!;
   }
 
@@ -415,9 +459,16 @@ export class Game {
       this.soundIndicator.spawn(pos, loudness, type, delay ?? 0);
     });
 
-    const unbindDamaged = eventBus.on('player:damaged', () => {
+    const unbindDamaged = eventBus.on('player:damaged', ({ sourcePos }) => {
       this.damageFlashTimer = 0.28;
       this.cameraShake = Math.max(this.cameraShake, 3.8);
+      if (sourcePos) {
+        this.damageIndicators.push({
+          sourcePos: sourcePos.clone(),
+          timer: 0.65,
+          duration: 0.65,
+        });
+      }
       soundSystem.playPlayerHurt();
     });
 
@@ -582,8 +633,9 @@ export class Game {
 
       const magOriginX = gunPivot.x + Math.cos(gunAngle) * (gunLength * 0.4 - this.player.gunPushBack);
       const magOriginY = gunPivot.y + Math.sin(gunAngle) * (gunLength * 0.4 - this.player.gunPushBack);
+      const variant = this.player.equippedWeaponId === 'pistol' ? 'pistol' : 'rifle';
 
-      this.spawnMagazineDrop(magOriginX, magOriginY, gunAngle, wasEmpty, false);
+      this.spawnMagazineDrop(magOriginX, magOriginY, gunAngle, wasEmpty, false, variant);
     }
   }
 
@@ -591,7 +643,7 @@ export class Game {
     const wasEmpty = enemy.ammo === 0;
     if (!enemy.startReload()) return;
 
-    const weapon = weaponRegistry.get('assault_rifle');
+    const weapon = weaponRegistry.get(enemy.equippedWeaponId);
     const grip = getWeaponGrip(weapon.config);
     const gunPivot = gunPivotWorld(enemy.pos, enemy.playerAngle, enemy.adsProgress, grip);
     const gunAngle = enemy.gunAngle;
@@ -599,8 +651,9 @@ export class Game {
 
     const magOriginX = gunPivot.x + Math.cos(gunAngle) * (gunLength * 0.4 - enemy.gunPushBack);
     const magOriginY = gunPivot.y + Math.sin(gunAngle) * (gunLength * 0.4 - enemy.gunPushBack);
+    const variant = enemy.equippedWeaponId === 'pistol' ? 'pistol' : 'rifle';
 
-    this.spawnMagazineDrop(magOriginX, magOriginY, gunAngle, wasEmpty);
+    this.spawnMagazineDrop(magOriginX, magOriginY, gunAngle, wasEmpty, true, variant);
   }
 
   private spawnMagazineDrop(
@@ -608,7 +661,8 @@ export class Game {
     magOriginY: number,
     gunAngle: number,
     wasEmpty: boolean,
-    emitIndicator: boolean = true
+    emitIndicator: boolean = true,
+    variant: 'rifle' | 'pistol' = 'rifle'
   ) {
     const isRight = Math.random() > 0.5;
     const dropAngle = gunAngle + (isRight ? Math.PI / 2 : -Math.PI / 2);
@@ -616,7 +670,9 @@ export class Game {
     const dropVel = new Vector2(Math.cos(dropAngle), Math.sin(dropAngle)).mul(dropSpeed);
 
     const dropImage = wasEmpty ? this.rifleMagazineImage : this.rifleLoadedMagazineImage;
-    this.magazines.push(new MagazineDrop(new Vector2(magOriginX, magOriginY), dropVel, dropImage));
+    this.magazines.push(
+      new MagazineDrop(new Vector2(magOriginX, magOriginY), dropVel, dropImage, variant, !wasEmpty)
+    );
     const maxMagazines = 40;
     if (this.magazines.length > maxMagazines) {
       this.magazines.splice(0, this.magazines.length - maxMagazines);
@@ -656,7 +712,9 @@ export class Game {
       return;
     }
 
-    const weapon = weaponRegistry.get('assault_rifle');
+    const weapon = weaponRegistry.get(enemy.equippedWeaponId);
+    const weaponStats = weapon.config.stats;
+    const isPistol = enemy.equippedWeaponId === 'pistol';
     const grip = getWeaponGrip(weapon.config);
     const gunRoot = gunPivotWorld(enemy.pos, enemy.playerAngle, enemy.adsProgress, grip);
     const gunLength = weapon.config.render.gunLength;
@@ -718,24 +776,25 @@ export class Game {
     enemy.lastShotTime = time;
     enemy.gunPushBack = 3;
     enemy.muzzleFlashTimer = 0.05;
-    soundSystem.playGunshot(gunTip, this.player.pos);
+    soundSystem.playGunshot(gunTip, this.player.pos, true, isPistol ? 'pistol' : 'rifle');
 
     if (enemy.ammo === 0) {
       this.enemyTriggerReload(enemy);
     }
 
+    const damage = isPistol ? Math.min(8, weaponStats.damage) : 8;
+    const bulletSpeed = isPistol ? weaponStats.bulletSpeed : 6000;
+
     if (playerHitParam < minParam) {
       const hitPos = gunTip.add(bulletDir.mul(playerHitParam));
-      this.player.takeDamage(8, enemy.pos.clone());
+      this.player.takeDamage(damage, enemy.pos.clone());
       soundSystem.playFleshImpact(hitPos, this.player.pos);
       this.spawnBloodAround(this.player.pos, this.player.radius, 0.8);
 
-      const bulletSpeed = 6000;
       this.bullets.push(new Bullet(gunTip, hitPos, bulletSpeed));
     } else if (minParam < Infinity && closestWall && closestHit) {
       const hitPos = new Vector2(closestHit.x, closestHit.y);
       this.processEnvironmentBulletImpact(hitPos, bulletDir, closestWall, this.player.pos);
-      const bulletSpeed = 6000;
       this.bullets.push(new Bullet(gunTip, hitPos, bulletSpeed));
     }
   }
@@ -953,6 +1012,44 @@ export class Game {
     }
   }
 
+  private resolveCircleCabinetCollision(
+    pos: Vector2,
+    radius: number,
+    cabinets: Array<{ pos: Vector2; w: number; h: number }>
+  ) {
+    for (const cab of cabinets) {
+      const minX = cab.pos.x - cab.w / 2;
+      const maxX = cab.pos.x + cab.w / 2;
+      const minY = cab.pos.y - cab.h / 2;
+      const maxY = cab.pos.y + cab.h / 2;
+
+      const closestX = Math.max(minX, Math.min(pos.x, maxX));
+      const closestY = Math.max(minY, Math.min(pos.y, maxY));
+      const dx = pos.x - closestX;
+      const dy = pos.y - closestY;
+      const distSq = dx * dx + dy * dy;
+
+      if (distSq >= radius * radius) continue;
+
+      if (distSq > 0.0001) {
+        const dist = Math.sqrt(distSq);
+        const overlap = radius - dist;
+        pos.x += (dx / dist) * overlap;
+        pos.y += (dy / dist) * overlap;
+      } else {
+        const leftPen = pos.x - minX;
+        const rightPen = maxX - pos.x;
+        const topPen = pos.y - minY;
+        const bottomPen = maxY - pos.y;
+        const minPen = Math.min(leftPen, rightPen, topPen, bottomPen);
+        if (minPen === leftPen) pos.x = minX - radius;
+        else if (minPen === rightPen) pos.x = maxX + radius;
+        else if (minPen === topPen) pos.y = minY - radius;
+        else pos.y = maxY + radius;
+      }
+    }
+  }
+
   spawnBloodAround(pos: Vector2, radius: number, intensity: number = 1) {
     this.bloodSplatters.push(BloodSplatter.createAround(pos, radius, intensity, this.walls));
     this.trimBloodSplatters();
@@ -1108,6 +1205,12 @@ export class Game {
     if (this.damageFlashTimer > 0) {
       this.damageFlashTimer = Math.max(0, this.damageFlashTimer - dt);
     }
+    for (let i = this.damageIndicators.length - 1; i >= 0; i--) {
+      this.damageIndicators[i].timer -= dt;
+      if (this.damageIndicators[i].timer <= 0) {
+        this.damageIndicators.splice(i, 1);
+      }
+    }
     if (this.cameraShake > 0) {
       this.cameraShake = Math.max(0, this.cameraShake - this.cameraShake * 14 * dt - 0.5 * dt);
     }
@@ -1186,7 +1289,7 @@ export class Game {
       if (enemy.isDead && !enemy.hasDroppedGun) {
         enemy.hasDroppedGun = true;
         this.spawnBloodAround(enemy.pos, enemy.radius, 1.4);
-        this.gunDrops.push(new GunDrop(enemy.pos.clone(), weaponRegistry.get('assault_rifle')));
+        this.gunDrops.push(new GunDrop(enemy.pos.clone(), weaponRegistry.get(enemy.equippedWeaponId)));
       }
 
       if (isPointInFOV(this.player, enemy.pos, this.walls, this.largeCabinets)) {
@@ -1208,12 +1311,18 @@ export class Game {
 
     if (itemReached && this.pendingPickupGun) {
       const gunPos = this.pendingPickupGun.pos.clone();
-      this.player.pickupDroppedWeapon('assault_rifle', 60);
+      const droppedId = this.pendingPickupGun.weapon.config.id;
+      if (droppedId === 'pistol') {
+        this.player.pickupDroppedWeapon('pistol', 34);
+        this.spawnFloatingText(gunPos, '+34 PISTOL', '#f5f5f5');
+      } else {
+        this.player.pickupDroppedWeapon('assault_rifle', 60);
+        this.spawnFloatingText(gunPos, '+60 AR', '#f5f5f5');
+      }
       this.gunDrops = this.gunDrops.filter((gun) => gun !== this.pendingPickupGun);
       this.pendingPickupGun = null;
       const handPos = this.player.getPickupHandWorldPos();
       soundSystem.playMagDrop(handPos ?? this.player.pos, this.player.pos, 0.35, false);
-      this.spawnFloatingText(gunPos, '+60 AR', '#f5f5f5');
     }
 
     if (itemReached && this.pendingPickupCash) {
@@ -1275,14 +1384,13 @@ export class Game {
     }
     this.bullets = this.bullets.filter(b => b.active);
 
-    // Cabinets collide with both player and living enemies; resolve walls once per cabinet
+    // Cabinets collide with both player and living enemies; defer wall resolution until after cabinet-vs-cabinet settling
     for (const cab of this.smallCabinets) {
       cab.update(dt, this.walls, this.player, true);
       for (const enemy of this.enemies) {
         if (enemy.isDead) continue;
         cab.update(dt, this.walls, enemy, true);
       }
-      cab.resolveWalls(this.walls);
     }
     for (const cab of this.largeCabinets) {
       cab.update(dt, this.walls, this.player, true);
@@ -1290,13 +1398,50 @@ export class Game {
         if (enemy.isDead) continue;
         cab.update(dt, this.walls, enemy, true);
       }
-      cab.resolveWalls(this.walls);
     }
 
-    // Re-clamp player and living enemies against walls after cabinet pushes
+    // Resolve cabinet-vs-cabinet overlaps (2 passes so chains settle), weighted inversely by area
+    for (let pass = 0; pass < 2; pass++) {
+      for (let i = 0; i < allCabinets.length; i++) {
+        const a = allCabinets[i];
+        const areaA = Math.max(1, a.w * a.h);
+        const invA = 1 / areaA;
+        for (let j = i + 1; j < allCabinets.length; j++) {
+          const b = allCabinets[j];
+          const overlapX = (a.w + b.w) / 2 - Math.abs(b.pos.x - a.pos.x);
+          const overlapY = (a.h + b.h) / 2 - Math.abs(b.pos.y - a.pos.y);
+          if (overlapX <= 0 || overlapY <= 0) continue;
+
+          const areaB = Math.max(1, b.w * b.h);
+          const invB = 1 / areaB;
+          const totalInv = invA + invB;
+          const ratioA = invA / totalInv;
+          const ratioB = invB / totalInv;
+
+          if (overlapX < overlapY) {
+            const dx = b.pos.x - a.pos.x;
+            const sign = dx === 0 ? 1 : Math.sign(dx);
+            a.pos.x -= sign * overlapX * ratioA;
+            b.pos.x += sign * overlapX * ratioB;
+          } else {
+            const dy = b.pos.y - a.pos.y;
+            const sign = dy === 0 ? 1 : Math.sign(dy);
+            a.pos.y -= sign * overlapY * ratioA;
+            b.pos.y += sign * overlapY * ratioB;
+          }
+        }
+      }
+      for (const cab of allCabinets) {
+        cab.resolveWalls(this.walls);
+      }
+    }
+
+    // Re-clamp player and living enemies against cabinets (without re-pushing them) and walls
+    this.resolveCircleCabinetCollision(this.player.pos, this.player.radius, allCabinets);
     this.resolveCircleWallCollision(this.player.pos, this.player.radius);
     for (const enemy of this.enemies) {
       if (enemy.isDead) continue;
+      this.resolveCircleCabinetCollision(enemy.pos, enemy.radius, allCabinets);
       this.resolveCircleWallCollision(enemy.pos, enemy.radius);
     }
 
@@ -1438,51 +1583,88 @@ export class Game {
 
     this.map.updateDoorTooltips(this.player, this.walls, this.largeCabinets);
 
-    // Entity vs Entity Collisions
-    const physEntities: { obj: any; radius: number; mass: number }[] = [];
-    for (const d of this.debrisList) physEntities.push({ obj: d, radius: d.size, mass: d.size * d.size });
-    for (const c of this.casings) physEntities.push({ obj: c, radius: 2, mass: 4 });
-    for (const m of this.magazines) physEntities.push({ obj: m, radius: 4, mass: 20 });
+    // Entity vs Entity Collisions (skip allocation and loop when all props are landed)
+    let anyPropMoving = false;
+    for (const d of this.debrisList) {
+      if (!d.isLanded) {
+        anyPropMoving = true;
+        break;
+      }
+    }
+    if (!anyPropMoving) {
+      for (const c of this.casings) {
+        if (!c.isLanded) {
+          anyPropMoving = true;
+          break;
+        }
+      }
+    }
+    if (!anyPropMoving) {
+      for (const m of this.magazines) {
+        if (!m.isLanded) {
+          anyPropMoving = true;
+          break;
+        }
+      }
+    }
 
-    for (let i = 0; i < physEntities.length; i++) {
-      for (let j = i + 1; j < physEntities.length; j++) {
-        const a = physEntities[i].obj;
-        const b = physEntities[j].obj;
+    if (anyPropMoving) {
+      interface PhysProp {
+        pos: Vector2;
+        vel: Vector2;
+        isLanded: boolean;
+        rotationSpeed: number;
+      }
+      const physEntities: { obj: PhysProp; radius: number; mass: number }[] = [];
+      for (const d of this.debrisList) physEntities.push({ obj: d, radius: d.size, mass: d.size * d.size });
+      for (const c of this.casings) physEntities.push({ obj: c, radius: 2, mass: 4 });
+      for (const m of this.magazines) physEntities.push({ obj: m, radius: 4, mass: 20 });
 
-        if (a.isLanded && b.isLanded) continue;
+      for (let i = 0; i < physEntities.length; i++) {
+        const entA = physEntities[i];
+        if (entA.obj.isLanded) continue;
 
-        const distSq = a.pos.distSq(b.pos);
-        const minD = physEntities[i].radius + physEntities[j].radius;
-        if (distSq < minD * minD && distSq > 0.0001) {
-          const dist = Math.sqrt(distSq);
-          const overlap = minD - dist;
-          const pushDir = a.pos.sub(b.pos).normalize();
+        for (let j = 0; j < physEntities.length; j++) {
+          if (i === j) continue;
+          const entB = physEntities[j];
+          if (!entB.obj.isLanded && j < i) continue;
 
-          const massA = physEntities[i].mass;
-          const massB = physEntities[j].mass;
-          const totalMass = massA + massB;
-          const ratioA = massB / totalMass;
-          const ratioB = massA / totalMass;
+          const a = entA.obj;
+          const b = entB.obj;
 
-          a.pos = a.pos.add(pushDir.mul(overlap * ratioA));
-          b.pos = b.pos.sub(pushDir.mul(overlap * ratioB));
+          const distSq = a.pos.distSq(b.pos);
+          const minD = entA.radius + entB.radius;
+          if (distSq < minD * minD && distSq > 0.0001) {
+            const dist = Math.sqrt(distSq);
+            const overlap = minD - dist;
+            const pushDir = a.pos.sub(b.pos).normalize();
 
-          const relVel = a.vel.sub(b.vel);
-          const velAlongNormal = relVel.dot(pushDir);
+            const massA = entA.mass;
+            const massB = entB.mass;
+            const totalMass = massA + massB;
+            const ratioA = massB / totalMass;
+            const ratioB = massA / totalMass;
 
-          if (velAlongNormal < 0) {
-            const restitution = 0.5;
-            const impulse = (-(1 + restitution) * velAlongNormal) / (1 / massA + 1 / massB);
-            const impulseVec = pushDir.mul(impulse);
+            a.pos = a.pos.add(pushDir.mul(overlap * ratioA));
+            b.pos = b.pos.sub(pushDir.mul(overlap * ratioB));
 
-            a.vel = a.vel.add(impulseVec.mul(1 / massA));
-            b.vel = b.vel.sub(impulseVec.mul(1 / massB));
+            const relVel = a.vel.sub(b.vel);
+            const velAlongNormal = relVel.dot(pushDir);
 
-            a.isLanded = false;
-            b.isLanded = false;
+            if (velAlongNormal < 0) {
+              const restitution = 0.5;
+              const impulse = (-(1 + restitution) * velAlongNormal) / (1 / massA + 1 / massB);
+              const impulseVec = pushDir.mul(impulse);
 
-            a.rotationSpeed += (Math.random() - 0.5) * 5;
-            b.rotationSpeed += (Math.random() - 0.5) * 5;
+              a.vel = a.vel.add(impulseVec.mul(1 / massA));
+              b.vel = b.vel.sub(impulseVec.mul(1 / massB));
+
+              a.isLanded = false;
+              b.isLanded = false;
+
+              a.rotationSpeed += (Math.random() - 0.5) * 5;
+              b.rotationSpeed += (Math.random() - 0.5) * 5;
+            }
           }
         }
       }
@@ -1527,6 +1709,23 @@ export class Game {
         soundFlashes: this.soundIndicator.flashes,
         playerWeapon: weaponRegistry.get(this.player.equippedWeaponId),
         enemyWeapon: weaponRegistry.get('assault_rifle'),
+        enemyWeapons: {
+          assault_rifle: weaponRegistry.get('assault_rifle'),
+          pistol: weaponRegistry.get('pistol'),
+        },
+        mapSize: {
+          width: this.map.width * this.map.tileSize,
+          height: this.map.height * this.map.tileSize,
+        },
+        wallsVersion: this.map.wallsVersion,
+        spawnRoomRect: {
+          x: this.map.spawnRoom.x * this.map.tileSize,
+          y: this.map.spawnRoom.y * this.map.tileSize,
+          w: this.map.spawnRoom.w * this.map.tileSize,
+          h: this.map.spawnRoom.h * this.map.tileSize,
+        },
+        extractionRoomRect: this.extractionRoomRect,
+        damageIndicators: this.damageIndicators,
         hitmarkerTimer: this.hitmarkerTimer,
         hitmarkerDuration: this.hitmarkerDuration,
         hitmarkerIsKill: this.hitmarkerIsKill,

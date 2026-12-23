@@ -31,6 +31,11 @@ export class InputManager {
   private boundMouseUp: (e: MouseEvent) => void;
   private boundBlur: () => void;
   private boundContextMenu: (e: MouseEvent) => void;
+  private boundWheel: (e: WheelEvent) => void;
+  private unbindWeaponSwitch: (() => void) | null = null;
+  private activeWeaponSlot: 1 | 2 = 1;
+  private lastWheelSwitchTime = 0;
+  private static readonly WHEEL_SWITCH_COOLDOWN_MS = 120;
 
   constructor() {
     this.boundKeyDown = this.handleKeyDown.bind(this);
@@ -40,6 +45,7 @@ export class InputManager {
     this.boundMouseUp = this.handleMouseUp.bind(this);
     this.boundBlur = this.handleBlur.bind(this);
     this.boundContextMenu = this.handleContextMenu.bind(this);
+    this.boundWheel = this.handleWheel.bind(this);
   }
 
   init(canvas: HTMLCanvasElement) {
@@ -49,9 +55,15 @@ export class InputManager {
     window.addEventListener('keyup', this.boundKeyUp);
     canvas.addEventListener('mousemove', this.boundMouseMove);
     canvas.addEventListener('mousedown', this.boundMouseDown);
+    canvas.addEventListener('wheel', this.boundWheel, { passive: true });
     window.addEventListener('mouseup', this.boundMouseUp);
     window.addEventListener('blur', this.boundBlur);
     window.addEventListener('contextmenu', this.boundContextMenu);
+
+    this.unbindWeaponSwitch?.();
+    this.unbindWeaponSwitch = eventBus.on('weapon:switched', (data) => {
+      this.activeWeaponSlot = data.activeWeapon;
+    });
   }
 
   destroy() {
@@ -60,10 +72,15 @@ export class InputManager {
     if (this.canvas) {
       this.canvas.removeEventListener('mousemove', this.boundMouseMove);
       this.canvas.removeEventListener('mousedown', this.boundMouseDown);
+      this.canvas.removeEventListener('wheel', this.boundWheel);
     }
     window.removeEventListener('mouseup', this.boundMouseUp);
     window.removeEventListener('blur', this.boundBlur);
     window.removeEventListener('contextmenu', this.boundContextMenu);
+    this.unbindWeaponSwitch?.();
+    this.unbindWeaponSwitch = null;
+    this.activeWeaponSlot = 1;
+    this.lastWheelSwitchTime = 0;
     this.canvas = null;
     this.handleBlur();
   }
@@ -152,6 +169,15 @@ export class InputManager {
 
   private handleContextMenu(e: MouseEvent) {
     e.preventDefault();
+  }
+
+  private handleWheel(e: WheelEvent) {
+    if (!(Math.abs(e.deltaY) > 0)) return;
+    const now = performance.now();
+    if (now - this.lastWheelSwitchTime < InputManager.WHEEL_SWITCH_COOLDOWN_MS) return;
+    this.lastWheelSwitchTime = now;
+    const nextWeapon: 1 | 2 = this.activeWeaponSlot === 1 ? 2 : 1;
+    eventBus.emit('weapon:switched', { activeWeapon: nextWeapon });
   }
 
   updateWorldMousePos(cameraPos: Vector2, cameraZoom: number, canvasWidth: number, canvasHeight: number) {

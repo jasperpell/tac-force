@@ -2,6 +2,8 @@ import { Vector2 } from '../engine/Vector2';
 import type { LineSegment } from '../engine/Raycaster';
 import { Raycaster } from '../engine/Raycaster';
 
+export type MagazineVariant = 'rifle' | 'pistol';
+
 export class MagazineDrop {
   pos: Vector2;
   vel: Vector2;
@@ -10,11 +12,21 @@ export class MagazineDrop {
   friction: number;
   isLanded: boolean = false;
   image: HTMLImageElement;
+  variant: MagazineVariant;
+  isLoaded: boolean;
 
-  constructor(pos: Vector2, vel: Vector2, image: HTMLImageElement) {
+  constructor(
+    pos: Vector2,
+    vel: Vector2,
+    image: HTMLImageElement,
+    variant: MagazineVariant = 'rifle',
+    isLoaded: boolean = false
+  ) {
     this.pos = pos;
     this.vel = vel;
     this.image = image;
+    this.variant = variant;
+    this.isLoaded = isLoaded;
     
     this.rotation = Math.random() * Math.PI * 2;
     this.rotationSpeed = (Math.random() - 0.5) * 15;
@@ -81,9 +93,45 @@ export class MagazineDrop {
     ctx.translate(this.pos.x, this.pos.y);
     ctx.rotate(this.rotation);
 
-    const drawWidth = 12;
-    const drawHeight = 15;
-    ctx.drawImage(this.image, -drawWidth / 2, -drawHeight / 2, drawWidth, drawHeight);
+    if (this.variant === 'pistol') {
+      // Compact straight pistol magazine (visibly smaller than the 12x15 curved rifle mag)
+      const bodyW = 4.4;
+      const bodyH = 8.4;
+      const halfW = bodyW / 2;
+      const halfH = bodyH / 2;
+
+      // Gunmetal body
+      ctx.fillStyle = '#2d3136';
+      ctx.strokeStyle = '#141619';
+      ctx.lineWidth = 0.7;
+      ctx.fillRect(-halfW, -halfH, bodyW, bodyH);
+      ctx.strokeRect(-halfW, -halfH, bodyW, bodyH);
+
+      // Subtle steel highlight ridge along the left edge
+      ctx.fillStyle = '#4f565f';
+      ctx.fillRect(-halfW + 0.45, -halfH + 1.0, 0.9, bodyH - 2.4);
+
+      // Flared baseplate at bottom
+      const baseW = 5.4;
+      const baseH = 1.6;
+      ctx.fillStyle = '#181a1d';
+      ctx.fillRect(-baseW / 2, halfH - baseH + 0.6, baseW, baseH);
+
+      // Top feed lip recess or loaded brass-tip round accent
+      if (this.isLoaded) {
+        ctx.fillStyle = '#d4b254';
+        ctx.fillRect(-halfW + 0.7, -halfH - 0.4, bodyW - 1.4, 1.5);
+        ctx.fillStyle = '#edd27a';
+        ctx.fillRect(-halfW + 1.1, -halfH - 0.4, 1.0, 1.1);
+      } else {
+        ctx.fillStyle = '#141619';
+        ctx.fillRect(-halfW + 0.6, -halfH, bodyW - 1.2, 1.1);
+      }
+    } else {
+      const drawWidth = 12;
+      const drawHeight = 15;
+      ctx.drawImage(this.image, -drawWidth / 2, -drawHeight / 2, drawWidth, drawHeight);
+    }
 
     ctx.restore();
   }

@@ -9,8 +9,25 @@ import assaultRifleConfig from '../assets/3d-models/assault_rifle/assault_rifle.
 import pistolConfig from '../assets/3d-models/pistol/pistol.json';
 import { DollarSign } from 'lucide-react';
 
+const WEAPON_BORDER_SEGMENTS: ReadonlyArray<{
+  selector: string;
+  axis: 'x' | 'y';
+  cssVar: string;
+}> = [
+  { selector: '.edge-left', axis: 'x', cssVar: '--seg-left-len' },
+  { selector: '.weapon-box-border-left', axis: 'y', cssVar: '--seg-border-left-len' },
+  { selector: '.weapon-box-border-top', axis: 'x', cssVar: '--seg-border-top-len' },
+  { selector: '.edge-top', axis: 'y', cssVar: '--seg-top-len' },
+  { selector: '.keybind-number', axis: 'y', cssVar: '--seg-keybind-len' },
+  { selector: '.edge-bottom', axis: 'y', cssVar: '--seg-bottom-len' },
+  { selector: '.edge-right', axis: 'x', cssVar: '--seg-right-len' },
+  { selector: '.weapon-name', axis: 'x', cssVar: '--seg-name-len' },
+  { selector: '.edge-mid', axis: 'x', cssVar: '--seg-mid-len' },
+];
+
 export function HUD({ gameRef, paused }: { gameRef: React.RefObject<Game | null>; paused: boolean }) {
   const hudRef = useRef<HTMLDivElement>(null);
+  const weaponBoxRefs = useRef<Array<HTMLDivElement | null>>([null, null]);
   const [ammo, setAmmo] = useState(30);
   const [maxAmmo, setMaxAmmo] = useState(30);
   const [reserve, setReserve] = useState(120);
@@ -23,6 +40,7 @@ export function HUD({ gameRef, paused }: { gameRef: React.RefObject<Game | null>
   const [health, setHealth] = useState(100);
   const [maxHealth, setMaxHealth] = useState(100);
   const [money, setMoney] = useState(0);
+  const [dismissedFloor, setDismissedFloor] = useState<number | null>(null);
   const [stats, setStats] = useState<RunStats>({
     floor: 1,
     cashCollected: 0,
@@ -98,6 +116,46 @@ export function HUD({ gameRef, paused }: { gameRef: React.RefObject<Game | null>
     };
   }, [gameRef]);
 
+  // Measure rendered weapon-box border segments so ammo progress never clips or desyncs.
+  useLayoutEffect(() => {
+    const boxes = weaponBoxRefs.current.filter((box): box is HTMLDivElement => box !== null);
+    if (boxes.length === 0) return;
+
+    const measureBox = (box: HTMLDivElement) => {
+      for (const seg of WEAPON_BORDER_SEGMENTS) {
+        const el = box.querySelector<HTMLElement>(seg.selector);
+        if (!el) continue;
+        const rect = el.getBoundingClientRect();
+        const length = Math.max(0, seg.axis === 'x' ? rect.width : rect.height);
+        box.style.setProperty(seg.cssVar, length.toFixed(2));
+      }
+    };
+
+    const elementToBox = new Map<Element, HTMLDivElement>();
+    const observer = new ResizeObserver((entries) => {
+      const dirtyBoxes = new Set<HTMLDivElement>();
+      for (const entry of entries) {
+        const box = elementToBox.get(entry.target);
+        if (box) dirtyBoxes.add(box);
+      }
+      dirtyBoxes.forEach(measureBox);
+    });
+
+    for (const box of boxes) {
+      elementToBox.set(box, box);
+      observer.observe(box);
+      for (const seg of WEAPON_BORDER_SEGMENTS) {
+        const el = box.querySelector<HTMLElement>(seg.selector);
+        if (!el) continue;
+        elementToBox.set(el, box);
+        observer.observe(el);
+      }
+      measureBox(box);
+    }
+
+    return () => observer.disconnect();
+  }, []);
+
   // Ensure Audio Context starts on user interaction
   useEffect(() => {
     const initAudio = () => {
@@ -131,6 +189,7 @@ export function HUD({ gameRef, paused }: { gameRef: React.RefObject<Game | null>
     isReloading && activeWeapon === 2 ? `${reloadDuration}s` : '0.15s';
 
   const renderWeaponBox = (
+    slotIndex: 0 | 1,
     weaponName: string,
     keybind: number,
     isActive: boolean,
@@ -140,10 +199,20 @@ export function HUD({ gameRef, paused }: { gameRef: React.RefObject<Game | null>
     transitionDurationStr: string,
     icon?: string
   ) => {
+    const ammoToneClass = !isActive
+      ? ''
+      : percent <= 0.001
+        ? 'ammo-empty'
+        : percent < 0.25
+          ? 'ammo-low'
+          : '';
     return (
       <div className={isActive ? 'weapon-primary' : 'weapon-secondary'}>
         <div
-          className={`weapon-box ${isActive ? '' : 'small'}`}
+          ref={(el) => {
+            weaponBoxRefs.current[slotIndex] = el;
+          }}
+          className={`weapon-box ${isActive ? '' : 'small'} ${ammoToneClass}`.trim()}
           style={
             {
               '--ammo-percent': percent,
@@ -210,7 +279,7 @@ export function HUD({ gameRef, paused }: { gameRef: React.RefObject<Game | null>
           <span>Reload</span>
           <span>E</span>
           <span>Interact</span>
-          <span>1/2</span>
+          <span>1/2 / Scroll</span>
           <span>Switch</span>
           <span>H</span>
           <span>Dev Mode</span>
@@ -218,6 +287,22 @@ export function HUD({ gameRef, paused }: { gameRef: React.RefObject<Game | null>
           <span>Pause</span>
         </div>
       </div>
+
+      {!paused && dismissedFloor !== stats.floor && (
+        <div
+          key={stats.floor}
+          className="floor-banner"
+          onAnimationEnd={(e) => {
+            if (e.animationName === 'floorBannerReveal') {
+              setDismissedFloor(stats.floor);
+            }
+          }}
+        >
+          <div className="floor-banner-inner">
+            <div className="floor-banner-title">FLOOR {stats.floor}</div>
+          </div>
+        </div>
+      )}
 
       <div className="hud-top-right">
         <div className="objective-row">
@@ -264,6 +349,7 @@ export function HUD({ gameRef, paused }: { gameRef: React.RefObject<Game | null>
 
       <div className="hud-bottom-right">
         {renderWeaponBox(
+          0,
           assaultRifleConfig.displayName,
           1,
           activeWeapon === 1,
@@ -274,6 +360,7 @@ export function HUD({ gameRef, paused }: { gameRef: React.RefObject<Game | null>
           assaultRifleIcon
         )}
         {renderWeaponBox(
+          1,
           pistolConfig.displayName,
           2,
           activeWeapon === 2,

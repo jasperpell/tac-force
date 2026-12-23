@@ -36,4 +36,25 @@ describe('Enemy', () => {
     enemy.alertToGunshot(new Vector2(120, 100), 0.5);
     expect(engagedCount).toBe(1);
   });
+
+  it('defaults to assault rifle stats', () => {
+    const enemy = new Enemy(100, 100);
+    expect(enemy.equippedWeaponId).toBe('assault_rifle');
+    expect(enemy.ammo).toBe(30);
+    expect(enemy.maxAmmo).toBe(30);
+    expect(enemy.reserveAmmo).toBe(120);
+    expect(enemy.fireRate).toBe(0.1);
+    expect(enemy.reloadDuration).toBe(2.0);
+  });
+
+  it('configures pistol weapon stats when equipped with pistol', () => {
+    const enemy = new Enemy(100, 100, undefined, 'pistol');
+    expect(enemy.equippedWeaponId).toBe('pistol');
+    expect(enemy.ammo).toBe(17);
+    expect(enemy.maxAmmo).toBe(17);
+    expect(enemy.reserveAmmo).toBe(51);
+    expect(enemy.fireRate).toBe(0.14);
+    expect(enemy.reloadDuration).toBe(1.8);
+    expect(enemy.health).toBe(50);
+  });
 });

@@ -58,6 +58,9 @@ export class Map {
   public playBounds: PlayBounds;
 
   private allSegments: LineSegment[] = [];
+  private segmentsDirty: boolean = true;
+  private cachedSegments: LineSegment[] | null = null;
+  public wallsVersion: number = 0;
   public smallCabinetsData: SmallCabinetData[] = [];
   public largeCabinetsData: LargeCabinetData[] = [];
   
@@ -147,20 +150,42 @@ export class Map {
     return true;
   }
 
+  private markWallsDirty(): void {
+    this.segmentsDirty = true;
+    this.wallsVersion++;
+  }
+
   public update(dt: number, playerPos: Vector2) {
+    let anyDoorAngleChanged = false;
+
     for (const id in this.doorCurrentAngles) {
       if (this.doorAngularVelocity[id] === undefined) {
         this.doorAngularVelocity[id] = 0;
       }
-      
-      let v = this.doorAngularVelocity[id];
-      let current = this.doorCurrentAngles[id];
-      
+
+      const prevV = this.doorAngularVelocity[id];
+      const prevAngle = this.doorCurrentAngles[id];
+      let v = prevV;
+      let current = prevAngle;
+
       // Friction
       v -= v * 5 * dt;
-      
+
       let newCurrent = current + v * dt;
-      
+
+      // Skip wall collision checks for stationary doors
+      if (Math.abs(v) <= 0.001 && Math.abs(newCurrent - prevAngle) <= 0.0001) {
+        if (prevV !== 0) {
+          this.doorAngularVelocity[id] = 0;
+        }
+        continue;
+      }
+
+      if (newCurrent === prevAngle) {
+        this.doorAngularVelocity[id] = v;
+        continue;
+      }
+
       const hinge = this.doorHinges[id];
       const doorSegments = this.allSegments.filter(s => (s.doorId || s.id) === id);
       
@@ -270,11 +295,22 @@ export class Map {
       
       this.doorCurrentAngles[id] = current;
       this.doorAngularVelocity[id] = v;
+      if (current !== prevAngle) {
+        anyDoorAngleChanged = true;
+      }
+    }
+
+    if (anyDoorAngleChanged) {
+      this.markWallsDirty();
     }
   }
 
   public getSegments(): LineSegment[] {
-    return this.allSegments.filter(seg => {
+    if (!this.segmentsDirty && this.cachedSegments !== null) {
+      return this.cachedSegments;
+    }
+
+    this.cachedSegments = this.allSegments.filter(seg => {
       if (!seg.id) return true;
       if (seg.isBreakable && this.breakableHealth[seg.id] !== undefined && this.breakableHealth[seg.id] <= 0) {
         return false;
@@ -308,6 +344,9 @@ export class Map {
       }
       return seg;
     });
+
+    this.segmentsDirty = false;
+    return this.cachedSegments;
   }
 
   public pushDoor(idOrDoorId: string, pushDir: Vector2, pushDist: number, closestPoint: Vector2) {
@@ -372,7 +411,11 @@ export class Map {
 
   public damageWall(id: string, damage: number) {
     if (this.breakableHealth[id] !== undefined) {
+      const prevHealth = this.breakableHealth[id];
       this.breakableHealth[id] -= damage;
+      if (prevHealth > 0 && this.breakableHealth[id] <= 0) {
+        this.markWallsDirty();
+      }
     }
   }
 
@@ -476,6 +519,9 @@ export class Map {
         }
       }
 
+      if (doorSegments.length > 0) {
+        this.markWallsDirty();
+      }
       return { detachedChunks };
     }
 
@@ -495,6 +541,7 @@ export class Map {
     if (len <= chunkSize) {
       // Too small to split, just destroy it
       detachedChunks.push({ p1: seg.p1, p2: seg.p2, isDoor: false, hasHandle: originalSeg.hasHandle });
+      this.markWallsDirty();
       return { detachedChunks };
     }
     
@@ -527,6 +574,7 @@ export class Map {
       });
     }
 
+    this.markWallsDirty();
     return { detachedChunks };
   }
 
@@ -551,11 +599,16 @@ export class Map {
          currentLen += shardLen;
        }
     }
+    if (toShatter.length > 0) {
+      this.markWallsDirty();
+    }
     return detachedChunks;
   }
 
   public dentWallChunk(seg: LineSegment, hitPos: Vector2, bulletDir: Vector2, radius: number = 12, depth: number = 10) {
-    dentSegmentList(this.allSegments, seg, hitPos, bulletDir, radius, depth);
+    if (dentSegmentList(this.allSegments, seg, hitPos, bulletDir, radius, depth)) {
+      this.markWallsDirty();
+    }
   }
 
   isDoorClosed(doorId: string): boolean {
