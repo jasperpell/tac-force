@@ -172,9 +172,7 @@ export function HUD({ gameRef, paused }: { gameRef: React.RefObject<Game | null>
               <div className="edge-fill"></div>
             </div>
             <div className="ammo-count">
-              <span>
-                {currentAmmo}/{reserveAmmo}
-              </span>
+              <span>{currentAmmo + reserveAmmo}</span>
             </div>
             <div className="edge-mid">
               <div className="edge-fill"></div>

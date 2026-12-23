@@ -698,34 +698,79 @@ export class SoundSystem {
     if (emitIndicator) this.emitWorldSound(worldPos, 'fleshImpact');
   }
 
-  playHitmarker(isKill: boolean = false) {
+  private playNoiseBurst(
+    startTime: number,
+    duration: number,
+    filterType: BiquadFilterType,
+    freq: number,
+    q: number,
+    gainPeak: number
+  ) {
+    if (!this.ctx || !this.noiseBuffer) return;
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.noiseBuffer;
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = filterType;
+    filter.frequency.setValueAtTime(freq, startTime);
+    filter.Q.setValueAtTime(q, startTime);
+    const gain = this.ctx.createGain();
+    gain.gain.setValueAtTime(0.0001, startTime);
+    gain.gain.linearRampToValueAtTime(gainPeak, startTime + 0.0015);
+    gain.gain.exponentialRampToValueAtTime(0.0001, startTime + duration);
+    src.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.ctx.destination);
+    const offset = Math.random() * Math.max(0, this.noiseBuffer.duration - duration - 0.05);
+    src.start(startTime, offset, duration + 0.01);
+    src.stop(startTime + duration + 0.01);
+  }
+
+  private playToneDrop(
+    startTime: number,
+    duration: number,
+    type: OscillatorType,
+    startFreq: number,
+    endFreq: number,
+    gainPeak: number
+  ) {
     if (!this.ctx) return;
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(startFreq, startTime);
+    osc.frequency.exponentialRampToValueAtTime(endFreq, startTime + duration);
+    gain.gain.setValueAtTime(0.0001, startTime);
+    gain.gain.linearRampToValueAtTime(gainPeak, startTime + 0.0015);
+    gain.gain.exponentialRampToValueAtTime(0.0001, startTime + duration);
+    osc.connect(gain);
+    gain.connect(this.ctx.destination);
+    osc.start(startTime);
+    osc.stop(startTime + duration + 0.01);
+  }
+
+  playHitmarker(isKill: boolean = false) {
+    if (!this.ctx || !this.noiseBuffer) return;
     const now = this.ctx.currentTime;
 
-    const tick = this.ctx.createOscillator();
-    const tickGain = this.ctx.createGain();
-    tick.type = 'triangle';
-    tick.frequency.setValueAtTime(isKill ? 1850 : 2400, now);
-    tickGain.gain.setValueAtTime(isKill ? 0.11 : 0.08, now);
-    tickGain.gain.exponentialRampToValueAtTime(0.001, now + 0.035);
-    tick.connect(tickGain);
-    tickGain.connect(this.ctx.destination);
-    tick.start(now);
-    tick.stop(now + 0.035);
-
-    if (isKill) {
-      const thud = this.ctx.createOscillator();
-      const thudGain = this.ctx.createGain();
-      thud.type = 'sine';
-      thud.frequency.setValueAtTime(160, now);
-      thud.frequency.exponentialRampToValueAtTime(52, now + 0.14);
-      thudGain.gain.setValueAtTime(0.18, now);
-      thudGain.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
-      thud.connect(thudGain);
-      thudGain.connect(this.ctx.destination);
-      thud.start(now);
-      thud.stop(now + 0.15);
+    if (!isKill) {
+      // MW2019-style crisp, dry "tk" snap with subtle per-shot variation for spray fire
+      const j = 0.94 + Math.random() * 0.12;
+      this.playNoiseBurst(now, 0.022, 'bandpass', 2600 * j, 2.4, 0.24);
+      this.playNoiseBurst(now, 0.012, 'highpass', 4800 * j, 0.8, 0.11);
+      this.playToneDrop(now, 0.022, 'triangle', 1350 * j, 420 * j, 0.1);
+      return;
     }
+
+    // MW2019-style two-part kill confirm ("tk-CHK" + tight low-end punch)
+    const j = 0.96 + Math.random() * 0.08;
+    this.playNoiseBurst(now, 0.032, 'bandpass', 2100 * j, 1.8, 0.28);
+    this.playToneDrop(now, 0.028, 'triangle', 1550 * j, 360 * j, 0.14);
+    this.playToneDrop(now, 0.11, 'sine', 185 * j, 48, 0.26);
+
+    const confirmAt = now + 0.028;
+    this.playNoiseBurst(confirmAt, 0.055, 'bandpass', 1550 * j, 1.4, 0.3);
+    this.playNoiseBurst(confirmAt, 0.028, 'bandpass', 3600 * j, 2.6, 0.22);
+    this.playToneDrop(confirmAt, 0.032, 'sine', 2200 * j, 1480 * j, 0.07);
   }
 
   playPlayerHurt() {

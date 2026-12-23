@@ -103,6 +103,7 @@ export interface RenderState {
   playerWeapon: LoadedWeapon;
   enemyWeapon: LoadedWeapon;
   hitmarkerTimer: number;
+  hitmarkerDuration: number;
   hitmarkerIsKill: boolean;
   damageFlashTimer: number;
   screenMousePos: Vector2;
@@ -954,29 +955,6 @@ export class RenderSystem {
       pickupHandWorldPos
     );
 
-    if (state.player.isReloading && state.player.reloadDuration > 0 && !state.player.isDead) {
-      const progress = Math.max(0, Math.min(1, 1 - state.player.reloadTimer / state.player.reloadDuration));
-      ctx.save();
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.25)';
-      ctx.lineWidth = 1.6;
-      ctx.beginPath();
-      ctx.arc(state.player.pos.x, state.player.pos.y, state.player.radius + 5, 0, Math.PI * 2);
-      ctx.stroke();
-
-      ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = 1.8;
-      ctx.beginPath();
-      ctx.arc(
-        state.player.pos.x,
-        state.player.pos.y,
-        state.player.radius + 5,
-        -Math.PI / 2,
-        -Math.PI / 2 + Math.PI * 2 * progress
-      );
-      ctx.stroke();
-      ctx.restore();
-    }
-
     for (const pos of state.doorProximityPositions) {
       drawInteractProximityCircle(ctx, pos, state.player.pos);
     }
@@ -1001,7 +979,7 @@ export class RenderSystem {
       drawInteractTooltip(ctx, state.extractionZone.center);
     }
 
-    // Floating world popups (+$200, +60 AR, +35 HP)
+    // Floating world popups (+$200, +60 AR, +100 HP)
     for (const ft of state.floatingTexts) {
       const alpha = Math.max(0, Math.min(1, ft.timer / ft.duration));
       ctx.save();
@@ -1110,19 +1088,49 @@ export class RenderSystem {
       ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
     }
 
-    // Screen-space crosshair hitmarker
-    if (state.hitmarkerTimer > 0) {
-      const alpha = Math.min(1, state.hitmarkerTimer / 0.12);
+    // Screen-space crosshair hitmarker (MW2019-style in/out punch and pull-back)
+    if (state.hitmarkerTimer > 0 && state.hitmarkerDuration > 0) {
+      const t = 1 - Math.max(0, Math.min(1, state.hitmarkerTimer / state.hitmarkerDuration));
+      const isKill = state.hitmarkerIsKill;
+      const peakT = isKill ? 0.2 : 0.22;
+
+      let offset: number;
+      if (t < peakT) {
+        const u = t / peakT;
+        const easeOut = 1 - (1 - u) ** 3;
+        offset = isKill ? -1.5 + 9 * easeOut : -1 + 5.5 * easeOut;
+      } else {
+        const u = (t - peakT) / (1 - peakT);
+        const easeInOut = u * u * (3 - 2 * u);
+        offset = isKill
+          ? 7.5 * (1 - easeInOut) - 0.5 * easeInOut
+          : 4.5 * (1 - easeInOut) - 0.5 * easeInOut;
+      }
+
+      const fadeStart = isKill ? 0.45 : 0.4;
+      const alpha = t < fadeStart ? 1 : Math.max(0, 1 - ((t - fadeStart) / (1 - fadeStart)) ** 1.4);
       const mx = state.screenMousePos.x;
       const my = state.screenMousePos.y;
-      const inner = state.hitmarkerIsKill ? 5 : 4;
-      const outer = state.hitmarkerIsKill ? 12 : 9;
+      const inner = (isKill ? 5.5 : 4.5) + offset;
+      const len = (isKill ? 8.5 : 6) + Math.max(0, offset) * 0.35;
+      const outer = inner + len;
+      const mainWidth = isKill ? 2.4 : 1.8;
+
       ctx.save();
-      ctx.strokeStyle = state.hitmarkerIsKill
-        ? `rgba(255, 70, 70, ${alpha})`
+      ctx.lineCap = 'butt';
+      // Subtle dark backing so the white/red ticks stay crisp against bright walls and floors
+      ctx.strokeStyle = `rgba(0, 0, 0, ${0.55 * alpha})`;
+      ctx.lineWidth = mainWidth + 1.5;
+      for (const [dx, dy] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) {
+        ctx.beginPath();
+        ctx.moveTo(mx + dx * (inner - 0.5), my + dy * (inner - 0.5));
+        ctx.lineTo(mx + dx * (outer + 0.5), my + dy * (outer + 0.5));
+        ctx.stroke();
+      }
+      ctx.strokeStyle = isKill
+        ? `rgba(255, 42, 42, ${alpha})`
         : `rgba(255, 255, 255, ${alpha})`;
-      ctx.lineWidth = state.hitmarkerIsKill ? 2.2 : 1.7;
-      ctx.lineCap = 'round';
+      ctx.lineWidth = mainWidth;
       for (const [dx, dy] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) {
         ctx.beginPath();
         ctx.moveTo(mx + dx * inner, my + dy * inner);

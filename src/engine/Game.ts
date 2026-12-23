@@ -18,6 +18,7 @@ import { Cash, isPointInFOV } from '../entities/Cash';
 import { Medkit } from '../entities/Medkit';
 import { soundSystem } from './SoundSystem';
 import { Map, getDoorApproachPos, getDoorHandlePos } from './Map';
+import type { Room } from './MapGenerator';
 import { eventBus } from './EventBus';
 import type { RunStats } from './EventBus';
 import { InputManager } from './InputManager';
@@ -76,6 +77,7 @@ export class Game {
   visualRecoil: number = 0;
   cameraShake: number = 0;
   hitmarkerTimer: number = 0;
+  hitmarkerDuration: number = 0.16;
   hitmarkerIsKill: boolean = false;
   damageFlashTimer: number = 0;
   devMode: boolean = false;
@@ -106,7 +108,6 @@ export class Game {
       this.map.spawnRoom.centerX * this.map.tileSize,
       this.map.spawnRoom.centerY * this.map.tileSize
     );
-    this.extractionZone = this.createExtractionZone();
     this.snapCameraToPlayer();
 
     this.inputManager = new InputManager();
@@ -128,6 +129,7 @@ export class Game {
     this.walls = this.map.getSegments();
     this.smallCabinets = this.map.smallCabinetsData.map(c => new SmallCabinet(c.x, c.y, c.w, c.h, c.wallSide));
     this.largeCabinets = this.map.largeCabinetsData.map(c => new LargeCabinet(c.x, c.y, c.w, c.h, c.wallSide));
+    this.extractionZone = this.createExtractionZone();
 
     // Each low cabinet has a 50% chance to have cash on top of it.
     // Low Cabinet 1 (0.5x0.5 tiles) gets 1 cash, Low Cabinet 2 (1x0.5 tiles) can get 1 or 2.
@@ -228,43 +230,99 @@ export class Game {
 
   private createExtractionZone(): ExtractionZone {
     const sr = this.map.spawnRoom;
+    const pb = this.map.playBounds;
     const ts = this.map.tileSize;
-    const left = sr.x * ts;
-    const top = sr.y * ts;
-    const roomW = sr.w * ts;
-    const roomH = sr.h * ts;
-    const depth = 28;
-    const span = 56;
+    const targetDepth = 28;
+    const targetSpan = 56;
     const pad = 6;
+    const oppositeEdge = (this.map.spawnEdge + 2) % 4;
+    const allCabinets = [...this.smallCabinets, ...this.largeCabinets];
 
-    let x = left + (roomW - span) / 2;
-    let y = top + pad;
-    let w = span;
-    let h = depth;
+    const nonSpawnRooms = this.map.rooms.filter((room) => room !== sr);
+    const fitsPad = (room: Room) =>
+      room.w * ts >= targetDepth + pad * 2 && room.h * ts >= targetDepth + pad * 2;
+    const eligible = nonSpawnRooms.filter(fitsPad);
+    const pool = eligible.length > 0 ? eligible : nonSpawnRooms.length > 0 ? nonSpawnRooms : [sr];
 
-    if (this.map.spawnEdge === 1) {
-      w = depth;
-      h = span;
-      x = left + roomW - w - pad;
-      y = top + (roomH - span) / 2;
-    } else if (this.map.spawnEdge === 2) {
-      x = left + (roomW - span) / 2;
-      y = top + roomH - depth - pad;
-    } else if (this.map.spawnEdge === 3) {
-      w = depth;
-      h = span;
-      x = left + pad;
-      y = top + (roomH - span) / 2;
-    }
+    const touchesEdge = (room: Room, edge: number): boolean => {
+      if (edge === 0) return room.y === pb.y;
+      if (edge === 1) return room.x + room.w === pb.x + pb.w;
+      if (edge === 2) return room.y + room.h === pb.y + pb.h;
+      return room.x === pb.x;
+    };
 
-    return {
+    const outerRooms = pool.filter((room) => [0, 1, 2, 3].some((edge) => touchesEdge(room, edge)));
+    const ranked = (outerRooms.length > 0 ? outerRooms : pool)
+      .slice()
+      .sort((a, b) => {
+        const da = (a.centerX - sr.centerX) ** 2 + (a.centerY - sr.centerY) ** 2;
+        const db = (b.centerX - sr.centerX) ** 2 + (b.centerY - sr.centerY) ** 2;
+        return db - da;
+      });
+
+    const overlapsCabinet = (x: number, y: number, w: number, h: number): boolean => {
+      const margin = 4;
+      for (const cab of allCabinets) {
+        const minX = cab.pos.x - cab.w / 2 - margin;
+        const maxX = cab.pos.x + cab.w / 2 + margin;
+        const minY = cab.pos.y - cab.h / 2 - margin;
+        const maxY = cab.pos.y + cab.h / 2 + margin;
+        if (x < maxX && x + w > minX && y < maxY && y + h > minY) {
+          return true;
+        }
+      }
+      return false;
+    };
+
+    const makeZone = (x: number, y: number, w: number, h: number): ExtractionZone => ({
       x,
       y,
       w,
       h,
       center: new Vector2(x + w / 2, y + h / 2),
       isPlayerNearby: false,
+    });
+
+    const getCandidates = (room: Room): ExtractionZone[] => {
+      const left = room.x * ts;
+      const top = room.y * ts;
+      const roomW = room.w * ts;
+      const roomH = room.h * ts;
+      const hDepth = Math.min(targetDepth, Math.max(16, roomH - pad * 2));
+      const hSpan = Math.min(targetSpan, Math.max(20, roomW - pad * 2));
+      const vDepth = Math.min(targetDepth, Math.max(16, roomW - pad * 2));
+      const vSpan = Math.min(targetSpan, Math.max(20, roomH - pad * 2));
+
+      const edgeOrder = [oppositeEdge, 0, 1, 2, 3].filter(
+        (edge, idx, arr) => arr.indexOf(edge) === idx && touchesEdge(room, edge)
+      );
+      const candidates: ExtractionZone[] = [];
+      for (const edge of edgeOrder) {
+        if (edge === 0) {
+          candidates.push(makeZone(left + (roomW - hSpan) / 2, top + pad, hSpan, hDepth));
+        } else if (edge === 1) {
+          candidates.push(makeZone(left + roomW - vDepth - pad, top + (roomH - vSpan) / 2, vDepth, vSpan));
+        } else if (edge === 2) {
+          candidates.push(makeZone(left + (roomW - hSpan) / 2, top + roomH - hDepth - pad, hSpan, hDepth));
+        } else {
+          candidates.push(makeZone(left + pad, top + (roomH - vSpan) / 2, vDepth, vSpan));
+        }
+      }
+      candidates.push(makeZone(left + (roomW - hSpan) / 2, top + (roomH - hDepth) / 2, hSpan, hDepth));
+      return candidates;
     };
+
+    let fallback: ExtractionZone | null = null;
+    for (const room of ranked) {
+      for (const candidate of getCandidates(room)) {
+        if (!fallback) fallback = candidate;
+        if (!overlapsCabinet(candidate.x, candidate.y, candidate.w, candidate.h)) {
+          return candidate;
+        }
+      }
+    }
+
+    return fallback!;
   }
 
   private isPlayerAtExtraction(): boolean {
@@ -788,7 +846,8 @@ export class Game {
         const hitPos = gunTip.add(bulletDir.mul(enemyHitParam));
         hitEnemy.takeDamage(stats.damage, bulletDir, stats.knockback);
         this.shotsHit++;
-        this.hitmarkerTimer = 0.12;
+        this.hitmarkerDuration = hitEnemy.isDead ? 0.26 : 0.16;
+        this.hitmarkerTimer = this.hitmarkerDuration;
         this.hitmarkerIsKill = hitEnemy.isDead;
         soundSystem.playHitmarker(hitEnemy.isDead);
         soundSystem.playFleshImpact(hitPos, this.player.pos, false);
@@ -1194,14 +1253,13 @@ export class Game {
     }
 
     if (bodyReached && this.pendingPickupMedkit) {
-      const before = this.player.health;
-      const healed = this.player.heal(this.pendingPickupMedkit.healAmount);
-      const gained = this.player.health - before;
+      const healAmount = this.pendingPickupMedkit.healAmount;
+      const healed = this.player.heal(healAmount);
       this.medkits = this.medkits.filter((medkit) => medkit !== this.pendingPickupMedkit);
       this.pendingPickupMedkit = null;
       if (healed) {
         soundSystem.playMedkitPickup();
-        this.spawnFloatingText(this.player.pos.add(new Vector2(0, -14)), `+${gained} HP`, '#ff8a8a');
+        this.spawnFloatingText(this.player.pos.add(new Vector2(0, -14)), `+${healAmount} HP`, '#ff8a8a');
       }
     }
 
@@ -1470,6 +1528,7 @@ export class Game {
         playerWeapon: weaponRegistry.get(this.player.equippedWeaponId),
         enemyWeapon: weaponRegistry.get('assault_rifle'),
         hitmarkerTimer: this.hitmarkerTimer,
+        hitmarkerDuration: this.hitmarkerDuration,
         hitmarkerIsKill: this.hitmarkerIsKill,
         damageFlashTimer: this.damageFlashTimer,
         screenMousePos: this.inputManager.screenMousePos,

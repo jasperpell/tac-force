@@ -8,7 +8,7 @@ import { isPointInFOV } from './Cash';
 
 export class Medkit {
   pos: Vector2;
-  healAmount: number = 35;
+  healAmount: number = 100;
   rotation: number;
   isPlayerNearby: boolean = false;
   isBeingPickedUp: boolean = false;
