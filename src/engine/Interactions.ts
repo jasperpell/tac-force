@@ -14,10 +14,13 @@ import { canReach } from './Clearance';
 import type { LineSegment } from './Raycaster';
 import type { Vector2 } from './Vector2';
 
-export type Interaction = { pos: Vector2; label: string } & (
+export type Pickup =
   | { kind: 'cash'; item: Cash }
   | { kind: 'ammo'; item: GunDrop }
-  | { kind: 'heal'; item: Medkit }
+  | { kind: 'heal'; item: Medkit };
+
+export type Interaction = { pos: Vector2; label: string } & (
+  | Pickup
   | { kind: 'full' }
   | { kind: 'door'; segment: LineSegment; doorId: string }
   | { kind: 'subdue'; guard: Enemy; progress: number }
@@ -45,14 +48,24 @@ export function restraintPrompt(guard: Enemy, progress = 0): Interaction {
   return { kind: 'subdue', pos: guard.pos, guard, progress, label: 'Hold to subdue' };
 }
 
+function inHandRange(player: Player, pos: Vector2) {
+  return player.pos.distSq(pos) <= (player.radius + 24) ** 2;
+}
+
+// Turning after the initial prompt is fine. The arm still needs a clear path
+// all the way to the item's current position until the hand closes over it.
+export function canFinishReach(scene: Scene, pos: Vector2, handleId?: string) {
+  const { player, walls, largeCabinets } = scene;
+  return inHandRange(player, pos) && canReach(player.pos, pos, walls, largeCabinets, handleId);
+}
+
 /** The prompt and the E key share the same range, line of sight and tie breaking. */
 export function findInteractions(scene: Scene, exit: { pos: Vector2; payout: number } | null, handsFree: boolean): Interactions {
   const { player, walls, largeCabinets, map } = scene;
   const result: Interactions = { target: null, nearby: [] };
-  if (player.isDead || player.isOpeningDoor() || player.isPickingUpCash()) return result;
+  if (player.isDead || player.isOpeningDoor() || player.isPickingUp()) return result;
 
   const proximitySq = (map.tileSize * INTERACT_PROXIMITY_FADE_TILES) ** 2;
-  const reachSq = (player.radius + 24) ** 2;
   let bestSq = Infinity;
   let fullKit: Interaction | null = null;
   let fullKitSq = Infinity;
@@ -62,7 +75,7 @@ export function findInteractions(scene: Scene, exit: { pos: Vector2; payout: num
     if (distSq > proximitySq || !isPointInFOV(player, pos, walls, largeCabinets)) return false;
     if (!canReach(player.pos, pos, walls, largeCabinets, handleId)) return false;
     result.nearby.push(pos);
-    return distSq <= reachSq;
+    return inHandRange(player, pos);
   }
 
   function offer(action: Interaction) {

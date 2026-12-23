@@ -22,11 +22,11 @@ import { DECOYS_PER_FLOOR, DECOY_RADIUS, landingPoint, NoiseDecoy } from '../ent
 import type { GameSettings } from './Settings';
 import { soundSystem } from './SoundSystem';
 import type { DetachedChunk } from './Map';
-import { Map, getDoorApproachPos } from './Map';
-import { findInteractions, restraintPrompt } from './Interactions';
+import { Map, getDoorApproachPos, getDoorHandlePos } from './Map';
+import { canFinishReach, findInteractions, restraintPrompt } from './Interactions';
 import { canSubdue, Restraint } from './Restraint';
 import type { RestrainedGuard } from './Restraint';
-import type { Interactions } from './Interactions';
+import type { Interactions, Pickup } from './Interactions';
 import type { Room } from './MapGenerator';
 import { eventBus } from './EventBus';
 import type { Navigation, RunStats } from './EventBus';
@@ -72,9 +72,7 @@ export class Game {
   decoysLeft = DECOYS_PER_FLOOR;
   aimingDecoy = false;
   floatingTexts: FloatingText[] = [];
-  pendingPickupCash: Cash | null = null;
-  pendingPickupGun: GunDrop | null = null;
-  pendingPickupMedkit: Medkit | null = null;
+  private pendingPickup: Pickup | null = null;
   walls: LineSegment[] = [];
   map: Map;
   extractionZone: ExtractionZone;
@@ -552,6 +550,12 @@ export class Game {
 
     const unbindDied = eventBus.on('player:died', () => {
       this.setDecoyAim(false);
+      const pickup = this.pendingPickup;
+      if (pickup && pickup.kind !== 'ammo' && pickup.item.isBeingPickedUp) {
+        pickup.item.isBeingPickedUp = false;
+        pickup.item.pos = this.player.pos.clone();
+      }
+      this.pendingPickup = null;
       this.deathDelayTimer = 0.65;
       this.cameraShake = Math.max(this.cameraShake, 6);
     });
@@ -572,7 +576,7 @@ export class Game {
 
   private canThrowDecoy() {
     return this.runStatus === 'playing' && !this.player.isDead && this.decoysLeft > 0 &&
-      !this.player.isReloading && !this.player.isOpeningDoor() && !this.player.isPickingUpCash() &&
+      !this.player.isReloading && !this.player.isOpeningDoor() && !this.player.isPickingUp() &&
       !this.inputManager.input.isMouseDown;
   }
 
@@ -600,6 +604,77 @@ export class Game {
       if (walls > 1 || (walls === 1 && distance > DECOY_RADIUS / 2)) continue;
       // Repeated chirps hold attention without building up combat suspicion.
       guard.alertTo(pos, Math.max(0, 0.3 - guard.suspicionMeter), 4);
+    }
+  }
+
+  private updateDoorReach(dt: number) {
+    const { player, map } = this;
+    const anim = player.doorAnim;
+    if (!anim) return;
+    const { doorId, opening, phase } = anim;
+    const active = phase === 'push' || (phase === 'toHandle' && opening === map.isDoorClosed(doorId));
+    const leaf = active ? map.getRotatedDoorSegment(doorId) : null;
+    const handle = leaf && getDoorHandlePos(leaf);
+    const reachable = handle && canFinishReach(this, handle, doorId);
+    const approach = reachable && phase === 'toHandle' ? getDoorApproachPos(leaf, player.pos) : null;
+    const touched = player.updateDoorAnimation(dt, reachable ? handle : null, approach);
+    if (touched && handle) {
+      map.interactDoorById(doorId, player.pos.x, player.pos.y);
+      this.alertEnemies(handle, 95, 0.14);
+    }
+  }
+
+  private updatePickup(dt: number) {
+    const { player, pendingPickup: pickup } = this;
+    if (pickup && player.pickupAnim?.phase === 'toItem') {
+      if (!canFinishReach(this, pickup.item.pos)) {
+        player.pickupAnim = null;
+        this.pendingPickup = null;
+        return;
+      }
+      player.pickupAnim.itemWorldPos = pickup.item.pos.clone();
+    }
+
+    const { itemReached, bodyReached } = player.updatePickupAnimation(dt);
+    if (!pickup) return;
+
+    if (pickup.kind === 'ammo') {
+      if (!itemReached) return;
+      const gun = pickup.item;
+      player.pickupDroppedWeapon(gun.weapon.config.id, gun.ammoAmount);
+      this.spawnFloatingText(gun.pos, `+${gun.ammoAmount} ${gun.ammoType.toUpperCase()}`, '#f5f5f5');
+      this.gunDrops = this.gunDrops.filter(item => item !== gun);
+      this.pendingPickup = null;
+      soundSystem.playMagDrop(gun.pos, player.pos, 0.35, false);
+      return;
+    }
+
+    const item = pickup.item;
+    if (itemReached) {
+      item.isBeingPickedUp = true;
+      item.parentCabinet = null;
+    }
+    if (!bodyReached) {
+      if (item.isBeingPickedUp) item.pos = player.getPickupHandWorldPos() ?? player.pos.clone();
+      return;
+    }
+
+    this.pendingPickup = null;
+    if (pickup.kind === 'cash') {
+      const value = pickup.item.getValue();
+      player.money += value;
+      this.cashes = this.cashes.filter(cash => cash !== item);
+      soundSystem.playCashPickup();
+      eventBus.emit('player:moneyChanged', { money: player.money });
+      this.emitStats();
+      this.spawnFloatingText(player.pos.add(new Vector2(0, -14)), `+$${value}`, '#8de086');
+    } else {
+      const healAmount = Math.min(pickup.item.healAmount, player.maxHealth - player.health);
+      this.medkits = this.medkits.filter(medkit => medkit !== item);
+      if (player.heal(healAmount)) {
+        soundSystem.playMedkitPickup();
+        this.spawnFloatingText(player.pos.add(new Vector2(0, -14)), `+${healAmount} HP`, '#ff8a8a');
+      }
     }
   }
 
@@ -647,13 +722,11 @@ export class Game {
       this.finishRun('extracted');
     } else if (target.kind === 'door') {
       const approach = getDoorApproachPos(target.segment, this.player.pos);
-      if (!this.player.startDoorAnimation(target.doorId, approach, target.pos)) return false;
-      this.alertEnemies(target.pos, 95, 0.14);
+      const opening = this.map.isDoorClosed(target.doorId);
+      if (!this.player.startDoorAnimation(target.doorId, opening, approach, target.pos)) return false;
     } else {
       if (!this.player.startPickupAnimation(target.pos)) return false;
-      if (target.kind === 'ammo') this.pendingPickupGun = target.item;
-      if (target.kind === 'cash') this.pendingPickupCash = target.item;
-      if (target.kind === 'heal') this.pendingPickupMedkit = target.item;
+      this.pendingPickup = target;
     }
     this.interactions = { target: null, nearby: [] };
     return true;
@@ -1197,81 +1270,6 @@ export class Game {
       eventBus.emit('game:exposureChanged', exposure);
     }
 
-    const { itemReached, bodyReached } = this.player.updatePickupAnimation(dt);
-
-    const { handleReached } = this.player.updateDoorAnimation(dt, this.map);
-    if (handleReached && this.player.doorAnim) {
-      this.map.interactDoorById(
-        this.player.doorAnim.doorId,
-        this.player.pos.x,
-        this.player.pos.y
-      );
-    }
-
-    if (itemReached && this.pendingPickupGun) {
-      const gun = this.pendingPickupGun;
-      this.player.pickupDroppedWeapon(gun.weapon.config.id, gun.ammoAmount);
-      this.spawnFloatingText(gun.pos, `+${gun.ammoAmount} ${gun.ammoType.toUpperCase()}`, '#f5f5f5');
-      this.gunDrops = this.gunDrops.filter((gun) => gun !== this.pendingPickupGun);
-      this.pendingPickupGun = null;
-      const handPos = this.player.getPickupHandWorldPos();
-      soundSystem.playMagDrop(handPos ?? this.player.pos, this.player.pos, 0.35, false);
-    }
-
-    if (itemReached && this.pendingPickupCash) {
-      this.pendingPickupCash.isBeingPickedUp = true;
-      this.pendingPickupCash.parentCabinet = null;
-      const handPos = this.player.getPickupHandWorldPos();
-      if (handPos) {
-        this.pendingPickupCash.pos = handPos;
-      }
-    }
-
-    if (bodyReached && this.pendingPickupCash) {
-      const value = this.pendingPickupCash.getValue();
-      this.player.money += value;
-      this.cashes = this.cashes.filter((cash) => cash !== this.pendingPickupCash);
-      this.pendingPickupCash = null;
-      soundSystem.playCashPickup();
-      eventBus.emit('player:moneyChanged', { money: this.player.money });
-      this.emitStats();
-      this.spawnFloatingText(this.player.pos.add(new Vector2(0, -14)), `+$${value}`, '#8de086');
-    }
-
-    if (this.pendingPickupCash?.isBeingPickedUp) {
-      const handPos = this.player.getPickupHandWorldPos();
-      if (handPos) {
-        this.pendingPickupCash.pos = handPos;
-      }
-    }
-
-    if (itemReached && this.pendingPickupMedkit) {
-      this.pendingPickupMedkit.isBeingPickedUp = true;
-      this.pendingPickupMedkit.parentCabinet = null;
-      const handPos = this.player.getPickupHandWorldPos();
-      if (handPos) {
-        this.pendingPickupMedkit.pos = handPos;
-      }
-    }
-
-    if (bodyReached && this.pendingPickupMedkit) {
-      const healAmount = Math.min(this.pendingPickupMedkit.healAmount, this.player.maxHealth - this.player.health);
-      const healed = this.player.heal(healAmount);
-      this.medkits = this.medkits.filter((medkit) => medkit !== this.pendingPickupMedkit);
-      this.pendingPickupMedkit = null;
-      if (healed) {
-        soundSystem.playMedkitPickup();
-        this.spawnFloatingText(this.player.pos.add(new Vector2(0, -14)), `+${healAmount} HP`, '#ff8a8a');
-      }
-    }
-
-    if (this.pendingPickupMedkit?.isBeingPickedUp) {
-      const handPos = this.player.getPickupHandWorldPos();
-      if (handPos) {
-        this.pendingPickupMedkit.pos = handPos;
-      }
-    }
-
     for (const b of this.bullets) {
       b.update(dt, this.walls);
     }
@@ -1420,6 +1418,8 @@ export class Game {
 
     for (const cash of this.cashes) cash.update();
     for (const medkit of this.medkits) medkit.update();
+    this.updateDoorReach(dt);
+    this.updatePickup(dt);
     this.updateInteractions(dt);
     if (this.waypoint && reachedWaypoint(
       this.player.pos, this.waypoint, this.player.radius + 24, this.walls, this.largeCabinets,

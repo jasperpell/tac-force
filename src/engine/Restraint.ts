@@ -24,7 +24,7 @@ export interface RestrainedGuard {
 export function canSubdue(scene: Scene, guard: Enemy): boolean {
   const { player } = scene;
   if (guard.isDead || guard.awarenessState === 'engaged' || player.isDead || player.isReloading ||
-      player.isOpeningDoor() || player.isPickingUpCash()) return false;
+      player.isOpeningDoor() || player.isPickingUp()) return false;
   const distanceSq = player.pos.distSq(guard.pos);
   if (!distanceSq || distanceSq > (player.radius + guard.radius + REACH) ** 2) return false;
   const distance = Math.sqrt(distanceSq);

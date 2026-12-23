@@ -60,7 +60,7 @@ export class Player {
   pushingCabinetSpeedMult: number = 1.0;
   private footstepTimer: number = 0;
 
-  // Cash pick-up hand animation (front/off hand reaches for cash, tucks it into
+  // Pick-up hand animation (front/off hand reaches for an item, tucks it into
   // the body, then returns to its resting spot on the gun). The hand travels at
   // a fixed speed, so each phase's duration scales with the distance it covers.
   static readonly PICKUP_HAND_SPEED = 140; // pixels per second
@@ -71,7 +71,7 @@ export class Player {
 
   pickupAnim: {
     phase: 'toItem' | 'toBody' | 'toGun';
-    cashWorldPos: Vector2;
+    itemWorldPos: Vector2;
     phaseStartPos: Vector2;
     phaseElapsed: number;
     phaseDuration: number;
@@ -82,9 +82,9 @@ export class Player {
   doorAnim: {
     phase: 'toHandle' | 'push' | 'toGun';
     doorId: string;
+    opening: boolean;
     approachWorldPos: Vector2;
     doorHandlePos: Vector2;
-    doorFaceNormal: Vector2;
     trackedHandlePos: Vector2;
     phaseStartPos: Vector2;
     phaseElapsed: number;
@@ -425,16 +425,16 @@ export class Player {
 
   // Starts the pick-up hand animation. Returns false if a pick-up is already
   // in progress (only one hand available for this).
-  startPickupAnimation(cashWorldPos: Vector2): boolean {
+  startPickupAnimation(itemWorldPos: Vector2): boolean {
     if (this.pickupAnim || this.doorAnim) return false;
 
     const handStartPos = this.getFrontHandWorldPos();
     this.pickupAnim = {
       phase: 'toItem',
-      cashWorldPos: cashWorldPos.clone(),
+      itemWorldPos: itemWorldPos.clone(),
       phaseStartPos: handStartPos,
       phaseElapsed: 0,
-      phaseDuration: this.handAnimPhaseDuration(handStartPos, cashWorldPos),
+      phaseDuration: this.handAnimPhaseDuration(handStartPos, itemWorldPos),
     };
     return true;
   }
@@ -454,9 +454,9 @@ export class Player {
         itemReached = true;
 
         anim.phase = 'toBody';
-        anim.phaseStartPos = anim.cashWorldPos;
+        anim.phaseStartPos = anim.itemWorldPos;
         anim.phaseElapsed = 0;
-        anim.phaseDuration = this.handAnimPhaseDuration(anim.cashWorldPos, this.pos);
+        anim.phaseDuration = this.handAnimPhaseDuration(anim.itemWorldPos, this.pos);
       } else if (anim.phase === 'toBody') {
         bodyReached = true;
 
@@ -473,31 +473,25 @@ export class Player {
     return { itemReached, bodyReached };
   }
 
-  isPickingUpCash(): boolean {
+  isPickingUp(): boolean {
     return this.pickupAnim !== null;
   }
 
   startDoorAnimation(
     doorId: string,
+    opening: boolean,
     approachWorldPos: Vector2,
     doorHandlePos: Vector2
   ): boolean {
     if (this.doorAnim || this.pickupAnim) return false;
 
     const handStartPos = this.getFrontHandWorldPos();
-    let faceNormal = approachWorldPos.sub(doorHandlePos);
-    if (faceNormal.magSq() > 0.001) {
-      faceNormal = faceNormal.normalize();
-    } else {
-      faceNormal = new Vector2(1, 0);
-    }
-
     this.doorAnim = {
       phase: 'toHandle',
       doorId,
-      approachWorldPos: approachWorldPos.clone(),
-      doorHandlePos: doorHandlePos.clone(),
-      doorFaceNormal: faceNormal,
+      opening,
+      approachWorldPos,
+      doorHandlePos,
       trackedHandlePos: approachWorldPos.clone(),
       phaseStartPos: handStartPos,
       phaseElapsed: 0,
@@ -506,43 +500,38 @@ export class Player {
     return true;
   }
 
-  updateDoorAnimation(dt: number, map: Map): { handleReached: boolean } {
+  /** Returns true only on the frame when the hand operates the latch. */
+  updateDoorAnimation(dt: number, handle: Vector2 | null, approach: Vector2 | null): boolean {
     const anim = this.doorAnim;
-    if (!anim) return { handleReached: false };
-
-    let handleReached = false;
-
-    if (anim.phase === 'push') {
-      anim.phaseElapsed += dt;
-      const handlePos = map.getDoorHandleWorldPos(anim.doorId);
-      if (handlePos) anim.trackedHandlePos = handlePos;
-
-      if (anim.phaseElapsed >= Player.DOOR_PUSH_DURATION) {
-        const gunHandPos = this.getFrontHandWorldPos();
-        anim.phase = 'toGun';
-        anim.phaseStartPos = anim.trackedHandlePos.clone();
-        anim.phaseElapsed = 0;
-        anim.phaseDuration = this.handAnimPhaseDuration(anim.trackedHandlePos, gunHandPos, Player.DOOR_APPROACH_SPEED);
+    if (!anim) return false;
+    anim.phaseElapsed += dt;
+    if (anim.phase === 'toHandle') {
+      if (!handle || !approach) {
+        this.doorAnim = null;
+        return false;
       }
-    } else {
-      anim.phaseElapsed += dt;
-
-      if (anim.phaseElapsed >= anim.phaseDuration) {
-        if (anim.phase === 'toHandle') {
-          handleReached = true;
-
-          const handlePos = map.getDoorHandleWorldPos(anim.doorId);
-          anim.trackedHandlePos = handlePos ?? anim.approachWorldPos.clone();
-          anim.phase = 'push';
-          anim.phaseStartPos = anim.trackedHandlePos.clone();
-          anim.phaseElapsed = 0;
-        } else {
-          this.doorAnim = null;
-        }
-      }
+      anim.doorHandlePos = handle;
+      anim.approachWorldPos = approach;
+      if (anim.phaseElapsed < anim.phaseDuration) return false;
+      anim.trackedHandlePos = handle;
+      anim.phase = 'push';
+      anim.phaseElapsed = 0;
+      return true;
     }
-
-    return { handleReached };
+    if (anim.phase === 'push') {
+      if (handle) anim.trackedHandlePos = handle;
+      if (!handle || anim.phaseElapsed >= Player.DOOR_PUSH_DURATION) {
+        anim.phase = 'toGun';
+        anim.phaseStartPos = anim.trackedHandlePos;
+        anim.phaseElapsed = 0;
+        anim.phaseDuration = this.handAnimPhaseDuration(
+          anim.phaseStartPos, this.getFrontHandWorldPos(), Player.DOOR_APPROACH_SPEED,
+        );
+      }
+    } else if (anim.phaseElapsed >= anim.phaseDuration) {
+      this.doorAnim = null;
+    }
+    return false;
   }
 
   isOpeningDoor(): boolean {
@@ -559,8 +548,8 @@ export class Player {
       const t = Math.min(1, anim.phaseElapsed / anim.phaseDuration);
       let pos = lerp(anim.phaseStartPos, anim.approachWorldPos, t);
 
-      const pastDoor =
-        pos.sub(anim.doorHandlePos).dot(anim.doorFaceNormal) < 0;
+      const normal = anim.approachWorldPos.sub(anim.doorHandlePos);
+      const pastDoor = pos.sub(anim.doorHandlePos).dot(normal) < 0;
       if (pastDoor) {
         pos = anim.approachWorldPos.clone();
       }
@@ -591,7 +580,7 @@ export class Player {
     const t = ease(Math.min(1, anim.phaseElapsed / anim.phaseDuration));
 
     if (anim.phase === 'toItem') {
-      return lerp(anim.phaseStartPos, anim.cashWorldPos, t);
+      return lerp(anim.phaseStartPos, anim.itemWorldPos, t);
     } else if (anim.phase === 'toBody') {
       return lerp(anim.phaseStartPos, this.pos, t);
     } else {

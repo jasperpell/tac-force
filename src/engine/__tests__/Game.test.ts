@@ -610,7 +610,7 @@ describe('Interaction prompts', () => {
     tick();
     expect(game.interactions.target).toMatchObject({ kind: 'cash', label: `Take $${cash.getValue()}` });
     expect(game.tryInteract()).toBe(true);
-    expect(game.pendingPickupCash).toBe(cash);
+    expect(game.player.pickupAnim?.itemWorldPos).toEqual(cash.pos);
     expect(game.interactions.target).toBeNull();
     expect(game.tryInteract()).toBe(false);
     finishPickup();
@@ -622,6 +622,122 @@ describe('Interaction prompts', () => {
     expect(game.interactions.target?.kind).toBe('full');
     expect(game.tryInteract()).toBe(false);
   });
+
+  it('follows the original stack as its cabinet moves until contact, then carries it away', () => {
+    const shelf = new SmallCabinet(115, 90, 20, 20);
+    const cash = new Cash(shelf.pos.clone());
+    cash.setParentCabinet(shelf);
+    game.smallCabinets = [shelf];
+    game.cashes = [cash];
+    expect(game.tryInteract()).toBe(true);
+    shelf.pos.x += 6;
+    const other = new Cash(new Vector2(110, 100));
+    game.cashes.push(other);
+    tick();
+    expect(game.player.pickupAnim?.itemWorldPos).toEqual(new Vector2(131, 100));
+    for (let i = 0; i < 20 && !cash.isBeingPickedUp; i++) tick();
+    expect(cash.isBeingPickedUp).toBe(true);
+    expect(cash.pos).toEqual(new Vector2(131, 100));
+    expect(cash.parentCabinet).toBeNull();
+    game.inputManager.input.a = true;
+    finishPickup();
+    expect(game.player.money).toBe(cash.getValue());
+    expect(game.cashes).toEqual([other]);
+  });
+
+  it('leaves a stack on its cabinet when the cabinet slides out of reach', () => {
+    const shelf = new SmallCabinet(117, 90, 20, 20);
+    const cash = new Cash(shelf.pos.clone());
+    cash.setParentCabinet(shelf);
+    game.smallCabinets = [shelf];
+    game.cashes = [cash];
+    expect(game.tryInteract()).toBe(true);
+    tick();
+    shelf.pos.x += 10;
+    tick();
+    expect(game.player.isPickingUp()).toBe(false);
+    shelf.pos.x -= 10;
+    finishPickup();
+    expect(game.player.money).toBe(0);
+    expect(cash.parentCabinet).toBe(shelf);
+    expect(cash.pos).toEqual(shelf.pos);
+    expect(game.tryInteract()).toBe(true);
+    finishPickup();
+    expect(game.player.money).toBe(cash.getValue());
+  });
+
+  it('leaves ammo behind when the player steps away and cannot claim it by walking back', () => {
+    game.gunDrops = [new GunDrop(new Vector2(134, 100), weaponRegistry.get('pistol'))];
+    expect(game.tryInteract()).toBe(true);
+    game.inputManager.input.a = true;
+    tick();
+    game.inputManager.input.a = false;
+    game.player.pos.x = 100;
+    finishPickup();
+    expect(game.gunDrops).toHaveLength(1);
+    expect(game.player.getWeaponAmmo('pistol').reserve).toBe(51);
+  });
+
+  it('does not consume a kit through a door that closes while reaching', () => {
+    game.player.takeDamage(40);
+    game.medkits = [new Medkit(new Vector2(132, 100))];
+    expect(game.tryInteract()).toBe(true);
+    tick();
+    game.walls = [{ isDoor: true, p1: new Vector2(115, 80), p2: new Vector2(115, 120) }];
+    tick();
+    game.walls = [];
+    finishPickup();
+    expect(game.player.health).toBe(60);
+    expect(game.medkits[0].isBeingPickedUp).toBe(false);
+    expect(game.interactions.target?.kind).toBe('heal');
+  });
+
+  it('releases held loot without credit when killed before stowing it', () => {
+    const cash = new Cash(new Vector2(132, 100));
+    game.cashes = [cash];
+    expect(game.tryInteract()).toBe(true);
+    for (let i = 0; i < 20 && !cash.isBeingPickedUp; i++) tick();
+    expect(cash.isBeingPickedUp).toBe(true);
+    game.player.takeDamage(100);
+    tick();
+    expect(cash.isBeingPickedUp).toBe(false);
+    expect(cash.pos).toEqual(game.player.pos);
+    expect(game.player.money).toBe(0);
+  });
+
+  it.each(['broken handle', 'distance', 'other guard', 'wall', 'clear'])(
+    'only moves the door and alerts guards on a valid handle contact (%s)', reason => {
+      const guard = new Enemy(170, 100);
+      vi.spyOn(guard, 'update').mockImplementation(() => {});
+      const alert = vi.spyOn(guard, 'alertTo');
+      game.enemies = [guard];
+      const door = {
+        id: 'front', isDoor: true, hasHandle: true, p1: new Vector2(132, 64), p2: new Vector2(132, 104),
+      };
+      game.walls = [door];
+      const interact = vi.spyOn(game.map, 'interactDoorById').mockImplementation(() => {});
+      expect(game.tryInteract()).toBe(true);
+      tick();
+      expect(alert).not.toHaveBeenCalled();
+      if (reason === 'broken handle') door.hasHandle = false;
+      if (reason === 'distance') game.player.pos.x -= 6;
+      if (reason === 'other guard') vi.spyOn(game.map, 'isDoorClosed').mockReturnValue(false);
+      if (reason === 'wall') game.walls.push({ p1: new Vector2(115, 80), p2: new Vector2(115, 120) });
+      if (reason === 'clear') {
+        door.p1.y += 5;
+        door.p2.y += 5;
+      }
+      finishPickup();
+      expect(game.player.isOpeningDoor()).toBe(false);
+      if (reason === 'clear') {
+        expect(interact).toHaveBeenCalledExactlyOnceWith('front', 100, 100);
+        expect(alert).toHaveBeenCalledExactlyOnceWith(new Vector2(132, 105), 0.14);
+      } else {
+        expect(interact).not.toHaveBeenCalled();
+        expect(alert).not.toHaveBeenCalled();
+      }
+    },
+  );
 
   it('previews and reports only the health actually restored', () => {
     game.player.takeDamage(8);
