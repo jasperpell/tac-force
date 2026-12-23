@@ -1,4 +1,4 @@
-import { isPointInFOV } from '../entities/Cash';
+import { isPointInFOV } from './Vision';
 import type { Cash } from '../entities/Cash';
 import type { GunDrop } from '../entities/GunDrop';
 import type { LargeCabinet } from '../entities/LargeCabinet';

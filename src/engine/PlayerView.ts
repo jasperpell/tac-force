@@ -1,4 +1,4 @@
-import { VISION_FOV_HALF_ANGLE_DEG } from '../entities/Cash';
+import { VISION_FOV_HALF_ANGLE_DEG } from './Vision';
 import type { LargeCabinet } from '../entities/LargeCabinet';
 import { Raycaster } from './Raycaster';
 import type { LineSegment } from './Raycaster';

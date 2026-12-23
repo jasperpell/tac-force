@@ -6,7 +6,7 @@ import type { LargeCabinet } from './LargeCabinet';
 
 import type { Player } from './Player';
 
-import { canEnemySeePlayer } from './Cash';
+import { isPointInFOV } from '../engine/Vision';
 import { soundSystem } from '../engine/SoundSystem';
 import type { Map as GameMap } from '../engine/Map';
 import { Pathfinder } from '../engine/Pathfinder';
@@ -778,9 +778,7 @@ export class Enemy {
 
 
 
-    const canSeePlayer = !player.isDead && canEnemySeePlayer(
-      this.pos, this.dir, this.radius, this.playerAngle, player.pos, walls, largeCabinets
-    );
+    const canSeePlayer = !player.isDead && isPointInFOV(this, player.pos, walls, largeCabinets, this.playerAngle);
     this.updateAwareness(dt, player, canSeePlayer);
     this.updateReload(dt);
 

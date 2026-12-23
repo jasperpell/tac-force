@@ -11,6 +11,7 @@ import { LargeCabinet } from '../entities/LargeCabinet';
 import type { Cash } from '../entities/Cash';
 import { doorAxis, getDoorHandlePos } from './Map';
 import { PlayerView } from './PlayerView';
+import { eyePosition } from './Vision';
 import { Medkit } from '../entities/Medkit';
 import type { NoiseDecoy } from '../entities/NoiseDecoy';
 import { drawReticle, getReticle } from './Reticle';
@@ -658,7 +659,7 @@ export class RenderSystem {
     const endY = boundTop + viewHeight + gridSpacing;
 
     const input = {
-      eye: state.player.pos.add(state.player.dir.mul(state.player.radius * 0.5)),
+      eye: eyePosition(state.player),
       facing: Math.atan2(state.player.dir.y, state.player.dir.x),
       left: boundLeft, top: boundTop, width: viewWidth, height: viewHeight,
       walls: state.walls, wallsVersion: state.wallsVersion, cabinets: state.largeCabinets,
