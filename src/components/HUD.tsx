@@ -2,13 +2,13 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { Game } from '../engine/Game';
 import { WeaponPanel } from './WeaponPanel';
 import { eventBus } from '../engine/EventBus';
-import type { RunStats } from '../engine/EventBus';
+import type { Navigation, RunStats } from '../engine/EventBus';
 import { soundSystem } from '../engine/SoundSystem';
 import assaultRifleIcon from '../assets/assault_rifle_side.png';
 import pistolIcon from '../assets/pistol_side.png';
 import assaultRifleConfig from '../assets/3d-models/assault_rifle/assault_rifle.json';
 import pistolConfig from '../assets/3d-models/pistol/pistol.json';
-import { DollarSign, Plus } from 'lucide-react';
+import { Check, DollarSign, Navigation2, Plus } from 'lucide-react';
 
 function fullAmmo({ magSize, reserve }: { magSize: number; reserve: number }) {
   return { ammo: magSize, maxAmmo: magSize, reserve };
@@ -42,7 +42,7 @@ export function HUD({ gameRef, paused }: { gameRef: React.RefObject<Game | null>
   const [health, setHealth] = useState(100);
   const [maxHealth, setMaxHealth] = useState(100);
   const [money, setMoney] = useState(0);
-  const [dismissedFloor, setDismissedFloor] = useState<number | null>(null);
+  const [navigation, setNavigation] = useState<Navigation | null>(null);
   const [stats, setStats] = useState<RunStats>({
     floor: 1,
     cashCollected: 0,
@@ -93,6 +93,7 @@ export function HUD({ gameRef, paused }: { gameRef: React.RefObject<Game | null>
       setStats(data);
     });
 
+    const unbindNavigation = eventBus.on('game:navigationChanged', setNavigation);
     const initialStats = gameRef.current?.getRunStats();
     if (initialStats) {
       setStats(initialStats);
@@ -103,6 +104,7 @@ export function HUD({ gameRef, paused }: { gameRef: React.RefObject<Game | null>
       unbindHealth();
       unbindMoney();
       unbindStats();
+      unbindNavigation();
     };
   }, [gameRef]);
 
@@ -167,67 +169,63 @@ export function HUD({ gameRef, paused }: { gameRef: React.RefObject<Game | null>
 
   return (
     <div ref={hudRef} className="hud-container">
-      <div className="hud-top-left">
-        <div className="controls">
-          <span>WASD</span>
-          <span>Move</span>
-          <span>RMB</span>
-          <span>Aim</span>
-          <span>LMB</span>
-          <span>Shoot</span>
-          <span>R</span>
-          <span>Reload</span>
-          <span>E</span>
-          <span>Interact</span>
-          <span>1/2 / Scroll</span>
-          <span>Switch</span>
-          <span>H</span>
-          <span>Dev Mode</span>
-          <span>Esc</span>
-          <span>Pause</span>
+      <div className="mission-strip">
+        <div className="mission-goal">
+          <div className="floor-name">Floor {String(stats.floor).padStart(2, '0')}</div>
+          <div className="mission-task">
+            {stats.cashTotal === 0 ? 'Reach the exit' : money > 0 ? 'Extract to bank your cash' : 'Collect cash and extract'}
+          </div>
+          <div className="mission-help"><kbd>Esc</kbd> Pause &amp; controls</div>
+        </div>
+
+        <div className="exit-bearing">
+          {navigation && (
+            <>
+              <div
+                className="bearing-arrow"
+                role="img"
+                aria-label={navigation.atExit ? 'Exit reached' : `Exit bearing ${navigation.bearing} degrees clockwise from up`}
+              >
+                {navigation.atExit ? <Check size={18} /> : (
+                  <Navigation2 size={17} fill="currentColor" style={{ transform: `rotate(${navigation.bearing}deg)` }} />
+                )}
+              </div>
+              <span>{navigation.atExit ? 'At exit' : 'Exit'}</span>
+              {!navigation.atExit && (
+                <span className="bearing-distance">{navigation.tiles} {navigation.tiles === 1 ? 'tile' : 'tiles'}</span>
+              )}
+            </>
+          )}
+        </div>
+
+        <div className="floor-stats">
+          <div className="objective-row">
+            <span className="objective-label">Loot</span>
+            <span className="objective-value">
+              ${stats.cashCollected.toLocaleString()} / ${stats.cashTotal.toLocaleString()}
+            </span>
+          </div>
+          {stats.bankedCash > 0 && (
+            <div className="objective-row muted">
+              <span className="objective-label">Bank</span>
+              <span className="objective-value">${stats.bankedCash.toLocaleString()}</span>
+            </div>
+          )}
+          <div className="objective-row muted">
+            <span className="objective-label">Hostiles</span>
+            <span className="objective-value">{stats.enemiesTotal - stats.enemiesKilled}</span>
+          </div>
         </div>
       </div>
 
-      {!paused && dismissedFloor !== stats.floor && (
-        <div
-          key={stats.floor}
-          className="floor-banner"
-          onAnimationEnd={(e) => {
-            if (e.animationName === 'floorBannerReveal') {
-              setDismissedFloor(stats.floor);
-            }
-          }}
-        >
-          <div className="floor-banner-inner">
-            <div className="floor-banner-title">FLOOR {stats.floor}</div>
-          </div>
+      {stats.floor === 1 && navigation?.inSpawn && (
+        <div className="spawn-hints">
+          <span><kbd>WASD</kbd> Move</span>
+          <span><kbd>E</kbd> Interact</span>
+          <span><kbd>RMB</kbd> Aim &amp; sneak</span>
+          <span><kbd>LMB</kbd> Fire</span>
         </div>
       )}
-
-      <div className="hud-top-right">
-        <div className="objective-row">
-          <span className="objective-label">Floor</span>
-          <span className="objective-value">{stats.floor}</span>
-        </div>
-        <div className="objective-row">
-          <span className="objective-label">Loot</span>
-          <span className="objective-value">
-            ${stats.cashCollected} / ${stats.cashTotal}
-          </span>
-        </div>
-        {stats.bankedCash > 0 && (
-          <div className="objective-row muted">
-            <span className="objective-label">Bank</span>
-            <span className="objective-value">${stats.bankedCash}</span>
-          </div>
-        )}
-        <div className="objective-row muted">
-          <span className="objective-label">Hostiles</span>
-          <span className="objective-value">
-            {stats.enemiesTotal - stats.enemiesKilled}
-          </span>
-        </div>
-      </div>
 
       <div className="hud-bottom-left">
         <div className="money-display">

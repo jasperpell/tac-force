@@ -1,5 +1,5 @@
 import { useEffectEvent, useLayoutEffect, useRef, useState } from 'react';
-import { Play, RotateCcw, Undo2 } from 'lucide-react';
+import { Keyboard, Play, RotateCcw, Undo2 } from 'lucide-react';
 import './PauseMenu.css';
 
 interface PauseMenuProps {
@@ -7,11 +7,36 @@ interface PauseMenuProps {
   onNewRun: () => void;
 }
 
+function Controls() {
+  return (
+    <div className="controls-guide">
+      <p>
+        Collect cash from low cabinets. Follow the green arrow to the exit and press <kbd>E</kbd> to
+        bank what you carry. You can leave at any time. A kill is never required.
+      </p>
+      <dl>
+        <dt>WASD</dt><dd>Move</dd>
+        <dt>Mouse</dt><dd>Turn and aim</dd>
+        <dt>Right button</dt><dd>Hold to aim down sights and walk silently</dd>
+        <dt>Left button</dt><dd>Hold for rifle fire, click for each pistol shot</dd>
+        <dt>E</dt><dd>Use doors, take cash or ammo, heal, or extract</dd>
+        <dt>R</dt><dd>Reload</dd>
+        <dt>1 / 2 / wheel</dt><dd>Switch weapons and cancel a reload</dd>
+        <dt>H</dt><dd>Toggle debug overlays</dd>
+        <dt>Esc</dt><dd>Pause, go back, or resume</dd>
+      </dl>
+      <p>Dropped guns supply two magazines. Red crosses restore health. Footsteps, doors and shots can draw guards.</p>
+    </div>
+  );
+}
+
 export function PauseMenu({ onResume, onNewRun }: PauseMenuProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const backRef = useRef<HTMLButtonElement>(null);
   const fadeRef = useRef<Animation | null>(null);
-  const [confirming, setConfirming] = useState(false);
+  const [screen, setScreen] = useState<'pause' | 'controls' | 'confirm'>('pause');
+  const confirming = screen === 'confirm';
+  const controls = screen === 'controls';
   const [closing, setClosing] = useState(false);
 
   useLayoutEffect(() => {
@@ -31,8 +56,9 @@ export function PauseMenu({ onResume, onNewRun }: PauseMenuProps) {
   }, []);
 
   useLayoutEffect(() => {
-    backRef.current?.focus();
-  }, [confirming]);
+    backRef.current?.focus({ preventScroll: true });
+    dialogRef.current?.scrollTo(0, 0);
+  }, [screen]);
 
   const resume = () => {
     if (closing) return;
@@ -48,7 +74,7 @@ export function PauseMenu({ onResume, onNewRun }: PauseMenuProps) {
     fade.onfinish = onResume;
   };
 
-  const back = confirming ? () => setConfirming(false) : resume;
+  const back = screen === 'pause' ? resume : () => setScreen('pause');
 
   const handleKeyDown = useEffectEvent((event: KeyboardEvent) => {
     if (event.key === 'Escape') {
@@ -79,9 +105,10 @@ export function PauseMenu({ onResume, onNewRun }: PauseMenuProps) {
         if (!closing) back();
       }}
     >
-      <div className="pause-panel">
+      <div className={controls ? 'pause-panel show-controls' : 'pause-panel'}>
         <div className="pause-brand">Tac Force</div>
-        <h1 id="pause-title">{confirming ? 'New Run?' : 'Paused'}</h1>
+        <h1 id="pause-title">{confirming ? 'New Run?' : controls ? 'Controls' : 'Paused'}</h1>
+        {controls && <Controls />}
         {confirming && <p id="pause-warning">Your current run will be lost.</p>}
         <div className="pause-actions">
           {confirming && (
@@ -89,15 +116,20 @@ export function PauseMenu({ onResume, onNewRun }: PauseMenuProps) {
               <RotateCcw aria-hidden="true" /> Start New Run
             </button>
           )}
-          <button ref={backRef} className={confirming ? 'pause-back' : undefined} disabled={closing} onClick={back}>
-            {confirming ? <Undo2 aria-hidden="true" /> : <Play aria-hidden="true" fill="currentColor" />}
-            {confirming ? 'Cancel' : 'Resume'}
+          <button ref={backRef} className={screen === 'pause' ? undefined : 'pause-back'} disabled={closing} onClick={back}>
+            {screen === 'pause' ? <Play aria-hidden="true" fill="currentColor" /> : <Undo2 aria-hidden="true" />}
+            {confirming ? 'Cancel' : controls ? 'Back' : 'Resume'}
             <kbd aria-hidden="true">Esc</kbd>
           </button>
-          {!confirming && (
-            <button disabled={closing} onClick={() => setConfirming(true)}>
-              <RotateCcw aria-hidden="true" /> New Run
-            </button>
+          {screen === 'pause' && (
+            <>
+              <button disabled={closing} onClick={() => setScreen('controls')}>
+                <Keyboard aria-hidden="true" /> Controls
+              </button>
+              <button disabled={closing} onClick={() => setScreen('confirm')}>
+                <RotateCcw aria-hidden="true" /> New Run
+              </button>
+            </>
           )}
         </div>
       </div>

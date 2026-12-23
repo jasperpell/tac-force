@@ -22,6 +22,7 @@
 
 .pause-menu[open] {
   display: flex;
+  overflow-y: auto;
 }
 
 .pause-panel {
@@ -128,4 +129,65 @@
 
 .pause-actions .pause-destructive:hover {
   background: #501f1b;
+}
+
+.pause-panel.show-controls {
+  width: min(32rem, 100%);
+}
+
+.show-controls h1 {
+  font-size: clamp(1.5rem, 7vw, 2.25rem);
+}
+
+.controls-guide {
+  text-align: left;
+  font-size: 0.8125rem;
+  color: #e4edef;
+}
+
+.controls-guide p {
+  margin: 1rem 0;
+}
+
+.controls-guide dl {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 0.5rem 1.25rem;
+  padding: 1rem;
+  background: rgb(9 13 18 / 75%);
+  border-block: 1px solid rgb(255 255 255 / 25%);
+}
+
+.controls-guide dt, .controls-guide kbd {
+  font-weight: 700;
+  color: #98edbc;
+}
+
+.controls-guide dd {
+  margin: 0;
+}
+
+.pause-actions button:focus-visible {
+  outline: 2px solid #98edbc;
+  outline-offset: 3px;
+}
+
+@media (max-width: 480px), (max-height: 520px) {
+  .pause-menu {
+    padding: 1rem;
+  }
+
+  .controls-guide dl {
+    gap: 0.5rem 0.75rem;
+    padding: 0.75rem;
+  }
+
+  .pause-actions {
+    margin-top: 1rem;
+    gap: 0.5rem;
+  }
+
+  .pause-actions button {
+    min-height: 2.75rem;
+  }
 }

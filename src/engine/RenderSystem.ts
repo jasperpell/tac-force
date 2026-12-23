@@ -118,7 +118,6 @@ export interface RenderState {
 const DEFAULT_FOW_MAP_SIZE = 1280;
 const FOW_POS_EPSILON = 0.1;
 const FOW_ANGLE_EPSILON = 0.002;
-const EXTRACTION_EDGE_MARGIN = 36;
 const SOUND_OFFSCREEN_MARGIN = 20;
 const LOUD_SOUND_INDICATOR_THRESHOLD = 0.45;
 
@@ -1207,7 +1206,6 @@ export class RenderSystem {
       this.drawDamageDirectionArcs(ctx, state, cx, cy);
     }
     if (!state.player.isDead) {
-      this.drawExtractionEdgeIndicator(ctx, state, cx, cy);
       const action = state.interactions.target;
       if (action) {
         const anchor = this.worldToScreen(action.pos, state.cameraPos, state.cameraZoom, cx, cy);
@@ -1355,87 +1353,6 @@ export class RenderSystem {
       ctx.fillText('IN', rect.x + rect.w / 2, rect.y + rect.h / 2);
     }
 
-    ctx.restore();
-  }
-
-  private drawExtractionEdgeIndicator(
-    ctx: CanvasRenderingContext2D,
-    state: RenderState,
-    cx: number,
-    cy: number
-  ) {
-    const w = this.canvas.width;
-    const h = this.canvas.height;
-    const margin = EXTRACTION_EDGE_MARGIN;
-    const target = this.worldToScreen(
-      state.extractionZone.center,
-      state.cameraPos,
-      state.cameraZoom,
-      cx,
-      cy
-    );
-
-    if (
-      target.x >= margin &&
-      target.x <= w - margin &&
-      target.y >= margin &&
-      target.y <= h - margin
-    ) {
-      return;
-    }
-
-    const dx = target.x - cx;
-    const dy = target.y - cy;
-    const dist = Math.hypot(dx, dy);
-    if (dist < 1e-3) return;
-
-    const halfW = Math.max(1, cx - margin);
-    const halfH = Math.max(1, cy - margin);
-    const scaleX = Math.abs(dx) > 1e-4 ? halfW / Math.abs(dx) : Infinity;
-    const scaleY = Math.abs(dy) > 1e-4 ? halfH / Math.abs(dy) : Infinity;
-    const t = Math.min(scaleX, scaleY);
-
-    const ix = cx + dx * t;
-    const iy = cy + dy * t;
-    const angle = Math.atan2(dy, dx);
-    const ux = dx / dist;
-    const uy = dy / dist;
-    const pulse = 0.78 + 0.22 * Math.sin(state.simTime * 3.2);
-
-    ctx.save();
-    ctx.translate(ix, iy);
-    ctx.rotate(angle);
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
-
-    // Dark halo backing for contrast over bright floors or fog
-    ctx.strokeStyle = `rgba(0, 0, 0, ${0.58 * pulse})`;
-    ctx.lineWidth = 4.2;
-    ctx.beginPath();
-    ctx.moveTo(-5, -5.5);
-    ctx.lineTo(5, 0);
-    ctx.lineTo(-5, 5.5);
-    ctx.stroke();
-
-    ctx.strokeStyle = `rgba(82, 209, 138, ${pulse})`;
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.moveTo(-5, -5.5);
-    ctx.lineTo(5, 0);
-    ctx.lineTo(-5, 5.5);
-    ctx.stroke();
-    ctx.restore();
-
-    const labelX = Math.max(margin - 12, Math.min(w - margin + 12, ix - ux * 17));
-    const labelY = Math.max(margin - 12, Math.min(h - margin + 12, iy - uy * 17));
-    ctx.save();
-    ctx.font = '700 8.5px "JetBrains Mono", monospace';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillStyle = `rgba(0, 0, 0, ${0.72 * pulse})`;
-    ctx.fillText('EXIT', labelX + 0.8, labelY + 0.8);
-    ctx.fillStyle = `rgba(195, 255, 222, ${0.92 * pulse})`;
-    ctx.fillText('EXIT', labelX, labelY);
     ctx.restore();
   }
 
