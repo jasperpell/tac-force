@@ -276,15 +276,7 @@ export class Game {
       py >= z.y - margin && py <= z.y + z.h + margin;
   }
 
-  private computeViewportZoom(): number {
-    if (this.canvas.width <= 0 || this.canvas.height <= 0) return 3;
-    const zoomX = this.canvas.width / 700;
-    const zoomY = this.canvas.height / 394;
-    return Math.max(1.8, Math.min(3.0, Math.min(zoomX, zoomY)));
-  }
-
   snapCameraToPlayer() {
-    this.cameraZoom = this.computeViewportZoom();
     const cx = this.canvas.width / 2;
     const cy = this.canvas.height / 2;
     this.cameraPos = new Vector2(this.player.pos.x - cx, this.player.pos.y - cy);
@@ -1042,8 +1034,6 @@ export class Game {
   update(dt: number) {
     if (!this.hasSnappedCamera && this.canvas.width > 0 && this.canvas.height > 0) {
       this.snapCameraToPlayer();
-    } else {
-      this.cameraZoom = this.computeViewportZoom();
     }
 
     this.map.update(dt, this.player.pos);
