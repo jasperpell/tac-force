@@ -1,0 +1,113 @@
+.pause-panel.show-records {
+  width: min(26rem, 100%);
+}
+
+.pause-panel.show-records h1 {
+  font-size: clamp(1.5rem, 7vw, 2.25rem);
+}
+
+.records-panel {
+  text-align: left;
+  font-size: 0.8125rem;
+  color: #e4edef;
+}
+
+.records-panel dl {
+  margin: 1rem 0;
+  background: rgb(9 13 18 / 80%);
+  border-top: 1px solid rgb(255 255 255 / 25%);
+}
+
+.records-panel dl > div {
+  padding: 0.625rem 0.875rem;
+  border-bottom: 1px solid rgb(255 255 255 / 25%);
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 0.125rem;
+  align-items: center;
+}
+
+.records-panel dd {
+  display: contents;
+}
+
+.records-panel strong {
+  font-size: 1.0625rem;
+  color: #98edbc;
+}
+
+.records-panel button {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font: inherit;
+  font-size: 0.75rem;
+  padding: 0.375rem 0;
+  color: #c6d4df;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+}
+
+.records-panel dd button {
+  grid-column: 1 / -1;
+  justify-self: start;
+}
+
+.records-panel svg {
+  width: 0.875rem;
+  height: 0.875rem;
+}
+
+.records-panel button:hover, .records-panel button:focus-visible {
+  text-decoration: underline;
+  color: white;
+}
+
+.clear-records {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.25rem;
+  font-size: 0.75rem;
+}
+
+.clear-records:has(.erase-records) span {
+  flex-basis: 100%;
+}
+
+@media (min-width: 580px) and (max-height: 600px) {
+  .pause-panel.show-records {
+    width: min(100%, 42rem);
+    display: grid;
+    grid-template-columns: 1fr 1.25fr;
+    gap: 0.5rem 1rem;
+    align-items: center;
+  }
+
+  .pause-panel.show-records h1,
+  .show-records .pause-actions,
+  .records-panel p {
+    margin: 0;
+  }
+
+  .records-panel {
+    display: contents;
+  }
+
+  .records-panel dl {
+    grid-column: 2;
+    grid-row: 1 / 7;
+    margin: 0;
+  }
+
+  .clear-records {
+    text-align: left;
+  }
+}
+
+.clear-records .erase-records,
+.records-panel [role="status"] {
+  color: #ffb5a9;
+}

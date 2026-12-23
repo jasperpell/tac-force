@@ -1,5 +1,7 @@
 import { useLayoutEffect, useRef } from 'react';
-import { ArrowRight, RotateCcw } from 'lucide-react';
+import { ArrowRight, RotateCcw, Trophy } from 'lucide-react';
+import { formatFloorTime } from '../engine/Records';
+import type { RecordKey } from '../engine/Records';
 import type { RunStats } from '../engine/EventBus';
 import { extractionPayout } from '../engine/Payout';
 import { ExtractionBonuses } from './ExtractionBonuses';
@@ -10,18 +12,17 @@ interface RunOverlayProps {
   seed: number;
   outcome: 'dead' | 'extracted';
   stats: RunStats;
+  improved?: RecordKey[];
+  recordsSaved?: boolean;
   onNextFloor: () => void;
   onNewRun: (seed?: number) => void;
 }
 
-function formatTime(seconds: number): string {
-  const total = Math.max(0, Math.floor(seconds));
-  const mins = Math.floor(total / 60);
-  const secs = total % 60;
-  return `${mins}:${secs.toString().padStart(2, '0')}`;
-}
+const recordNames = { bank: 'Bank', deposit: 'Deposit', stealth: 'Sweep' };
 
-export function RunOverlay({ seed, outcome, stats, onNextFloor, onNewRun }: RunOverlayProps) {
+export function RunOverlay({
+  seed, outcome, stats, improved = [], recordsSaved = true, onNextFloor, onNewRun,
+}: RunOverlayProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const primaryRef = useRef<HTMLButtonElement>(null);
 
@@ -65,6 +66,15 @@ export function RunOverlay({ seed, outcome, stats, onNextFloor, onNewRun }: RunO
             {isExtracted ? deposit : `Dropped $${stats.cashCollected.toLocaleString()} on Floor ${stats.floor}.`}
           </p>
           {isExtracted && <ExtractionBonuses stats={stats} paid />}
+          {isExtracted && improved.length > 0 && (
+            <div className="new-records">
+              <Trophy aria-hidden="true" />
+              <span>
+                New best{improved.length > 1 && 's'} · {improved.map(key => recordNames[key]).join(' · ')}
+                {!recordsSaved && ' (this tab only)'}
+              </span>
+            </div>
+          )}
         </div>
         <div className="run-stats">
           <div className="run-stat">
@@ -85,7 +95,7 @@ export function RunOverlay({ seed, outcome, stats, onNextFloor, onNewRun }: RunO
           </div>
           <div className="run-stat">
             <div className="run-stat-label">Time</div>
-            <div className="run-stat-value">{formatTime(stats.runTime)}</div>
+            <div className="run-stat-value">{formatFloorTime(Math.round(stats.runTime * 100))}</div>
           </div>
           <div className="run-stat">
             <div className="run-stat-label">Accuracy</div>

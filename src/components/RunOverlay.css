@@ -74,6 +74,23 @@
   color: #d6dce0;
 }
 
+.new-records {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: #ffdb86;
+}
+
+.new-records svg {
+  width: 1rem;
+  height: 1rem;
+  flex-shrink: 0;
+}
+
 .run-stats {
   display: grid;
   grid-template-columns: repeat(2, 1fr);
@@ -178,7 +195,19 @@
   }
 }
 
-@media (min-width: 580px) and (max-height: 710px) {
+@media (max-width: 579px) and (max-height: 640px) {
+  .run-panel:has(.extracted) .run-actions {
+    grid-template-columns: 1.4fr 1fr;
+  }
+
+  .run-actions button {
+    font-size: 0.8125rem;
+    letter-spacing: 0.04em;
+    gap: 0.375rem;
+  }
+}
+
+@media (min-width: 580px) and (max-height: 740px) {
   .run-panel {
     display: grid;
     width: min(100%, 46rem);

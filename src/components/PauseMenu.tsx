@@ -1,6 +1,8 @@
 import { useEffectEvent, useLayoutEffect, useRef, useState } from 'react';
-import { Keyboard, Map as MapIcon, Play, RotateCcw, Settings, Undo2 } from 'lucide-react';
-import { parseRunCode } from '../engine/RunCode';
+import { Keyboard, Map as MapIcon, Play, RotateCcw, Settings, Trophy, Undo2 } from 'lucide-react';
+import { RecordsPanel } from './RecordsPanel';
+import type { PersonalBests } from '../engine/Records';
+import { formatRunCode, parseRunCode } from '../engine/RunCode';
 import { isMapShortcut } from '../engine/InputManager';
 import { ExtractionBonuses } from './ExtractionBonuses';
 import type { RunStats } from '../engine/EventBus';
@@ -17,6 +19,7 @@ const titles = {
   confirm: 'New Run?',
   controls: 'Controls',
   settings: 'Settings',
+  records: 'Records',
 };
 
 interface PauseMenuProps {
@@ -24,6 +27,8 @@ interface PauseMenuProps {
   initial: 'pause' | 'map';
   map: FloorMap;
   stats: RunStats;
+  records: { bests: PersonalBests; saved: boolean };
+  onClearRecords: () => void;
   settings: GameSettings;
   settingsSaved: boolean;
   onSettingsChange: (next: GameSettings) => void;
@@ -58,7 +63,7 @@ function Controls() {
 }
 
 export function PauseMenu({
-  seed, initial, map, stats, settings, settingsSaved, onSettingsChange, onResume, onNewRun,
+  seed, initial, map, stats, records, onClearRecords, settings, settingsSaved, onSettingsChange, onResume, onNewRun,
 }: PauseMenuProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const backRef = useRef<HTMLButtonElement>(null);
@@ -70,6 +75,12 @@ export function PauseMenu({
   const controls = screen === 'controls';
   const [closing, setClosing] = useState(false);
   const [code, setCode] = useState('');
+  const [replaying, setReplaying] = useState(false);
+  const confirmRun = (seed?: number) => {
+    setReplaying(seed !== undefined);
+    setCode(seed !== undefined ? formatRunCode(seed) : '');
+    setScreen('confirm');
+  };
   const requestedSeed = parseRunCode(code);
   const invalidCode = !!code.trim() && requestedSeed === null;
 
@@ -108,7 +119,7 @@ export function PauseMenu({
     fade.onfinish = onResume;
   };
 
-  const back = returnToGame ? resume : () => setScreen('pause');
+  const back = returnToGame ? resume : () => setScreen(confirming && replaying ? 'records' : 'pause');
 
   const handleKeyDown = useEffectEvent((event: KeyboardEvent) => {
     if (event.isComposing) return;
@@ -148,6 +159,9 @@ export function PauseMenu({
       <div className={`pause-panel show-${screen}`}>
         {!showingMap && <div className="pause-brand">Tac Force</div>}
         <h1 id="pause-title">{titles[screen]}</h1>
+        {screen === 'records' && (
+          <RecordsPanel {...records} onReplay={confirmRun} onClear={onClearRecords} />
+        )}
         {screen === 'settings' && (
           <SettingsPanel settings={settings} saved={settingsSaved} onChange={onSettingsChange} />
         )}
@@ -201,7 +215,10 @@ export function PauseMenu({
               <button disabled={closing} onClick={() => setScreen('settings')}>
                 <Settings aria-hidden="true" /> Settings
               </button>
-              <button disabled={closing} onClick={() => { setCode(''); setScreen('confirm'); }}>
+              <button disabled={closing} onClick={() => setScreen('records')}>
+                <Trophy aria-hidden="true" /> Records
+              </button>
+              <button disabled={closing} onClick={() => confirmRun()}>
                 <RotateCcw aria-hidden="true" /> New Run
               </button>
             </>

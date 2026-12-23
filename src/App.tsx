@@ -1,15 +1,17 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { HUD } from './components/HUD';
 import { PauseMenu } from './components/PauseMenu';
 import { RunOverlay } from './components/RunOverlay';
 import { Game } from './engine/Game';
+import { loadRecords, recordExtraction, RECORDS_KEY, saveRecords } from './engine/Records';
+import type { RecordKey } from './engine/Records';
 import { getFloorMap } from './engine/FloorMap';
 import type { FloorMap } from './engine/FloorMap';
 import { loadSettings, saveSettings } from './engine/Settings';
 import type { GameSettings } from './engine/Settings';
 import { isMapShortcut } from './engine/InputManager';
 import { eventBus } from './engine/EventBus';
-import type { RunStats } from './engine/EventBus';
+import type { GameEventMap, RunStats } from './engine/EventBus';
 import { formatRunCode, newRunSeed, parseRunCode } from './engine/RunCode';
 import './index.css';
 
@@ -35,7 +37,25 @@ function App() {
   };
   const [pauseView, setPauseView] = useState<{ initial: 'pause' | 'map'; map: FloorMap; stats: RunStats } | null>(null);
   const paused = pauseView !== null;
-  const [runEnd, setRunEnd] = useState<{ outcome: 'dead' | 'extracted'; stats: RunStats } | null>(null);
+  const [runEnd, setRunEnd] = useState<(GameEventMap['game:runEnded'] & { improved: RecordKey[] }) | null>(null);
+  const [records, setRecords] = useState(loadRecords);
+  const finish = useEffectEvent((data: GameEventMap['game:runEnded']) => {
+    if (data.outcome === 'dead') {
+      setRunEnd({ ...data, improved: [] });
+      return;
+    }
+    const { bests, improved } = recordExtraction(records.bests, data.stats, runConfig.seed);
+    if (improved.length) setRecords({ bests, saved: saveRecords(bests) });
+    setRunEnd({ ...data, improved });
+  });
+
+  useEffect(() => {
+    const syncRecords = (event: StorageEvent) => {
+      if (event.key === null || event.key === RECORDS_KEY) setRecords(loadRecords());
+    };
+    window.addEventListener('storage', syncRecords);
+    return () => window.removeEventListener('storage', syncRecords);
+  }, []);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -50,9 +70,7 @@ function App() {
       bankedCash: runConfig.bankedCash,
     });
     gameRef.current = game;
-    const unbindEnd = eventBus.on('game:runEnded', data => {
-      setRunEnd(data);
-    });
+    const unbindEnd = eventBus.on('game:runEnded', data => finish(data));
     return () => {
       unbindEnd();
       game.stop();
@@ -138,6 +156,8 @@ function App() {
           initial={pauseView.initial}
           map={pauseView.map}
           stats={pauseView.stats}
+          records={records}
+          onClearRecords={() => setRecords({ bests: {}, saved: saveRecords({}) })}
           settings={settings}
           settingsSaved={settingsSaved}
           onSettingsChange={changeSettings}
@@ -150,6 +170,8 @@ function App() {
           seed={runConfig.seed}
           outcome={runEnd.outcome}
           stats={runEnd.stats}
+          improved={runEnd.improved}
+          recordsSaved={records.saved}
           onNextFloor={nextFloor}
           onNewRun={newRun}
         />

@@ -13,6 +13,12 @@ You can extract without clearing the building. A successful extraction lets you 
 
 Both apply to the same loot. Taking all $800 on a floor without being spotted deposits $1,200. Open **Escape** to check each bonus. The HUD and the exit prompt show your projected deposit, including bonuses. Leaving empty-handed pays nothing. Dying forfeits the current floor's loot and bonuses, and leaves earlier deposits intact.
 
+### Personal records
+
+Open **Escape → Records** for the highest bank in a run, the biggest single deposit including bonuses, and the fastest sweep. To sweep a floor, collect all the cash and extract without being spotted. Sweep time counts active play on that floor. Extracting empty-handed or dying earns no record. A tie keeps the first run code.
+
+Choose a record's code to replay the facility from Floor 1 after confirmation. Records stay in this browser, or just the current tab if storage is blocked. **Clear records** asks before erasing them and leaves your current run and settings intact.
+
 ### Sound and visual settings
 
 Open **Escape → Settings** to adjust game volume, mute audio, disable camera shake, or reduce flashes. Muting keeps your volume level and visual sound cues. Reduced flashes replaces fog lighting with small sound rings and removes muzzle lighting, damage flashes, and the low-health pulse. Directional damage markers stay visible.
