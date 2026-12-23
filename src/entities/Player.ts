@@ -1,3 +1,4 @@
+import { canFire } from '../engine/Shot';
 import { Vector2 } from '../engine/Vector2';
 import { soundSystem } from '../engine/SoundSystem';
 import { Raycaster } from '../engine/Raycaster';
@@ -352,7 +353,7 @@ export class Player {
 
   shoot(time: number, currentAccuracyAngle: number): boolean {
     if (this.isDead || this.isReloading) return false;
-    if (time - this.lastShotTime < this.fireRate) return false;
+    if (!canFire(time, this.lastShotTime, this.fireRate)) return false;
 
     const weapon = weaponRegistry.get(this.equippedWeaponId);
     const recoilMult = weapon.config.stats.recoil;

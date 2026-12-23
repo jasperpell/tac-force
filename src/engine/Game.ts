@@ -5,7 +5,7 @@ import { Debris } from '../entities/Debris';
 import { Casing } from '../entities/Casing';
 import { Vector2 } from './Vector2';
 import { Raycaster } from './Raycaster';
-import { traceShot } from './Shot';
+import { canFire, traceShot } from './Shot';
 import type { LineSegment } from './Raycaster';
 import rifleMagazineUrl from '../assets/assault_rifle_magazine.svg';
 import rifleLoadedMagazineUrl from '../assets/assault_rifle_magazine_loaded.svg';
@@ -107,7 +107,6 @@ export class Game {
   private simulationTime = 0;
   private navigation: Navigation | null = null;
   private deathDelayTimer = 0;
-  private wasMouseDown = false;
 
   constructor(canvas: HTMLCanvasElement, options: GameOptions = {}) {
     this.canvas = canvas;
@@ -557,7 +556,6 @@ export class Game {
     this.startGeneration++;
     this.gameLoop.stop();
     this.inputManager.destroy();
-    this.wasMouseDown = false;
   }
 
   pause() {
@@ -660,7 +658,7 @@ export class Game {
     if (enemy.isReloading || this.player.isDead || this.runStatus !== 'playing') return;
 
     const spread = this.getEnemySpread(enemy);
-    if (time - enemy.lastShotTime < enemy.fireRate) return;
+    if (!canFire(time, enemy.lastShotTime, enemy.fireRate)) return;
 
     if (enemy.ammo <= 0) {
       this.enemyTriggerReload(enemy);
@@ -1082,8 +1080,10 @@ export class Game {
       }
     }
 
+    const firePress = this.inputManager.takeFirePress();
     this.inputManager.updateWorldMousePos(
-      this.cameraPos, this.cameraZoom, this.canvas.width, this.canvas.height, this.player.pos
+      this.cameraPos, this.cameraZoom, this.canvas.width, this.canvas.height, this.player.pos,
+      firePress ?? this.inputManager.screenMousePos
     );
 
     this.player.update(
@@ -1099,21 +1099,9 @@ export class Game {
     this.simulationTime += dt;
     const time = this.simulationTime;
 
-    if (!this.player.isDead) {
-      const mouseDown = this.inputManager.input.isMouseDown;
-      const weaponStats = weaponRegistry.get(this.player.equippedWeaponId).config.stats;
-      if (weaponStats.fireMode === 'auto') {
-        if (mouseDown) {
-          this.tryShoot(time);
-        }
-      } else if (mouseDown && !this.wasMouseDown) {
-        // Semi-auto: one shot per trigger pull (Safe Action striker-fired).
-        this.tryShoot(time);
-      }
-      this.wasMouseDown = mouseDown;
-    } else {
-      this.wasMouseDown = false;
-    }
+    const holdingAuto = this.inputManager.input.isMouseDown &&
+      weaponRegistry.get(this.player.equippedWeaponId).config.stats.fireMode === 'auto';
+    if (!this.player.isDead && (firePress || holdingAuto)) this.tryShoot(time);
 
     const allCabinets = [...this.smallCabinets, ...this.largeCabinets];
 

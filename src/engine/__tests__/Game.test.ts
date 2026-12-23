@@ -171,6 +171,113 @@ describe('Camera and aim', () => {
   });
 });
 
+describe('Trigger input', () => {
+  beforeEach(async () => {
+    Object.assign(game.canvas, {
+      getBoundingClientRect: () => ({ left: 0, top: 0, width: 800, height: 600 }),
+    });
+    game.start();
+    await game.weaponsReady;
+  });
+
+  function key(value: string, ctrlKey = false) {
+    const event = Object.assign(new Event('keydown', { cancelable: true }), { key: value, ctrlKey });
+    window.dispatchEvent(event);
+    return event;
+  }
+  function press() {
+    game.canvas.dispatchEvent(Object.assign(new Event('mousedown'), { button: 0, clientX: 700, clientY: 300 }));
+  }
+  function release() {
+    window.dispatchEvent(Object.assign(new Event('mouseup'), { button: 0 }));
+  }
+  function ticks(count: number) {
+    for (let i = 0; i < count; i++) game.update(1 / 60);
+  }
+
+  it.each(['1', '2'])('fires a complete click between ticks with weapon %s at its original aim point', slot => {
+    key(slot);
+    press();
+    release();
+    game.canvas.dispatchEvent(Object.assign(new Event('mousemove'), { clientX: 400, clientY: 100 }));
+    ticks(1);
+    expect(game.shotsFired).toBe(1);
+    expect(game.inputManager.mousePos.x).toBeGreaterThan(game.player.pos.x);
+    ticks(18);
+    expect(game.shotsFired).toBe(1);
+    expect(game.inputManager.mousePos.y).toBeLessThan(game.player.pos.y);
+  });
+
+  it('requires a fresh press for each pistol shot and drops clicks during cooldown', () => {
+    key('2');
+    press();
+    ticks(1);
+    release();
+    press();
+    ticks(12);
+    expect(game.shotsFired).toBe(1);
+    release();
+    press();
+    ticks(30);
+    expect(game.shotsFired).toBe(2);
+  });
+
+  it('keeps a held rifle on its configured six-tick cadence', () => {
+    press();
+    const shots = [];
+    for (let i = 0; i < 120; i++) {
+      const before = game.shotsFired;
+      ticks(1);
+      if (game.shotsFired > before) shots.push(i);
+    }
+    expect(shots).toEqual(Array.from({ length: 20 }, (_, index) => index * 6));
+  });
+
+  it('forgets a press on pause or when changing weapons', async () => {
+    press();
+    release();
+    game.pause();
+    game.start();
+    await game.weaponsReady;
+    ticks(1);
+    expect(game.shotsFired).toBe(0);
+    key('2');
+    press();
+    key('1');
+    ticks(12);
+    expect(game.shotsFired).toBe(0);
+    release();
+    press();
+    ticks(1);
+    expect(game.shotsFired).toBe(1);
+  });
+
+  it('does not replay pistol clicks made during a reload', () => {
+    key('2');
+    game.player.ammo--;
+    key('r');
+    expect(game.player.isReloading).toBe(true);
+    press();
+    release();
+    ticks(Math.ceil(game.player.reloadDuration * 60) + 2);
+    expect(game.player.isReloading).toBe(false);
+    expect(game.shotsFired).toBe(0);
+    expect(game.player.ammo).toBe(game.player.maxAmmo);
+  });
+
+  it('lets unbound keys and browser shortcuts through without gameplay side effects', () => {
+    expect(key('j').defaultPrevented).toBe(false);
+    expect(key('w', true).defaultPrevented).toBe(false);
+    expect(key('2', true).defaultPrevented).toBe(false);
+    game.canvas.dispatchEvent(Object.assign(new Event('wheel'), { deltaY: 1, ctrlKey: true }));
+    expect(game.inputManager.input.w).toBe(false);
+    expect(game.player.activeWeaponSlot).toBe(1);
+    expect(key('w').defaultPrevented).toBe(true);
+    window.dispatchEvent(Object.assign(new Event('keyup'), { key: 'w', ctrlKey: true }));
+    expect(game.inputManager.input.w).toBe(false);
+  });
+});
+
 describe('Run lifecycle', () => {
   it('releases gameplay input and freezes the floor as soon as cash is banked', async () => {
     game.start();

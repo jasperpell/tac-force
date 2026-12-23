@@ -71,7 +71,7 @@ src/
 scripts/bake-weapons.ts   glTF → PNG, not used at runtime
 ```
 
-Input is split on purpose. Held keys (move, aim, fire) are read each tick. One-shot actions (interact, reload, weapon switch, dev mode) are events. The HUD subscribes to ammo, health, money, and weapon-switch events, so it does not read the simulation on a timer. `SoundSystem` emits `sound:played` for the same world position it uses for audio, and the renderer turns sounds outside the field of view into fog flashes.
+Movement, aiming, and held rifle fire are sampled each tick. A trigger press keeps its aim point until the next tick, even for a quick click. Interactions, reloads, weapon switches, and dev mode use events. The HUD subscribes to ammo, health, money, and weapon-switch events, so it does not read the simulation on a timer. `SoundSystem` emits `sound:played` for the same world position it uses for audio, and the renderer turns sounds outside the field of view into fog flashes.
 
 Weapon art is data-driven. Each gun has a JSON file for magazine size, fire mode, damage, grip points, and how the baked sprite should be placed in the character's hands. `WeaponRegistry` loads the committed PNGs at startup. The glTF files are the bake sources, not the models drawn each frame.
 
