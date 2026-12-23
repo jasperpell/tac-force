@@ -17,7 +17,13 @@ Both apply to the same loot. Taking all $800 on a floor without being spotted de
 
 Choose **Run report** after extraction or death to see a breakdown by floor. The totals include all active play time, kills, sightings and shots. Accuracy is the number of hits divided by all shots fired during the run. Only successful deposits contribute to the bank and bonuses.
 
-After extracting, go back to **Next Floor** to continue, or select **Finish run** in the report to end on a successful extraction. You can then retry the same run from Floor 1 or start a new one. The report lasts for the current run. Personal records remain available after a restart.
+After extracting, go back to **Next Floor** to continue, or select **Finish run** in the report to end on a successful extraction. You can then retry the same run from Floor 1 or start a new one. The report stays with the current run, including when you save it for later. Personal records remain available after a restart.
+
+### Saving between floors
+
+After extracting, choose **Run report → Save for later → Save run**. Wait for **Run saved** before closing the tab. Return in the same browser and choose **Escape → Saved run → Continue saved run**. You start the next floor with fresh supplies, the same bank, and the full history of cleared floors.
+
+There is one local slot. Saving over another run requires confirmation. Starting a fresh game or opening a shared link leaves the slot alone. Continuing replaces your active run and consumes the save. You can save again after your next extraction. To remove a save without loading it, choose **Escape → Saved run → Delete save** and confirm.
 
 ### Map pins
 

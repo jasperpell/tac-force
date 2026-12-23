@@ -8,6 +8,8 @@ import type { RecordKey } from './engine/Records';
 import { getFloorMap } from './engine/FloorMap';
 import type { FloorMap } from './engine/FloorMap';
 import type { Vector2 } from './engine/Vector2';
+import { loadSavedRun, replaceSavedRun, SAVE_KEY } from './engine/SavedRun';
+import type { SavedRun } from './engine/SavedRun';
 import { loadSettings, saveSettings } from './engine/Settings';
 import type { GameSettings } from './engine/Settings';
 import { isMapShortcut } from './engine/InputManager';
@@ -16,10 +18,8 @@ import type { GameEventMap, RunStats } from './engine/EventBus';
 import { formatRunCode, newRunSeed, parseRunCode } from './engine/RunCode';
 import './index.css';
 
-interface RunConfig {
+interface RunConfig extends SavedRun {
   id: number;
-  seed: number;
-  cleared: readonly RunStats[];
 }
 
 function App() {
@@ -39,6 +39,7 @@ function App() {
   const paused = pauseView !== null;
   const [runEnd, setRunEnd] = useState<(GameEventMap['game:runEnded'] & { improved: RecordKey[] }) | null>(null);
   const [records, setRecords] = useState(loadRecords);
+  const [savedRun, setSavedRun] = useState(loadSavedRun);
   const finish = useEffectEvent((data: GameEventMap['game:runEnded']) => {
     if (data.outcome === 'dead') {
       setRunEnd({ ...data, improved: [] });
@@ -50,11 +51,12 @@ function App() {
   });
 
   useEffect(() => {
-    const syncRecords = (event: StorageEvent) => {
+    const syncProgress = (event: StorageEvent) => {
       if (event.key === null || event.key === RECORDS_KEY) setRecords(loadRecords());
+      if (event.key === null || event.key === SAVE_KEY) setSavedRun(loadSavedRun());
     };
-    window.addEventListener('storage', syncRecords);
-    return () => window.removeEventListener('storage', syncRecords);
+    window.addEventListener('storage', syncProgress);
+    return () => window.removeEventListener('storage', syncProgress);
   }, []);
 
   useEffect(() => {
@@ -131,15 +133,33 @@ function App() {
     setPauseView({ ...pauseView, map: getFloorMap(game) });
   };
 
-  const newRun = (code?: number) => {
+  const startRun = (code?: number, cleared: readonly RunStats[] = []) => {
     const seed = code ?? newRunSeed();
     const url = new URL(window.location.href);
     if (code === undefined) url.searchParams.delete('run');
     else url.searchParams.set('run', formatRunCode(code));
-    if (url.href !== window.location.href) history.replaceState(history.state, '', url);
-    setRunConfig(prev => ({ id: prev.id + 1, seed, cleared: [] }));
+    if (url.href !== window.location.href) {
+      try {
+        history.replaceState(history.state, '', url);
+      } catch {
+        // A restricted history API must never interrupt a newly consumed save.
+      }
+    }
+    setRunConfig(prev => ({ id: prev.id + 1, seed, cleared }));
     setRunEnd(null);
     setPauseView(null);
+  };
+
+  const updateSave = (expected: SavedRun | null, next: SavedRun | null) => {
+    const error = replaceSavedRun(expected, next);
+    setSavedRun(error ? loadSavedRun() : next);
+    return error;
+  };
+
+  const resumeSaved = (run: SavedRun) => {
+    const error = updateSave(run, null);
+    if (!error) startRun(run.seed, run.cleared);
+    return error;
   };
 
   const nextFloor = () => {
@@ -156,7 +176,7 @@ function App() {
   return (
     <>
       <canvas ref={canvasRef} />
-      <HUD key={runConfig.id} gameRef={gameRef} paused={paused || runEnd !== null} />
+      <HUD key={runConfig.id} gameRef={gameRef} paused={paused || runEnd !== null} hasSavedRun={!!savedRun} />
       {pauseView && !runEnd && (
         <PauseMenu
           seed={runConfig.seed}
@@ -170,7 +190,10 @@ function App() {
           settingsSaved={settingsSaved}
           onSettingsChange={changeSettings}
           onResume={() => setPauseView(null)}
-          onNewRun={newRun}
+          onNewRun={startRun}
+          savedRun={savedRun}
+          onResumeSaved={resumeSaved}
+          onDiscardSaved={run => updateSave(run, null)}
         />
       )}
       {runEnd && (
@@ -182,7 +205,10 @@ function App() {
           improved={runEnd.improved}
           recordsSaved={records.saved}
           onNextFloor={nextFloor}
-          onNewRun={newRun}
+          onNewRun={startRun}
+          savedRun={savedRun}
+          onResumeSaved={resumeSaved}
+          onSave={updateSave}
         />
       )}
     </>

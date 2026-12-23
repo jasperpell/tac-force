@@ -52,7 +52,13 @@ const WEAPON_BORDER_SEGMENTS: ReadonlyArray<{
   { selector: '.edge-mid', axis: 'x', cssVar: '--seg-mid-len' },
 ];
 
-export function HUD({ gameRef, paused }: { gameRef: React.RefObject<Game | null>; paused: boolean }) {
+interface HUDProps {
+  gameRef: React.RefObject<Game | null>;
+  paused: boolean;
+  hasSavedRun: boolean;
+}
+
+export function HUD({ gameRef, paused, hasSavedRun }: HUDProps) {
   const hudRef = useRef<HTMLDivElement>(null);
   const weaponBoxRefs = useRef<Array<HTMLDivElement | null>>([null, null]);
   const [weapons, setWeapons] = useState({
@@ -201,7 +207,10 @@ export function HUD({ gameRef, paused }: { gameRef: React.RefObject<Game | null>
           <div className="mission-task">
             {stats.cashTotal === 0 ? 'Reach the exit' : stats.cashCollected > 0 ? `Extract for $${payout.total.toLocaleString()}` : 'Collect cash and extract'}
           </div>
-          <div className="mission-help"><span><kbd>M</kbd> Map</span> <span><kbd>Esc</kbd> Pause</span></div>
+          <div className="mission-help">
+            <span><kbd>M</kbd> Map</span>
+            <span><kbd>Esc</kbd> {hasSavedRun && navigation?.inSpawn ? 'Saved run' : 'Pause'}</span>
+          </div>
         </div>
 
         <div className="exit-bearing">

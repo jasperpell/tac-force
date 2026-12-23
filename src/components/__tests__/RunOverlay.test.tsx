@@ -12,7 +12,10 @@ const stats: RunStats = {
 
 function results(outcome: 'extracted' | 'dead', changes: Partial<RunStats> = {}) {
   return renderToStaticMarkup(
-    <RunOverlay outcome={outcome} seed={0} stats={{ ...stats, ...changes }} onNextFloor={() => {}} onNewRun={() => {}} />
+    <RunOverlay
+      outcome={outcome} seed={0} stats={{ ...stats, ...changes }} onNextFloor={() => {}} onNewRun={() => {}}
+      savedRun={null} onSave={() => null} onResumeSaved={() => null}
+    />
   );
 }
 

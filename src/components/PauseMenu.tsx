@@ -1,5 +1,7 @@
 import { useEffectEvent, useLayoutEffect, useRef, useState } from 'react';
-import { Keyboard, Map as MapIcon, Play, RotateCcw, Settings, Trophy, Undo2 } from 'lucide-react';
+import { FolderOpen, Keyboard, Map as MapIcon, Play, RotateCcw, Settings, Trophy, Undo2 } from 'lucide-react';
+import type { SavedRun } from '../engine/SavedRun';
+import { SavedRunDetails } from './SavedRunDetails';
 import { RecordsPanel } from './RecordsPanel';
 import type { PersonalBests } from '../engine/Records';
 import { formatRunCode, parseRunCode } from '../engine/RunCode';
@@ -21,6 +23,8 @@ const titles = {
   controls: 'Controls',
   settings: 'Settings',
   records: 'Records',
+  load: 'Saved run',
+  discard: 'Delete save?',
 };
 
 interface PauseMenuProps {
@@ -34,6 +38,9 @@ interface PauseMenuProps {
   settings: GameSettings;
   settingsSaved: boolean;
   onSettingsChange: (next: GameSettings) => void;
+  savedRun: SavedRun | null;
+  onResumeSaved: (run: SavedRun) => string | null;
+  onDiscardSaved: (run: SavedRun) => string | null;
   onResume: () => void;
   onNewRun: (seed?: number) => void;
 }
@@ -65,12 +72,15 @@ function Controls() {
 }
 
 export function PauseMenu({
-  seed, initial, map, onWaypointChange, stats, records, onClearRecords, settings, settingsSaved, onSettingsChange, onResume, onNewRun,
+  seed, initial, map, onWaypointChange, stats, records, onClearRecords, settings, settingsSaved,
+  onSettingsChange, onResume, onNewRun, savedRun, onResumeSaved, onDiscardSaved,
 }: PauseMenuProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const backRef = useRef<HTMLButtonElement>(null);
   const fadeRef = useRef<Animation | null>(null);
   const [screen, setScreen] = useState<keyof typeof titles>(initial);
+  const [selectedSave, setSelectedSave] = useState<SavedRun | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
   const showingMap = screen === 'map';
   const returnToGame = screen === 'pause' || (showingMap && initial === 'map');
   const confirming = screen === 'confirm';
@@ -121,7 +131,11 @@ export function PauseMenu({
     fade.onfinish = onResume;
   };
 
-  const back = returnToGame ? resume : () => setScreen(confirming && replaying ? 'records' : 'pause');
+  const back = returnToGame ? resume : () => {
+    setSaveError(null);
+    if (screen === 'discard') setScreen('load');
+    else setScreen(confirming && replaying ? 'records' : 'pause');
+  };
 
   const handleKeyDown = useEffectEvent((event: KeyboardEvent) => {
     if (event.isComposing) return;
@@ -164,6 +178,16 @@ export function PauseMenu({
         {screen === 'records' && (
           <RecordsPanel {...records} onReplay={confirmRun} onClear={onClearRecords} />
         )}
+        {(screen === 'load' || screen === 'discard') && selectedSave && (
+          <>
+            <SavedRunDetails run={selectedSave} />
+            <p>{screen === 'discard'
+              ? 'This permanently removes the save from this browser. Your current run will continue.'
+              : 'Continuing replaces your current run and uses up the save. You can save again after extracting.'}
+            </p>
+            {saveError && <p role="alert" className="save-error">{saveError}</p>}
+          </>
+        )}
         {screen === 'settings' && (
           <SettingsPanel settings={settings} saved={settingsSaved} onChange={onSettingsChange} />
         )}
@@ -200,9 +224,27 @@ export function PauseMenu({
               <RotateCcw aria-hidden="true" /> Start New Run
             </button>
           )}
+          {screen === 'load' && selectedSave && (
+            <>
+              <button onClick={() => setSaveError(onResumeSaved(selectedSave))}>Continue saved run</button>
+              <button className="pause-destructive" onClick={() => { setSaveError(null); setScreen('discard'); }}>
+                Delete save
+              </button>
+            </>
+          )}
+          {screen === 'discard' && selectedSave && (
+            <button
+              className="pause-destructive"
+              onClick={() => {
+                const error = onDiscardSaved(selectedSave);
+                if (error) setSaveError(error);
+                else setScreen('pause');
+              }}
+            >Confirm delete</button>
+          )}
           <button ref={backRef} className={screen === 'pause' ? undefined : 'pause-back'} disabled={closing} onClick={back}>
             {returnToGame ? <Play aria-hidden="true" fill="currentColor" /> : <Undo2 aria-hidden="true" />}
-            {confirming ? 'Cancel' : returnToGame ? 'Resume' : 'Back'}
+            {confirming || screen === 'discard' ? 'Cancel' : returnToGame ? 'Resume' : 'Back'}
             <kbd aria-hidden="true">Esc</kbd>
           </button>
           {screen === 'pause' && (
@@ -223,6 +265,15 @@ export function PauseMenu({
               <button disabled={closing} onClick={() => confirmRun()}>
                 <RotateCcw aria-hidden="true" /> New Run
               </button>
+              {savedRun && (
+                <button className="load-saved" disabled={closing} onClick={() => {
+                  setSelectedSave(savedRun);
+                  setSaveError(null);
+                  setScreen('load');
+                }}>
+                  <FolderOpen aria-hidden="true" /> Saved run · Floor {savedRun.cleared.length + 1}
+                </button>
+              )}
             </>
           )}
         </div>

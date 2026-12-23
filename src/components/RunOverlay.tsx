@@ -7,10 +7,12 @@ import { extractionPayout } from '../engine/Payout';
 import { ExtractionBonuses } from './ExtractionBonuses';
 import { RunCodeBadge } from './RunCodeBadge';
 import { RunSummary } from './RunSummary';
+import { SaveRunPanel } from './SaveRunPanel';
+import type { SaveActions } from './SaveRunPanel';
 import { accuracyLabel } from '../engine/RunReport';
 import './RunOverlay.css';
 
-interface RunOverlayProps {
+interface RunOverlayProps extends SaveActions {
   seed: number;
   outcome: 'dead' | 'extracted';
   stats: RunStats;
@@ -76,9 +78,9 @@ function FloorSummary({
 }
 
 export function RunOverlay({
-  seed, outcome, stats, previous = [], improved, recordsSaved, onNextFloor, onNewRun,
+  seed, outcome, stats, previous = [], improved, recordsSaved, onNextFloor, onNewRun, ...saveActions
 }: RunOverlayProps) {
-  const [view, setView] = useState<'floor' | 'report' | 'finished'>('floor');
+  const [view, setView] = useState<'floor' | 'report' | 'finished' | 'save' | 'saved'>('floor');
   const dialogRef = useRef<HTMLDialogElement>(null);
   const primaryRef = useRef<HTMLButtonElement>(null);
 
@@ -111,46 +113,64 @@ export function RunOverlay({
       onCancel={event => {
         event.preventDefault();
         if (view === 'report') setView('floor');
+        if (view === 'save') setView('report');
       }}
       onKeyDown={event => {
         if (event.repeat && (event.key === 'Enter' || event.key === ' ')) event.preventDefault();
       }}
     >
-      <div className={view === 'floor' ? 'run-panel' : 'run-panel run-summary'}>
-        {view === 'floor' ? (
-          <FloorSummary
-            stats={stats} outcome={outcome} improved={improved} recordsSaved={recordsSaved}
-            onReport={() => setView('report')}
-          />
-        ) : (
-          <RunSummary key={view} previous={previous} current={stats} outcome={outcome} finished={view === 'finished'} />
-        )}
-        <div className="run-actions">
-          {view === 'report' ? (
-            <>
-              <button ref={primaryRef} className="run-primary" onClick={() => setView('floor')}>
-                <Undo2 aria-hidden="true" /> Back
-              </button>
-              {isExtracted && <button onClick={() => setView('finished')}>Finish run</button>}
-            </>
-          ) : isExtracted && view === 'floor' ? (
-            <>
-              <button ref={primaryRef} className="run-primary" onClick={onNextFloor}>
-                <ArrowRight aria-hidden="true" /> Next Floor
-              </button>
-              <button onClick={() => setView('report')}>Run report</button>
-            </>
+      {view === 'save' || view === 'saved' ? (
+        <SaveRunPanel
+          {...saveActions}
+          primaryRef={primaryRef}
+          run={{ seed, cleared: [...previous, stats] }}
+          saved={view === 'saved'}
+          onSaved={() => setView('saved')}
+          onCancel={() => setView('report')}
+          onNewRun={() => onNewRun()}
+        />
+      ) : (
+        <div className={view === 'floor' ? 'run-panel' : 'run-panel run-summary'}>
+          {view === 'floor' ? (
+            <FloorSummary
+              stats={stats} outcome={outcome} improved={improved} recordsSaved={recordsSaved}
+              onReport={() => setView('report')}
+            />
           ) : (
-            <>
-              <button ref={primaryRef} className="run-primary" onClick={() => onNewRun(seed)}>
-                <RotateCcw aria-hidden="true" /> Retry from Floor 1
-              </button>
-              <button onClick={() => onNewRun()}>New Run</button>
-            </>
+            <RunSummary key={view} previous={previous} current={stats} outcome={outcome} finished={view === 'finished'} />
           )}
+          <div className="run-actions">
+            {view === 'report' ? (
+              <>
+                <button ref={primaryRef} className="run-primary" onClick={() => setView('floor')}>
+                  <Undo2 aria-hidden="true" /> Back
+                </button>
+                {isExtracted && (
+                  <>
+                    <button className="suspend" onClick={() => setView('save')}>Save for later</button>
+                    <button onClick={() => setView('finished')}>Finish run</button>
+                  </>
+                )}
+              </>
+            ) : isExtracted && view === 'floor' ? (
+              <>
+                <button ref={primaryRef} className="run-primary" onClick={onNextFloor}>
+                  <ArrowRight aria-hidden="true" /> Next Floor
+                </button>
+                <button onClick={() => setView('report')}>Run report</button>
+              </>
+            ) : (
+              <>
+                <button ref={primaryRef} className="run-primary" onClick={() => onNewRun(seed)}>
+                  <RotateCcw aria-hidden="true" /> Retry from Floor 1
+                </button>
+                <button onClick={() => onNewRun()}>New Run</button>
+              </>
+            )}
+          </div>
+          <RunCodeBadge seed={seed} />
         </div>
-        <RunCodeBadge seed={seed} />
-      </div>
+      )}
     </dialog>
   );
 }
