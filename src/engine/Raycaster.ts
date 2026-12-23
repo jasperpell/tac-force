@@ -156,6 +156,38 @@ export type Intersection = {
   angle: number;
 };
 
+// Directions wrap across ±π. A power of two keeps the wrap cheap for the
+// rays cast just past either side of the seam.
+const SECTOR_COUNT = 64;
+const SECTORS_PER_RADIAN = SECTOR_COUNT / (Math.PI * 2);
+const SECTOR_MASK = SECTOR_COUNT - 1;
+
+function sector(angle: number): number {
+  return Math.floor((angle + Math.PI) * SECTORS_PER_RADIAN);
+}
+
+/** A segment can only intersect rays on the shorter arc between its endpoints. */
+function indexSegment(sectors: LineSegment[][], segment: LineSegment, a: number, b: number) {
+  let start = Math.min(a, b);
+  let end = Math.max(a, b);
+  // If the origin lies on the segment, rounding can put it on either side.
+  // Let the intersection test decide for every direction in this rare case.
+  if (Math.abs(end - start - Math.PI) < 1e-9) {
+    for (const group of sectors) group.push(segment);
+    return;
+  }
+  if (end - start > Math.PI) {
+    const oldStart = start;
+    start = end;
+    end = oldStart + Math.PI * 2;
+  }
+
+  // Include both neighbors when an endpoint falls exactly on a sector boundary.
+  const first = sector(start - 1e-10);
+  const last = sector(end + 1e-10);
+  for (let i = first; i <= last; i++) sectors[i & SECTOR_MASK].push(segment);
+}
+
 export class Raycaster {
   // Find intersection of ray (origin, direction) with a line segment (segment)
   static getIntersection(
@@ -263,49 +295,43 @@ export class Raycaster {
       ];
     }
 
-    // Collect unique endpoints using quantized 0.1px grid keys (O(V))
+    // Short lists cost less to scan directly. Larger scenes benefit from
+    // indexing by direction once for all rays in this polygon.
+    const sectors = activeSegments.length >= 48
+      ? Array.from({ length: SECTOR_COUNT }, (): LineSegment[] => [])
+      : null;
     const seenKeys = new Set<string>();
-    const uniquePoints: Vector2[] = [];
-    for (const seg of activeSegments) {
-      const k1 = `${Math.round(seg.p1.x * 10)},${Math.round(seg.p1.y * 10)}`;
-      if (!seenKeys.has(k1)) {
-        seenKeys.add(k1);
-        uniquePoints.push(seg.p1);
+    const angles: number[] = [];
+    function angleTo(p: Vector2): number {
+      const angle = Math.atan2(p.y - origin.y, p.x - origin.x);
+      const key = `${Math.round(p.x * 10)},${Math.round(p.y * 10)}`;
+      if (!seenKeys.has(key)) {
+        seenKeys.add(key);
+        angles.push(angle);
       }
-      const k2 = `${Math.round(seg.p2.x * 10)},${Math.round(seg.p2.y * 10)}`;
-      if (!seenKeys.has(k2)) {
-        seenKeys.add(k2);
-        uniquePoints.push(seg.p2);
-      }
+      return angle;
+    }
+    for (const segment of activeSegments) {
+      const a = angleTo(segment.p1);
+      const b = angleTo(segment.p2);
+      if (sectors) indexSegment(sectors, segment, a, b);
     }
 
     const intersections: Intersection[] = [];
-
-    // Cast rays to all unique points
-    for (const p of uniquePoints) {
-      const angle = Math.atan2(p.y - origin.y, p.x - origin.x);
-
-      // Cast 3 rays: slightly offset left, exact, slightly offset right
-      const offsets = [-0.0001, 0, 0.0001];
-
+    const offsets = [-0.0001, 0, 0.0001];
+    for (const angle of angles) {
       for (const offset of offsets) {
         const rayAngle = angle + offset;
         const dir = new Vector2(Math.cos(rayAngle), Math.sin(rayAngle));
-
-        let closestIntersect: Intersection | null = null;
-        let minT = Infinity;
-
-        for (const seg of activeSegments) {
-          const intersect = Raycaster.getIntersection(origin, dir, seg);
-          if (intersect && intersect.param < minT) {
-            minT = intersect.param;
-            closestIntersect = intersect;
-          }
+        const candidates = sectors ? sectors[sector(rayAngle) & SECTOR_MASK] : activeSegments;
+        let closest: Intersection | null = null;
+        for (const segment of candidates) {
+          const hit = Raycaster.getIntersection(origin, dir, segment);
+          if (hit && (!closest || hit.param < closest.param)) closest = hit;
         }
-
-        if (closestIntersect) {
-          closestIntersect.angle = rayAngle;
-          intersections.push(closestIntersect);
+        if (closest) {
+          closest.angle = rayAngle;
+          intersections.push(closest);
         }
       }
     }
