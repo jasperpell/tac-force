@@ -5,6 +5,7 @@ export type LineSegment = {
   p2: Vector2;
   id?: string;
   doorId?: string;
+  doorHinge?: Vector2;
   // Metadata for map interaction
   gridX?: number;
   gridY?: number;
@@ -64,7 +65,7 @@ export function dentSegmentList(
   const isAnchor = (v: Vector2) => {
     for (const s of segments) {
       if (s.p1.distSq(v) < 0.01 || s.p2.distSq(v) < 0.01) {
-        if (s.p1.dist(s.p2) > 15) return true;
+        if (s.doorId !== seg.doorId || s.p1.dist(s.p2) > 15) return true;
       }
     }
     return false;

@@ -8,6 +8,8 @@ import { Player } from '../../entities/Player';
 import { eventBus } from '../EventBus';
 import { Game } from '../Game';
 import { Pathfinder } from '../Pathfinder';
+import { Map as Facility } from '../Map';
+import { floorRandom } from '../RunCode';
 import { Vector2 } from '../Vector2';
 
 // Exercise the simulation with the real weapon configs, without a browser or GPU.
@@ -638,6 +640,28 @@ describe('Close combat', () => {
     expect(game.shotsHit).toBe(0);
     expect(game.bullets[0].targetPos.x).toBeCloseTo(112);
     expect(game.bullets[0].startPos.x).toBeLessThan(112);
+  });
+
+  it('updates the scene between shots as a door dents and breaks away', () => {
+    game.map = new Facility(32, 32, floorRandom(0, 1));
+    game.walls = game.map.getSegments();
+    const door = game.walls.find(s => s.isDoor && s.p1.x === s.p2.x)!;
+    const { x, y } = door.p1.add(door.p2).mul(0.5);
+    game.player = new Player(x - 25, y);
+    game.player.adsProgress = 1;
+    const guard = new Enemy(x + 18, y);
+    game.enemies = [guard];
+    vi.spyOn(Math, 'random').mockReturnValue(0.5);
+
+    game.tryShoot(1);
+    expect(game.walls).toBe(game.map.getSegments());
+    expect(game.bullets[0].targetPos.x).toBeCloseTo(x);
+    game.tryShoot(1.2);
+    expect(game.bullets[1].targetPos.x).toBeCloseTo(x + 1);
+    expect(game.map.getDoorHandleWorldPos(door.doorId!)).toBeNull();
+    expect(guard.health).toBe(50);
+    game.tryShoot(1.4);
+    expect(guard.health).toBe(40);
   });
 
   it('lets an engaged guard hit the player at touching distance too', () => {

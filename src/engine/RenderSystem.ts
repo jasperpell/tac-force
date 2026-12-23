@@ -9,6 +9,7 @@ import { BloodSplatter } from '../entities/BloodSplatter';
 import { SmallCabinet } from '../entities/SmallCabinet';
 import { LargeCabinet } from '../entities/LargeCabinet';
 import type { Cash } from '../entities/Cash';
+import { doorAxis, getDoorHandlePos } from './Map';
 import { PlayerView } from './PlayerView';
 import { Medkit } from '../entities/Medkit';
 import type { NoiseDecoy } from '../entities/NoiseDecoy';
@@ -248,19 +249,11 @@ export class RenderSystem {
   }
 
   drawDoorHandle(ctx: CanvasRenderingContext2D, wall: LineSegment, isDim: boolean) {
-    const dx = wall.p2.x - wall.p1.x;
-    const dy = wall.p2.y - wall.p1.y;
-    const len = Math.sqrt(dx * dx + dy * dy);
-    if (len === 0) return;
-
-    const dirX = dx / len;
-    const dirY = dy / len;
+    const { x: dirX, y: dirY } = doorAxis(wall);
+    if (dirX === 0 && dirY === 0) return;
     const nx = -dirY;
     const ny = dirX;
-
-    const offset = 4;
-    const baseX = wall.p2.x - dirX * offset;
-    const baseY = wall.p2.y - dirY * offset;
+    const { x: baseX, y: baseY } = getDoorHandlePos(wall);
 
     ctx.strokeStyle = isDim ? '#606060' : '#c0c0c0';
     ctx.lineWidth = 1.5;

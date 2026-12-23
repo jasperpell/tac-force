@@ -20,6 +20,7 @@ import { Medkit } from '../entities/Medkit';
 import { DECOYS_PER_FLOOR, DECOY_RADIUS, landingPoint, NoiseDecoy } from '../entities/NoiseDecoy';
 import type { GameSettings } from './Settings';
 import { soundSystem } from './SoundSystem';
+import type { DetachedChunk } from './Map';
 import { Map, getDoorApproachPos } from './Map';
 import { findInteractions } from './Interactions';
 import type { Interactions } from './Interactions';
@@ -985,12 +986,6 @@ export class Game {
     listenerPos: Vector2,
     emitIndicator: boolean = true
   ) {
-    const wallVec = closestWall.p2.sub(closestWall.p1);
-    let normal = new Vector2(-wallVec.y, wallVec.x).normalize();
-    if (bulletDir.dot(normal) > 0) {
-      normal = normal.mul(-1);
-    }
-
     const oppositeDir = bulletDir.mul(-1);
     let impactColor = undefined;
     if (closestWall.isDoor || closestWall.isBrokenDoor) impactColor = '#8b5a2b';
@@ -1007,7 +1002,7 @@ export class Game {
       if (closestWall.isDoor || closestWall.isBrokenDoor) {
         this.map.applyBulletForceToDoor(closestWall, hitPos, bulletDir);
       }
-      let detachedChunks: any[] = [];
+      let detachedChunks: DetachedChunk[] = [];
 
       if (closestWall.isWindow && closestWall.id) {
         const baseId = closestWall.id.split('_').slice(0, 2).join('_');
@@ -1072,6 +1067,8 @@ export class Game {
     } else if (!closestWall.isDoor) {
       this.map.dentWallChunk(closestWall, hitPos, bulletDir, 1, 1);
     }
+    // Later shots and actors in this same tick should see the new opening.
+    this.walls = this.map.getSegments();
   }
 
   spawnDebris(pos: Vector2, normal?: Vector2, color?: string, emitIndicatorOnBounce: boolean = true) {
