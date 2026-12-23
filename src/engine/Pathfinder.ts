@@ -29,30 +29,59 @@ function edgeKey(x1: number, y1: number, x2: number, y2: number): string {
  * small penalty so enemies prefer open routes but will still path through and open doors.
  */
 export class Pathfinder {
-  /** A straight approach can end within reach of a sound, including at the
-   * edge of a cabinet. Sweep the whole body before skipping tile waypoints.
-   */
+  /** How far a guard can walk straight toward a sound, including furniture. */
+  private static clearDistance(
+    start: Vector2, direction: Vector2, distance: number,
+    walls: LineSegment[], cabinets: CabinetObstacle[], radius: number,
+  ): number {
+    let travel = clearTravel(start, direction, distance, radius, walls);
+    const endX = start.x + direction.x * travel;
+    const endY = start.y + direction.y * travel;
+    const left = Math.min(start.x, endX) - radius;
+    const right = Math.max(start.x, endX) + radius;
+    const top = Math.min(start.y, endY) - radius;
+    const bottom = Math.max(start.y, endY) + radius;
+    for (const { pos, w, h } of cabinets) {
+      const x = pos.x - w / 2;
+      const y = pos.y - h / 2;
+      if (x > right || x + w < left || y > bottom || y + h < top) continue;
+      const edges = Raycaster.getBoundingBoxSegments(x, y, x + w, y + h);
+      travel = clearTravel(start, direction, travel, radius, edges);
+    }
+    return travel;
+  }
+
   static canApproach(
     start: Vector2, target: Vector2, walls: LineSegment[], cabinets: CabinetObstacle[], radius: number, reach: number,
   ): boolean {
     const delta = target.sub(start);
     const distance = delta.mag();
     if (distance <= reach) return true;
-    const direction = delta.div(distance);
     const travel = distance - reach;
-    if (clearTravel(start, direction, travel, radius, walls) < travel) return false;
-    const left = Math.min(start.x, target.x) - radius;
-    const right = Math.max(start.x, target.x) + radius;
-    const top = Math.min(start.y, target.y) - radius;
-    const bottom = Math.max(start.y, target.y) + radius;
-    for (const { pos, w, h } of cabinets) {
-      const x = pos.x - w / 2;
-      const y = pos.y - h / 2;
-      if (x > right || x + w < left || y > bottom || y + h < top) continue;
-      const edges = Raycaster.getBoundingBoxSegments(x, y, x + w, y + h);
-      if (clearTravel(start, direction, travel, radius, edges) < travel) return false;
+    return this.clearDistance(start, delta.div(distance), travel, walls, cabinets, radius) >= travel;
+  }
+
+  /** Stand just short of the first barrier when the noise is beyond a sealed
+   * room or a detour too long to finish. Never push furniture to get there.
+   */
+  static nearSide(
+    start: Vector2, target: Vector2, walls: LineSegment[], cabinets: CabinetObstacle[], radius: number,
+  ): Vector2 {
+    const delta = target.sub(start);
+    const distance = delta.mag();
+    if (!distance) return start.clone();
+    const direction = delta.div(distance);
+    const travel = this.clearDistance(start, direction, distance, walls, cabinets, radius);
+    return start.add(direction.mul(Math.max(0, travel - 1)));
+  }
+
+  static routeLength(start: Vector2, path: Vector2[]): number {
+    let length = 0;
+    for (const point of path) {
+      length += start.dist(point);
+      start = point;
     }
-    return true;
+    return length;
   }
 
   /**

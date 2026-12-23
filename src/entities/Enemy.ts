@@ -44,6 +44,8 @@ export class Enemy {
 
   static readonly SUSPICION_DECAY = 0.25;
   private static readonly SEARCH_RADIUS = 12;
+  // At patrol speed the guard can cross the hearing radius and detour one tile.
+  private static readonly DECOY_TRAVEL_SECONDS = 12;
 
   /** Seconds out of line-of-sight before dropping from combat to investigating (?). */
   static readonly INVESTIGATE_AFTER_LOS_TIME = 1.5;
@@ -152,6 +154,7 @@ export class Enemy {
   private path: Vector2[] = [];
   private pathTimer: number = 0;
   private precisePath = false;
+  private checkingBarrier = false;
   private lastPathGoal: Vector2 | null = null;
   private stuckTimer: number = 0;
   private lastStuckPos: Vector2;
@@ -269,7 +272,7 @@ export class Enemy {
     this.alertTo(pos, Math.max(0, 0.3 - this.suspicionMeter), 4);
     // Allow for a detour and a short search. An unreachable decoy must
     // eventually release the guard even if a door remains blocked.
-    this.decoyTime = Math.min(12, this.pos.dist(pos) / Enemy.WALK_SPEED + 4);
+    this.decoyTime = Enemy.DECOY_TRAVEL_SECONDS;
   }
 
   alertToGunshot(pos: Vector2, bump: number = Enemy.GUNSHOT_SUSPICION_BUMP) {
@@ -406,6 +409,7 @@ export class Enemy {
     const distToGoal = target.dist(this.pos);
     if (distToGoal <= 10) {
       this.path = [];
+      this.lastPathGoal = null;
       return false;
     }
 
@@ -414,11 +418,19 @@ export class Enemy {
     if (map) {
       this.pathTimer -= dt;
       const goalMoved = !this.lastPathGoal || this.lastPathGoal.dist(target) > map.tileSize * 0.75;
-      if (this.path.length === 0 || this.pathTimer <= 0 || goalMoved) {
+      if (this.pathTimer <= 0 || goalMoved) {
         const reach = this.awarenessState === 'investigating' ? Enemy.SEARCH_RADIUS : 10;
         const roomRoute = Pathfinder.roomRoute(this.pos, target, walls, cabinets, this.radius, reach);
-        this.precisePath = roomRoute !== null;
-        this.path = roomRoute ?? Pathfinder.findPath(this.pos, target, map, walls, cabinets, this.radius);
+        const route = roomRoute ?? Pathfinder.findPath(this.pos, target, map, walls, cabinets, this.radius);
+        // The tile route visits cell centers. Account for the distance saved
+        // by rounding corners before abandoning a reachable detour.
+        const budget = this.decoyTime * Enemy.WALK_SPEED + reach + (roomRoute ? 0 : 6 * (route.length - 1));
+        this.checkingBarrier = !route.length ||
+          (this.decoyTime > 0 && Pathfinder.routeLength(this.pos, route) > budget);
+        this.precisePath = this.checkingBarrier || roomRoute !== null;
+        this.path = this.checkingBarrier
+          ? [Pathfinder.nearSide(this.pos, target, walls, cabinets, this.radius)]
+          : route;
         this.lastPathGoal = target.clone();
         this.pathTimer = 0.45 + this.random() * 0.2;
       }
@@ -426,6 +438,11 @@ export class Enemy {
       const tolerance = this.precisePath ? 1 : 10;
       while (this.path.length > 0 && this.path[0].dist(this.pos) < tolerance) {
         this.path.shift();
+      }
+
+      if (!this.path.length && this.checkingBarrier) {
+        if (this.decoyTime > 0) this.isSearching = true;
+        return false;
       }
 
       if (this.path.length > 0) {
@@ -436,7 +453,7 @@ export class Enemy {
         }
       }
 
-      if (this.doorOpenCooldown <= 0) {
+      if (!this.checkingBarrier && this.doorOpenCooldown <= 0) {
         const doorId = Pathfinder.findBlockingClosedDoor(this.pos, moveDir, 26, walls, map);
         if (doorId) {
           map.interactDoorById(doorId, this.pos.x, this.pos.y);
@@ -455,7 +472,7 @@ export class Enemy {
       if (this.pos.dist(this.lastStuckPos) < 3) {
         this.path = [];
         this.pathTimer = 0;
-        if (map && this.doorOpenCooldown <= 0) {
+        if (map && !this.checkingBarrier && this.doorOpenCooldown <= 0) {
           const nearest = map.findNearestDoor(this.pos.x, this.pos.y, 26);
           if (nearest && map.isDoorClosed(nearest.doorId)) {
             map.interactDoorById(nearest.doorId, this.pos.x, this.pos.y);
@@ -586,6 +603,7 @@ export class Enemy {
       } else if (canSeePlayer) {
 
         this.path = [];
+        this.lastPathGoal = null;
 
         const toPlayer = player.pos.sub(this.pos);
 

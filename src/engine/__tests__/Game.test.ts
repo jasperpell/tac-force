@@ -217,6 +217,25 @@ describe('Guard movement', () => {
     expect(guard.awarenessState).toBe('investigating');
   });
 
+  it.each([40, 200])('chooses a reachable detour or inspects the near side of a %i px window', height => {
+    game.map.playBounds = { x: 0, y: 0, w: 6, h: 6 };
+    const guard = new Enemy(20, 20, undefined, 'pistol', () => 0);
+    game.player.isDead = true;
+    const glass = [{ p1: new Vector2(40, 0), p2: new Vector2(40, height), isWindow: true }];
+    const goal = new Vector2(60, 20);
+    guard.hearDecoy(goal);
+    for (let tick = 0; tick < 60 * 6; tick++) {
+      guard.update(1 / 60, glass, game.player, [], tick / 60, () => {}, game.map);
+    }
+    if (height === 40) {
+      expect(guard.pos.dist(goal)).toBeLessThanOrEqual(12);
+    } else {
+      expect(guard.pos.x).toBeGreaterThan(27);
+      expect(guard.pos.x).toBeLessThanOrEqual(30);
+      expect(guard.pos.y).toBeCloseTo(20);
+    }
+  });
+
   it('gives up on an inaccessible decoy without crossing glass', () => {
     game.map.playBounds = { x: 0, y: 0, w: 6, h: 6 };
     const guard = new Enemy(20, 20, undefined, 'pistol', () => 0);
