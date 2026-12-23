@@ -230,8 +230,10 @@ export class Player {
     // Wall collision
     for (const wall of walls) {
       const ab = wall.p2.sub(wall.p1);
+      const abMagSq = ab.magSq();
+      if (abMagSq === 0) continue;
       const p_a = this.pos.sub(wall.p1);
-      let t = p_a.dot(ab) / ab.magSq();
+      let t = p_a.dot(ab) / abMagSq;
       t = Math.max(0, Math.min(1, t));
       const closestPoint = wall.p1.add(ab.mul(t));
 
@@ -383,13 +385,15 @@ export class Player {
     }
   }
 
-  pickupDroppedAssaultRifle(): void {
-    if (this.hasAssaultRifle) {
-      this.reserveAmmo += 60;
-    } else {
+  pickupDroppedWeapon(id: WeaponId, reserveAmount: number): void {
+    if (id === 'assault_rifle') {
       this.hasAssaultRifle = true;
-      this.ammo = this.maxAmmo;
-      this.reserveAmmo = 60;
+    }
+
+    if (id === this.equippedWeaponId) {
+      this.reserveAmmo += reserveAmount;
+    } else {
+      this.weaponStates[id].reserve += reserveAmount;
     }
 
     eventBus.emit('weapon:ammoChanged', {
@@ -399,6 +403,10 @@ export class Player {
       isReloading: this.isReloading,
       reloadDuration: this.reloadDuration,
     });
+  }
+
+  pickupDroppedAssaultRifle(): void {
+    this.pickupDroppedWeapon('assault_rifle', 60);
   }
 
   reload(): boolean {

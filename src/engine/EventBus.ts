@@ -6,6 +6,7 @@ export type GameEventMap = {
   'player:damaged': { health: number; maxHealth: number; amount: number };
   'player:healthChanged': { health: number; maxHealth: number };
   'player:moneyChanged': { money: number };
+  'weapon:reloadRequested': {};
   'weapon:reloaded': { ammo: number; reserveAmmo: number };
   'weapon:ammoChanged': {
     ammo: number;

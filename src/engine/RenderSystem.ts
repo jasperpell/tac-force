@@ -939,16 +939,12 @@ export class RenderSystem {
       state.visualRecoil
     );
 
-    const gunPivotOffsetX = 8 * p;
-    const gunPivotOffsetY = 8.5 * (1 - p);
-    const cosA = Math.cos(playerAngle);
-    const sinA = Math.sin(playerAngle);
-    const gunWorldX = state.player.pos.x + gunPivotOffsetX * cosA - gunPivotOffsetY * sinA;
-    const gunWorldY = state.player.pos.y + gunPivotOffsetX * sinA + gunPivotOffsetY * cosA;
+    const grip = getWeaponGrip(state.playerWeapon.config);
+    const gunPivot = gunPivotWorld(state.player.pos, playerAngle, p, grip);
     const recoilKickBack = state.visualRecoil * 5;
     const totalPushBack = state.player.gunPushBack + recoilKickBack;
-    const recoiledGunWorldX = gunWorldX + Math.cos(gunAngle) * -totalPushBack;
-    const recoiledGunWorldY = gunWorldY + Math.sin(gunAngle) * -totalPushBack;
+    const recoiledGunWorldX = gunPivot.x + Math.cos(gunAngle) * -totalPushBack;
+    const recoiledGunWorldY = gunPivot.y + Math.sin(gunAngle) * -totalPushBack;
 
     if (state.devMode) {
       ctx.save();

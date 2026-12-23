@@ -159,12 +159,10 @@ export class Game {
 
   private setupEvents() {
     const unbindInteract = eventBus.on('game:interact', () => {
-      if (this.tryDoorInteract()) return;
-      this.tryPickupNearby();
+      this.tryInteract();
     });
 
-    const unbindReload = eventBus.on('weapon:reloaded', () => {
-      // Triggered by 'R' key from InputManager or HUD
+    const unbindReload = eventBus.on('weapon:reloadRequested', () => {
       this.triggerReload();
     });
 
@@ -189,10 +187,62 @@ export class Game {
     this.unbindListeners.push(unbindInteract, unbindReload, unbindWeaponSwitch, unbindDevMode, unbindFootstep, unbindSound);
   }
 
+  tryInteract(): boolean {
+    if (this.player.isOpeningDoor() || this.player.isPickingUpCash()) return false;
+
+    type Candidate = { dist: number; run: () => boolean };
+    const candidates: Candidate[] = [];
+
+    const nearestDoor = this.map.findNearestDoor(this.player.pos.x, this.player.pos.y, 24);
+    if (nearestDoor) {
+      const handlePos = getDoorHandlePos(nearestDoor.seg);
+      if (isPointInFOV(this.player, handlePos, this.walls, this.largeCabinets)) {
+        candidates.push({
+          dist: handlePos.dist(this.player.pos),
+          run: () => {
+            const approachPos = getDoorApproachPos(nearestDoor.seg, this.player.pos);
+            const handlePosAtStart = getDoorHandlePos(nearestDoor.seg);
+            return this.player.startDoorAnimation(nearestDoor.doorId, approachPos, handlePosAtStart);
+          },
+        });
+      }
+    }
+
+    for (const gun of this.gunDrops) {
+      if (!gun.isPlayerNearby) continue;
+      candidates.push({
+        dist: gun.pos.dist(this.player.pos),
+        run: () => {
+          if (!this.player.startPickupAnimation(gun.pos)) return false;
+          this.pendingPickupGun = gun;
+          return true;
+        },
+      });
+    }
+
+    for (const cash of this.cashes) {
+      if (!cash.isPlayerNearby) continue;
+      candidates.push({
+        dist: cash.pos.dist(this.player.pos),
+        run: () => {
+          if (!this.player.startPickupAnimation(cash.pos)) return false;
+          this.pendingPickupCash = cash;
+          return true;
+        },
+      });
+    }
+
+    candidates.sort((a, b) => a.dist - b.dist);
+    for (const candidate of candidates) {
+      if (candidate.run()) return true;
+    }
+    return false;
+  }
+
   tryDoorInteract(): boolean {
     if (this.player.isOpeningDoor() || this.player.isPickingUpCash()) return false;
 
-    const nearest = this.map.findNearestDoor(this.player.pos.x, this.player.pos.y, 20);
+    const nearest = this.map.findNearestDoor(this.player.pos.x, this.player.pos.y, 24);
     if (!nearest) return false;
 
     const handlePos = getDoorHandlePos(nearest.seg);
@@ -205,40 +255,7 @@ export class Game {
   }
 
   tryPickupNearby() {
-    if (this.player.isPickingUpCash() || this.player.isOpeningDoor()) return; // Hand is already busy
-
-    let closestGun: GunDrop | null = null;
-    let closestGunDist = Infinity;
-    for (const gun of this.gunDrops) {
-      if (!gun.isPlayerNearby) continue;
-      const dist = gun.pos.dist(this.player.pos);
-      if (dist < closestGunDist) {
-        closestGunDist = dist;
-        closestGun = gun;
-      }
-    }
-
-    let closestCash: Cash | null = null;
-    let closestCashDist = Infinity;
-    for (const cash of this.cashes) {
-      if (!cash.isPlayerNearby) continue;
-      const dist = cash.pos.dist(this.player.pos);
-      if (dist < closestCashDist) {
-        closestCashDist = dist;
-        closestCash = cash;
-      }
-    }
-
-    if (closestGun && (!closestCash || closestGunDist <= closestCashDist)) {
-      this.player.startPickupAnimation(closestGun.pos);
-      this.pendingPickupGun = closestGun;
-      return;
-    }
-
-    if (!closestCash) return;
-
-    this.player.startPickupAnimation(closestCash.pos);
-    this.pendingPickupCash = closestCash;
+    this.tryInteract();
   }
 
   start() {
@@ -270,20 +287,19 @@ export class Game {
   triggerReload() {
     const wasEmpty = this.player.ammo === 0;
     if (this.player.reload()) {
-      const playerAngle = this.player.playerAngle;
-      const p = this.player.adsProgress;
-      const gunPivotOffsetX = 8 * p;
-      const gunPivotOffsetY = 12 * (1 - p);
-      const cosA = Math.cos(playerAngle);
-      const sinA = Math.sin(playerAngle);
-
-      const gunWorldX = this.player.pos.x + gunPivotOffsetX * cosA - gunPivotOffsetY * sinA;
-      const gunWorldY = this.player.pos.y + gunPivotOffsetX * sinA + gunPivotOffsetY * cosA;
+      const weapon = weaponRegistry.get(this.player.equippedWeaponId);
+      const grip = getWeaponGrip(weapon.config);
+      const gunPivot = gunPivotWorld(
+        this.player.pos,
+        this.player.playerAngle,
+        this.player.adsProgress,
+        grip
+      );
       const gunAngle = this.player.gunAngle;
-      const gunLength = 40;
+      const gunLength = weapon.config.render.gunLength;
 
-      const magOriginX = gunWorldX + Math.cos(gunAngle) * (gunLength * 0.4 - this.player.gunPushBack);
-      const magOriginY = gunWorldY + Math.sin(gunAngle) * (gunLength * 0.4 - this.player.gunPushBack);
+      const magOriginX = gunPivot.x + Math.cos(gunAngle) * (gunLength * 0.4 - this.player.gunPushBack);
+      const magOriginY = gunPivot.y + Math.sin(gunAngle) * (gunLength * 0.4 - this.player.gunPushBack);
 
       this.spawnMagazineDrop(magOriginX, magOriginY, gunAngle, wasEmpty, false);
     }
@@ -293,20 +309,14 @@ export class Game {
     const wasEmpty = enemy.ammo === 0;
     if (!enemy.startReload()) return;
 
-    const playerAngle = enemy.playerAngle;
-    const p = enemy.adsProgress;
-    const gunPivotOffsetX = 4 * (1 - p) + 8 * p;
-    const gunPivotOffsetY = 8.5 * (1 - p);
-    const cosA = Math.cos(playerAngle);
-    const sinA = Math.sin(playerAngle);
-
-    const gunWorldX = enemy.pos.x + gunPivotOffsetX * cosA - gunPivotOffsetY * sinA;
-    const gunWorldY = enemy.pos.y + gunPivotOffsetX * sinA + gunPivotOffsetY * cosA;
+    const weapon = weaponRegistry.get('assault_rifle');
+    const grip = getWeaponGrip(weapon.config);
+    const gunPivot = gunPivotWorld(enemy.pos, enemy.playerAngle, enemy.adsProgress, grip);
     const gunAngle = enemy.gunAngle;
-    const gunLength = 18;
+    const gunLength = weapon.config.render.gunLength;
 
-    const magOriginX = gunWorldX + Math.cos(gunAngle) * (gunLength * 0.4 - enemy.gunPushBack);
-    const magOriginY = gunWorldY + Math.sin(gunAngle) * (gunLength * 0.4 - enemy.gunPushBack);
+    const magOriginX = gunPivot.x + Math.cos(gunAngle) * (gunLength * 0.4 - enemy.gunPushBack);
+    const magOriginY = gunPivot.y + Math.sin(gunAngle) * (gunLength * 0.4 - enemy.gunPushBack);
 
     this.spawnMagazineDrop(magOriginX, magOriginY, gunAngle, wasEmpty);
   }
@@ -325,6 +335,10 @@ export class Game {
 
     const dropImage = wasEmpty ? this.rifleMagazineImage : this.rifleLoadedMagazineImage;
     this.magazines.push(new MagazineDrop(new Vector2(magOriginX, magOriginY), dropVel, dropImage));
+    const maxMagazines = 40;
+    if (this.magazines.length > maxMagazines) {
+      this.magazines.splice(0, this.magazines.length - maxMagazines);
+    }
 
     soundSystem.playMagDrop(new Vector2(magOriginX, magOriginY), this.player.pos, 0.4, emitIndicator);
   }
@@ -358,25 +372,17 @@ export class Game {
       return;
     }
 
-    const playerAngle = enemy.playerAngle;
-    const p = enemy.adsProgress;
-    const gunPivotOffsetX = 4 * (1 - p) + 8 * p;
-    const gunPivotOffsetY = 8.5 * (1 - p);
-    const cosA = Math.cos(playerAngle);
-    const sinA = Math.sin(playerAngle);
-
-    const gunWorldX = enemy.pos.x + gunPivotOffsetX * cosA - gunPivotOffsetY * sinA;
-    const gunWorldY = enemy.pos.y + gunPivotOffsetX * sinA + gunPivotOffsetY * cosA;
-
-    const gunLength = 18;
+    const weapon = weaponRegistry.get('assault_rifle');
+    const grip = getWeaponGrip(weapon.config);
+    const gunRoot = gunPivotWorld(enemy.pos, enemy.playerAngle, enemy.adsProgress, grip);
+    const gunLength = weapon.config.render.gunLength;
     const aimSpread = (Math.random() - 0.5) * 2 * spread;
     const gunAngle = enemy.gunAngle + aimSpread;
 
-    const gunTipX = gunWorldX + Math.cos(gunAngle) * (gunLength - enemy.gunPushBack);
-    const gunTipY = gunWorldY + Math.sin(gunAngle) * (gunLength - enemy.gunPushBack);
+    const gunTipX = gunRoot.x + Math.cos(gunAngle) * (gunLength - enemy.gunPushBack);
+    const gunTipY = gunRoot.y + Math.sin(gunAngle) * (gunLength - enemy.gunPushBack);
     const bulletDir = new Vector2(Math.cos(gunAngle), Math.sin(gunAngle));
 
-    const gunRoot = new Vector2(gunWorldX, gunWorldY);
     let gunTip = new Vector2(gunTipX, gunTipY);
 
     const bulletCollisionWalls = this.getEnvironmentSegments();
@@ -534,6 +540,10 @@ export class Game {
           recoiledPivot.y + Math.sin(gunAngle) * (gunLength * 0.3 - this.player.gunPushBack)
         );
         this.casings.push(new Casing(casingOrigin, casingVel, this.casingImage, false));
+        const maxCasings = 200;
+        if (this.casings.length > maxCasings) {
+          this.casings.splice(0, this.casings.length - maxCasings);
+        }
       };
 
       const fireBullet = (hitPos: Vector2) => {
@@ -627,8 +637,10 @@ export class Game {
   private resolveCircleWallCollision(pos: Vector2, radius: number) {
     for (const wall of this.walls) {
       const ab = wall.p2.sub(wall.p1);
+      const abMagSq = ab.magSq();
+      if (abMagSq === 0) continue;
       const p_a = pos.sub(wall.p1);
-      let t = p_a.dot(ab) / ab.magSq();
+      let t = p_a.dot(ab) / abMagSq;
       t = Math.max(0, Math.min(1, t));
       const closestPoint = wall.p1.add(ab.mul(t));
 
@@ -857,7 +869,7 @@ export class Game {
     }
 
     if (itemReached && this.pendingPickupGun) {
-      this.player.pickupDroppedAssaultRifle();
+      this.player.pickupDroppedWeapon('assault_rifle', 60);
       this.gunDrops = this.gunDrops.filter((gun) => gun !== this.pendingPickupGun);
       this.pendingPickupGun = null;
       const handPos = this.player.getPickupHandWorldPos();

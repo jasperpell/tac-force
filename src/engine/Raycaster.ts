@@ -173,14 +173,13 @@ export class Raycaster {
     const s_dx = segment.p2.x - segment.p1.x;
     const s_dy = segment.p2.y - segment.p1.y;
 
-    // Are they parallel?
-    const r_mag = Math.sqrt(r_dx * r_dx + r_dy * r_dy);
-    if (r_dx / r_mag === s_dx / Math.sqrt(s_dx * s_dx + s_dy * s_dy) && r_dy / r_mag === s_dy / Math.sqrt(s_dx * s_dx + s_dy * s_dy)) {
-      return null;
-    }
+    // Guard degenerate zero-length ray or segment
+    const r_magSq = r_dx * r_dx + r_dy * r_dy;
+    const s_magSq = s_dx * s_dx + s_dy * s_dy;
+    if (r_magSq === 0 || s_magSq === 0) return null;
 
     const T2 = r_dx * s_dy - r_dy * s_dx;
-    if (T2 === 0) return null;
+    if (Math.abs(T2) < 1e-9) return null;
 
     const T1 = (s_px - r_px) * s_dy - (s_py - r_py) * s_dx;
     const U1 = (s_px - r_px) * r_dy - (s_py - r_py) * r_dx;

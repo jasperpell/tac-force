@@ -48,7 +48,7 @@ export class InputManager {
     window.addEventListener('keydown', this.boundKeyDown);
     window.addEventListener('keyup', this.boundKeyUp);
     canvas.addEventListener('mousemove', this.boundMouseMove);
-    window.addEventListener('mousedown', this.boundMouseDown);
+    canvas.addEventListener('mousedown', this.boundMouseDown);
     window.addEventListener('mouseup', this.boundMouseUp);
     window.addEventListener('blur', this.boundBlur);
     window.addEventListener('contextmenu', this.boundContextMenu);
@@ -59,8 +59,8 @@ export class InputManager {
     window.removeEventListener('keyup', this.boundKeyUp);
     if (this.canvas) {
       this.canvas.removeEventListener('mousemove', this.boundMouseMove);
+      this.canvas.removeEventListener('mousedown', this.boundMouseDown);
     }
-    window.removeEventListener('mousedown', this.boundMouseDown);
     window.removeEventListener('mouseup', this.boundMouseUp);
     window.removeEventListener('blur', this.boundBlur);
     window.removeEventListener('contextmenu', this.boundContextMenu);
@@ -69,7 +69,14 @@ export class InputManager {
   }
 
   private handleKeyDown(e: KeyboardEvent) {
-    if (!e.ctrlKey && !e.metaKey && !e.altKey && !e.key.startsWith('F')) {
+    if (
+      !e.ctrlKey &&
+      !e.metaKey &&
+      !e.altKey &&
+      !e.key.startsWith('F') &&
+      e.key !== 'Tab' &&
+      e.key !== 'Escape'
+    ) {
       e.preventDefault();
     }
     // A key held across a pause must be released before it can act again.
@@ -90,7 +97,7 @@ export class InputManager {
       eventBus.emit('game:interact', { position: this.mousePos });
     }
     if (k === 'r') {
-      eventBus.emit('weapon:reloaded', { ammo: 0, reserveAmmo: 0 }); // Signal reload action requested
+      eventBus.emit('weapon:reloadRequested', {});
     }
     if (k === 'h') {
       eventBus.emit('game:toggleDevMode', {});
@@ -98,7 +105,14 @@ export class InputManager {
   }
 
   private handleKeyUp(e: KeyboardEvent) {
-    if (!e.ctrlKey && !e.metaKey && !e.altKey && !e.key.startsWith('F')) {
+    if (
+      !e.ctrlKey &&
+      !e.metaKey &&
+      !e.altKey &&
+      !e.key.startsWith('F') &&
+      e.key !== 'Tab' &&
+      e.key !== 'Escape'
+    ) {
       e.preventDefault();
     }
     const k = e.key.toLowerCase();
