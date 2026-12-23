@@ -1,6 +1,13 @@
 import { Vector2 } from './Vector2';
 import type { SoundType } from './SoundSystem';
 
+export interface Navigation {
+  bearing: number;
+  meters: number;
+  atExit: boolean;
+  inSpawn: boolean;
+}
+
 export interface RunStats {
   floor: number;
   cashCollected: number;
@@ -34,6 +41,7 @@ export type GameEventMap = {
   'game:toggleDevMode': {};
   'game:interact': { position: Vector2 };
   'game:statsChanged': RunStats;
+  'game:navigationChanged': Navigation;
   'game:runEnded': { outcome: 'dead' | 'extracted'; stats: RunStats };
   'player:footstep': { pos: Vector2 };
   'sound:played': { pos: Vector2; type: SoundType; loudness: number; delay?: number };

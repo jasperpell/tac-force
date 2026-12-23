@@ -2,7 +2,9 @@
 
 A top-down stealth shooter in the browser: move through a procedurally generated facility, stay quiet, and fight when the fog of war gives you away.
 
-You spawn at the edge of a new building every run, with an automatic Assault Rifle and a semi-automatic Pistol. Walls block sight, gunshots and footsteps carry, and patrolling enemies escalate from idle to investigating to shooting back. There is no mission-complete or game-over screen. Health can fall to zero and play continues. It is a gameplay prototype built around a small custom engine.
+Each run starts at the edge of a facility with an automatic Assault Rifle and a semi-automatic Pistol. Collect cash from low cabinets and follow the green arrow to the exit. The number beside the arrow is the straight-line distance in meters. Find a route through doors, then press **E** in the green exit zone to bank your cash.
+
+You can extract without clearing the building. A successful extraction lets you continue to a new floor with fresh supplies and your banked cash. If your health reaches zero, the run ends and you lose the cash you carried on that floor. The results screen shows your bank, loot, time, accuracy, kills, and how often guards engaged you.
 
 ![Spawn room with the field-of-view cone, health bar, and both weapons](docs/screenshots/spawn.png)
 
@@ -17,7 +19,7 @@ You spawn at the edge of a new building every run, with an automatic Assault Rif
 - A new 32×32 facility each run, with rooms, single and double doors, breakable windows, and low and tall cabinets. The spawn room is placed on a random outer edge and does not contain cash.
 - Fog of war from a 160° field of view. Solid walls and tall cabinets block vision. Windows do not. Space you have already seen stays on screen, darkened, instead of turning transparent, and an enemy you lose sight of leaves a dim marker at the last place you saw them.
 - Sound is part of stealth. Footsteps and gunshots raise enemy suspicion. Events you cannot see still flash in the fog, scaled by how loud they are.
-- Up to twelve enemies wander the rooms (a spawn is skipped if no open spot is found). They show a suspicion indicator, investigate noises, and shoot once they are engaged. Killing one drops a rifle and leaves blood splatter.
+- Up to twelve guards patrol the first floor. Each subsequent floor adds up to two more, capped at twenty. Guards investigate noises and shoot once engaged. Their dropped rifles and pistols supply two magazines of matching ammo.
 - Two weapons, driven by JSON configs: an automatic Assault Rifle (30-round magazine, 120 in reserve) and a semi-automatic Pistol (17-round magazine, 51 in reserve). Aiming down sights slows movement and tightens the pose. Reloads eject a magazine. Shots produce recoil, casings, and debris.
 - A single **E** prompt identifies the nearest usable door handle, cash, ammo, medkit, or exit. Intact glass blocks your reach. Cash and medkits ride on low cabinets when you push them.
 - A React HUD for health, cash, and both weapons. Ammo, health, and money update from game events rather than a polling timer.
@@ -80,6 +82,7 @@ Then open the URL Vite prints. The first click or key press starts the audio con
 Other scripts:
 
 ```bash
+npm test              # run the Vitest suite
 npm run lint          # oxlint
 npm run build         # tsc -b && vite build
 npm run preview       # serve the production build
@@ -103,14 +106,14 @@ Publishing needs a `SITE_DEPLOY_KEY` Actions secret in this repository: the priv
 | W A S D | Move up, left, down, and right on screen. Movement is not relative to facing |
 | Mouse | Aim |
 | Left mouse | Shoot. The rifle is automatic, the pistol fires once per click |
-| Right mouse | Aim down sights. Movement slows |
+| Right mouse | Aim down sights. Movement slows and footsteps no longer alert guards |
 | R | Reload |
-| 1 / 2 | Assault Rifle / Pistol |
+| 1 / 2 / mouse wheel | Assault Rifle / Pistol / switch weapons. Switching cancels a reload |
 | E | Use the displayed action. Open or close doors, collect cash or ammo, heal, or extract at the green EXIT marker |
 | H | Toggle dev mode |
 | Escape | Pause or resume. In the New Run prompt, return to the pause menu. |
 
-Dev mode is off by default. Press H to toggle the debug overlays. The control list in the top-left does not mention E or the weapon number keys. Those still work.
+The first floor shows quick controls in the starting room. Dev mode is off by default.
 
 ## Third-party assets
 

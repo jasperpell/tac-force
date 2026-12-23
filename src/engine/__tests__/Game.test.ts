@@ -111,6 +111,28 @@ describe('Run lifecycle', () => {
   });
 });
 
+describe('Exit bearing', () => {
+  it('reports distance and direction from the player independently of the camera', () => {
+    const navigation = vi.fn();
+    const unsubscribe = eventBus.on('game:navigationChanged', navigation);
+    const center = game.extractionZone.center;
+    game.player.pos = center.add(new Vector2(-81, 0));
+    game.update(1 / 60);
+    expect(navigation).toHaveBeenLastCalledWith(expect.objectContaining({ bearing: 90, meters: 3, atExit: false }));
+    const count = navigation.mock.calls.length;
+    game.snapCameraToPlayer();
+    game.update(1 / 60);
+    expect(navigation).toHaveBeenCalledTimes(count);
+    game.player.pos = center.add(new Vector2(80, -80));
+    game.update(1 / 60);
+    expect(navigation).toHaveBeenLastCalledWith(expect.objectContaining({ bearing: 225, meters: 3 }));
+    game.player.pos = center.clone();
+    game.update(1 / 60);
+    expect(navigation).toHaveBeenLastCalledWith(expect.objectContaining({ atExit: true, meters: 0 }));
+    unsubscribe();
+  });
+});
+
 describe('Interaction prompts', () => {
   const tick = () => game.update(1 / 60);
   const finishPickup = () => {
