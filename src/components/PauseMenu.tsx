@@ -1,11 +1,16 @@
 import { useEffectEvent, useLayoutEffect, useRef, useState } from 'react';
-import { Keyboard, Play, RotateCcw, Undo2 } from 'lucide-react';
+import { Keyboard, Map as MapIcon, Play, RotateCcw, Undo2 } from 'lucide-react';
 import { parseRunCode } from '../engine/RunCode';
+import { isMapShortcut } from '../engine/InputManager';
+import type { FloorMap } from '../engine/FloorMap';
+import { TacticalMap } from './TacticalMap';
 import { RunCodeBadge } from './RunCodeBadge';
 import './PauseMenu.css';
 
 interface PauseMenuProps {
   seed: number;
+  initial: 'pause' | 'map';
+  map: FloorMap;
   onResume: () => void;
   onNewRun: (seed?: number) => void;
 }
@@ -25,6 +30,7 @@ function Controls() {
         <dt>E</dt><dd>Use doors, take cash or ammo, heal, or extract</dd>
         <dt>R</dt><dd>Reload</dd>
         <dt>1 / 2 / wheel</dt><dd>Switch weapons and cancel a reload</dd>
+        <dt>M</dt><dd>Pause and view the explored floor map</dd>
         <dt>H</dt><dd>Toggle debug overlays</dd>
         <dt>Esc</dt><dd>Pause, go back, or resume</dd>
       </dl>
@@ -33,11 +39,13 @@ function Controls() {
   );
 }
 
-export function PauseMenu({ seed, onResume, onNewRun }: PauseMenuProps) {
+export function PauseMenu({ seed, initial, map, onResume, onNewRun }: PauseMenuProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const backRef = useRef<HTMLButtonElement>(null);
   const fadeRef = useRef<Animation | null>(null);
-  const [screen, setScreen] = useState<'pause' | 'controls' | 'confirm'>('pause');
+  const [screen, setScreen] = useState<'pause' | 'map' | 'controls' | 'confirm'>(initial);
+  const showingMap = screen === 'map';
+  const returnToGame = screen === 'pause' || (showingMap && initial === 'map');
   const confirming = screen === 'confirm';
   const controls = screen === 'controls';
   const [closing, setClosing] = useState(false);
@@ -80,10 +88,16 @@ export function PauseMenu({ seed, onResume, onNewRun }: PauseMenuProps) {
     fade.onfinish = onResume;
   };
 
-  const back = screen === 'pause' ? resume : () => setScreen('pause');
+  const back = returnToGame ? resume : () => setScreen('pause');
 
   const handleKeyDown = useEffectEvent((event: KeyboardEvent) => {
-    if (event.key === 'Escape') {
+    if (event.isComposing) return;
+    if (isMapShortcut(event) && (screen === 'pause' || showingMap)) {
+      event.preventDefault();
+      if (event.repeat || closing) return;
+      if (showingMap) back();
+      else setScreen('map');
+    } else if (event.key === 'Escape') {
       // Handle Escape once, without also triggering the dialog's native cancel.
       event.preventDefault();
       if (!event.repeat && !closing) back();
@@ -111,9 +125,10 @@ export function PauseMenu({ seed, onResume, onNewRun }: PauseMenuProps) {
         if (!closing) back();
       }}
     >
-      <div className={controls ? 'pause-panel show-controls' : 'pause-panel'}>
-        <div className="pause-brand">Tac Force</div>
-        <h1 id="pause-title">{confirming ? 'New Run?' : controls ? 'Controls' : 'Paused'}</h1>
+      <div className={`pause-panel show-${screen}`}>
+        {!showingMap && <div className="pause-brand">Tac Force</div>}
+        <h1 id="pause-title">{showingMap ? 'Tactical map' : confirming ? 'New Run?' : controls ? 'Controls' : 'Paused'}</h1>
+        {showingMap && <TacticalMap map={map} />}
         {controls && <Controls />}
         {confirming && (
           <>
@@ -146,12 +161,16 @@ export function PauseMenu({ seed, onResume, onNewRun }: PauseMenuProps) {
             </button>
           )}
           <button ref={backRef} className={screen === 'pause' ? undefined : 'pause-back'} disabled={closing} onClick={back}>
-            {screen === 'pause' ? <Play aria-hidden="true" fill="currentColor" /> : <Undo2 aria-hidden="true" />}
-            {confirming ? 'Cancel' : controls ? 'Back' : 'Resume'}
+            {returnToGame ? <Play aria-hidden="true" fill="currentColor" /> : <Undo2 aria-hidden="true" />}
+            {confirming ? 'Cancel' : returnToGame ? 'Resume' : 'Back'}
             <kbd aria-hidden="true">Esc</kbd>
           </button>
           {screen === 'pause' && (
             <>
+              <button disabled={closing} onClick={() => setScreen('map')}>
+                <MapIcon aria-hidden="true" /> Tactical map
+                <kbd aria-hidden="true">M</kbd>
+              </button>
               <button disabled={closing} onClick={() => setScreen('controls')}>
                 <Keyboard aria-hidden="true" /> Controls
               </button>

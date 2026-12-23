@@ -1,0 +1,153 @@
+.pause-panel.show-map {
+  width: min(100%, 42rem, max(14rem, 100dvh - 14rem));
+}
+
+.pause-panel.show-map h1 {
+  font-size: 1.375rem;
+  margin: 0;
+}
+
+.show-map .pause-actions {
+  margin: 1rem auto 0;
+  max-width: 20rem;
+}
+
+.tactical-map {
+  margin: 0.875rem 0 0;
+  color: #fff;
+  font-size: 0.8125rem;
+}
+
+.tactical-map figcaption,
+.map-legend,
+.map-legend span {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.375rem;
+}
+
+.tactical-map figcaption {
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.tactical-map figcaption span:last-child,
+.map-exit,
+.map-legend span:nth-child(2) {
+  color: #98edbc;
+}
+
+.map-frame {
+  position: relative;
+  border: 1px solid #536d78;
+  margin: 0.5rem 0 0.75rem;
+}
+
+.map-frame canvas {
+  width: 100%;
+  height: auto;
+  cursor: default;
+}
+
+.map-player,
+.map-exit {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  display: grid;
+  place-items: center;
+  filter: drop-shadow(0 1px 2px #000);
+}
+
+.map-player svg {
+  width: 1.375rem;
+  height: 1.375rem;
+  stroke: #0d1b22;
+  stroke-width: 1.5;
+}
+
+.map-exit svg {
+  stroke-width: 2.5;
+  fill: rgb(104 255 180 / 14%);
+  width: 1.75rem;
+  height: 1.75rem;
+}
+
+.map-legend {
+  flex-wrap: wrap;
+  justify-content: space-evenly;
+  font-size: 0.75rem;
+}
+
+.map-legend svg {
+  width: 1rem;
+  height: 1rem;
+}
+
+.map-legend span:nth-child(n + 3)::before {
+  content: '';
+  width: 1rem;
+  height: 0.3125rem;
+  background: #ffcb7b;
+}
+
+.map-legend span:last-child::before {
+  height: 0.1875rem;
+  background: #65d7ff;
+}
+
+@media (max-height: 520px), (max-width: 400px) {
+  .pause-panel.show-map {
+    width: min(100%, max(14rem, 100dvh - 11.5rem));
+  }
+
+  .pause-panel.show-map h1 {
+    font-size: 1rem;
+  }
+
+  .map-legend, .tactical-map {
+    font-size: 0.6875rem;
+  }
+
+  .map-legend span {
+    gap: 0.25rem;
+  }
+}
+
+@media (min-width: 550px) and (max-height: 520px) {
+  .pause-panel.show-map {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 12rem;
+    align-items: center;
+    gap: 0.75rem 1.5rem;
+    width: min(100%, 100dvh + 11rem);
+  }
+
+  .tactical-map {
+    display: contents;
+  }
+
+  .map-frame {
+    grid-row: 1 / 5;
+    grid-column: 1;
+    margin: 0;
+  }
+
+  .tactical-map figcaption {
+    flex-direction: column;
+  }
+
+  .map-legend {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .map-legend span {
+    justify-content: flex-start;
+  }
+
+  .show-map .pause-actions {
+    margin: 0;
+  }
+}

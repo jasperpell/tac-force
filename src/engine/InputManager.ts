@@ -1,6 +1,10 @@
 import { Vector2 } from './Vector2';
 import { eventBus } from './EventBus';
 
+export function isMapShortcut(event: KeyboardEvent): boolean {
+  return event.key.toLowerCase() === 'm' && !event.ctrlKey && !event.metaKey && !event.altKey;
+}
+
 export interface KeyState {
   w: boolean;
   a: boolean;

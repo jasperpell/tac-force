@@ -3,6 +3,9 @@ import { HUD } from './components/HUD';
 import { PauseMenu } from './components/PauseMenu';
 import { RunOverlay } from './components/RunOverlay';
 import { Game } from './engine/Game';
+import { getFloorMap } from './engine/FloorMap';
+import type { FloorMap } from './engine/FloorMap';
+import { isMapShortcut } from './engine/InputManager';
 import { eventBus } from './engine/EventBus';
 import type { RunStats } from './engine/EventBus';
 import { formatRunCode, newRunSeed, parseRunCode } from './engine/RunCode';
@@ -22,7 +25,8 @@ function App() {
     id: 0, floor: 1, bankedCash: 0,
     seed: parseRunCode(new URLSearchParams(window.location.search).get('run')) ?? newRunSeed(),
   }));
-  const [paused, setPaused] = useState(false);
+  const [pauseView, setPauseView] = useState<{ initial: 'pause' | 'map'; map: FloorMap } | null>(null);
+  const paused = pauseView !== null;
   const [runEnd, setRunEnd] = useState<{ outcome: 'dead' | 'extracted'; stats: RunStats } | null>(null);
 
   useEffect(() => {
@@ -54,15 +58,18 @@ function App() {
 
     // Changing the canvas dimensions clears it. Keep the last frame while paused.
     const resize = () => game.resize(window.innerWidth, window.innerHeight);
-    const pause = () => {
+    const pause = (initial: 'pause' | 'map' = 'pause') => {
       if (game.runStatus !== 'playing') return;
       game.pause();
-      setPaused(true);
+      setPauseView({ initial, map: getFloorMap(game) });
     };
+    const onBlur = () => pause();
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || event.repeat) return;
+      if (event.repeat || event.isComposing) return;
+      const map = isMapShortcut(event);
+      if (!map && event.key !== 'Escape') return;
       event.preventDefault();
-      pause();
+      pause(map ? 'map' : 'pause');
     };
     const onVisibilityChange = () => {
       if (document.hidden) pause();
@@ -76,13 +83,13 @@ function App() {
     game.start();
     window.addEventListener('resize', resize);
     window.addEventListener('keydown', onKeyDown);
-    window.addEventListener('blur', pause);
+    window.addEventListener('blur', onBlur);
     document.addEventListener('visibilitychange', onVisibilityChange);
 
     return () => {
       window.removeEventListener('resize', resize);
       window.removeEventListener('keydown', onKeyDown);
-      window.removeEventListener('blur', pause);
+      window.removeEventListener('blur', onBlur);
       document.removeEventListener('visibilitychange', onVisibilityChange);
     };
   }, [paused, runConfig, runEnd]);
@@ -95,7 +102,7 @@ function App() {
     if (url.href !== window.location.href) history.replaceState(history.state, '', url);
     setRunConfig(prev => ({ id: prev.id + 1, seed, floor: 1, bankedCash: 0 }));
     setRunEnd(null);
-    setPaused(false);
+    setPauseView(null);
   };
 
   const nextFloor = () => {
@@ -106,15 +113,21 @@ function App() {
       bankedCash: runEnd?.stats.bankedCash ?? prev.bankedCash,
     }));
     setRunEnd(null);
-    setPaused(false);
+    setPauseView(null);
   };
 
   return (
     <>
       <canvas ref={canvasRef} />
       <HUD key={runConfig.id} gameRef={gameRef} paused={paused || runEnd !== null} />
-      {paused && !runEnd && (
-        <PauseMenu seed={runConfig.seed} onResume={() => setPaused(false)} onNewRun={newRun} />
+      {pauseView && !runEnd && (
+        <PauseMenu
+          seed={runConfig.seed}
+          initial={pauseView.initial}
+          map={pauseView.map}
+          onResume={() => setPauseView(null)}
+          onNewRun={newRun}
+        />
       )}
       {runEnd && (
         <RunOverlay

@@ -29,6 +29,7 @@ Within the same game version, each code reproduces every floor's layout, cash, s
 - Two weapons, driven by JSON configs: an automatic Assault Rifle (30-round magazine, 120 in reserve) and a semi-automatic Pistol (17-round magazine, 51 in reserve). Aiming down sights slows movement and tightens the pose. Reloads eject a magazine. Shots produce recoil, casings, and debris.
 - A single **E** prompt identifies the nearest usable door handle, cash, ammo, medkit, or exit. It previews the amount you will gain. Intact glass blocks your reach. Cash and medkits ride on low cabinets when you push them.
 - The HUD shows loaded rounds and reserves separately for both weapons. The active panel shows fire mode, when to reload, and when to switch to your backup. Its border tracks magazine fill. Health turns red at 35 HP.
+- **M** pauses play and opens the tactical map. Each square is one tile. The white arrow shows your position and facing, and the green diamond marks extraction. The plan fills in as you explore. It marks original doorways and windows without tracking guards or changes to doors.
 - Press Escape to pause. Switching tabs or leaving the window also freezes the action and audio. Choose Resume, press Escape, or click outside the menu to continue. New Run asks for confirmation before replacing the facility and resetting your progress.
 - Dev mode draws a grid, an accuracy cone, and cabinet names when enabled.
 
@@ -116,6 +117,7 @@ Publishing needs a `SITE_DEPLOY_KEY` Actions secret in this repository: the priv
 | R | Reload |
 | 1 / 2 / mouse wheel | Assault Rifle / Pistol / switch weapons. Switching cancels a reload |
 | E | Use the displayed action. Open or close doors, collect cash or ammo, heal, or extract at the green EXIT marker |
+| M | Open or close the tactical map. Also available from the pause menu |
 | H | Toggle dev mode |
 | Escape | Pause or resume. From Controls or New Run, return to the pause menu |
 

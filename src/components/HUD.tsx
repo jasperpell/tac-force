@@ -175,7 +175,7 @@ export function HUD({ gameRef, paused }: { gameRef: React.RefObject<Game | null>
           <div className="mission-task">
             {stats.cashTotal === 0 ? 'Reach the exit' : money > 0 ? 'Extract to bank your cash' : 'Collect cash and extract'}
           </div>
-          <div className="mission-help"><kbd>Esc</kbd> Pause &amp; controls</div>
+          <div className="mission-help"><span><kbd>M</kbd> Map</span> <span><kbd>Esc</kbd> Pause</span></div>
         </div>
 
         <div className="exit-bearing">

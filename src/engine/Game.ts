@@ -363,7 +363,7 @@ export class Game {
       py >= z.y - margin && py <= z.y + z.h + margin;
   }
 
-  private updateNavigation() {
+  getNavigation(): Navigation {
     const { pos } = this.player;
     const { spawnRoom, tileSize } = this.map;
     const dx = this.extractionZone.center.x - pos.x;
@@ -374,11 +374,17 @@ export class Game {
     const bearing = atExit ? 0 : (Math.round(Math.atan2(dx, -dy) * 180 / Math.PI) + 360) % 360;
     const inSpawn = pos.x >= spawnRoom.x * tileSize && pos.x < (spawnRoom.x + spawnRoom.w) * tileSize &&
       pos.y >= spawnRoom.y * tileSize && pos.y < (spawnRoom.y + spawnRoom.h) * tileSize;
+    return { bearing, tiles, atExit, inSpawn };
+  }
+
+  private updateNavigation() {
+    const next = this.getNavigation();
+    const { bearing, tiles, atExit, inSpawn } = next;
     const last = this.navigation;
     if (last && last.bearing === bearing && last.tiles === tiles &&
         last.atExit === atExit && last.inSpawn === inSpawn) return;
 
-    this.navigation = { bearing, tiles, atExit, inSpawn };
+    this.navigation = next;
     eventBus.emit('game:navigationChanged', this.navigation);
   }
 

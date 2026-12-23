@@ -57,6 +57,7 @@ export class Map {
   public rooms: Room[] = [];
   public playBounds: PlayBounds;
 
+  readonly floorPlan: readonly LineSegment[];
   private allSegments: LineSegment[] = [];
   private segmentsDirty: boolean = true;
   private cachedSegments: LineSegment[] | null = null;
@@ -81,6 +82,10 @@ export class Map {
     this.spawnRoom = data.spawnRoom;
     this.spawnEdge = data.spawnEdge;
     this.playBounds = data.playBounds;
+    // The map shows original doorways, never a guard opening a door out of sight.
+    this.floorPlan = data.segments.map(({ p1, p2, isDoor, isWindow }) => ({
+      p1: p1.clone(), p2: p2.clone(), isDoor, isWindow,
+    }));
     this.allSegments = data.segments;
     this.smallCabinetsData = data.smallCabinets || [];
     this.largeCabinetsData = data.largeCabinets || [];
