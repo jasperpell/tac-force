@@ -1,0 +1,131 @@
+.pause-menu {
+  position: fixed;
+  inset: 0;
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 1.5rem;
+  border: 0;
+  color: #f5f6f7;
+  background: rgb(5 9 13 / 44%);
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+  user-select: none;
+}
+
+.pause-menu::backdrop {
+  background: transparent;
+}
+
+.pause-menu[open] {
+  display: flex;
+}
+
+.pause-panel {
+  width: min(20rem, 100%);
+  margin: auto;
+  text-align: center;
+}
+
+.pause-brand {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.3em;
+  text-transform: uppercase;
+  color: #ccc;
+}
+
+.pause-brand::before,
+.pause-brand::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: currentColor;
+  opacity: 0.55;
+}
+
+.pause-panel h1 {
+  margin: 0.875rem 0 0;
+  font-size: clamp(1.75rem, 9vw, 3.25rem);
+  line-height: 1.15;
+  letter-spacing: 0.09em;
+  padding-left: 0.09em;
+  text-transform: uppercase;
+}
+
+#pause-warning {
+  margin: 0.875rem 0 0;
+  font-size: 0.875rem;
+  color: #e2e6ea;
+}
+
+.pause-actions {
+  display: grid;
+  gap: 0.75rem;
+  margin-top: 2rem;
+}
+
+.pause-actions button {
+  display: flex;
+  align-items: center;
+  gap: 0.875rem;
+  min-height: 3.5rem;
+  padding: 0.75rem 1.125rem;
+  border: 1px solid rgb(255 255 255 / 45%);
+  border-radius: 0;
+  outline: none;
+  -webkit-tap-highlight-color: transparent;
+  background: rgb(9 13 18 / 75%);
+  color: inherit;
+  font: inherit;
+  font-weight: 700;
+  font-size: 0.9375rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: background-color 100ms, border-color 100ms;
+}
+
+.pause-actions svg {
+  width: 1.125rem;
+  height: 1.125rem;
+}
+
+.pause-actions kbd {
+  margin-left: auto;
+  padding: 0.1rem 0.35rem;
+  font: inherit;
+  font-size: 0.6875rem;
+  letter-spacing: 0.04em;
+  border: 1px solid;
+  opacity: 0.65;
+}
+
+.pause-actions button:hover {
+  background: #29323a;
+  border-color: currentColor;
+}
+
+.pause-actions .pause-back {
+  background: #eee;
+  color: #111;
+}
+
+.pause-actions .pause-back:hover {
+  background: #fff;
+  border-color: #fff;
+}
+
+.pause-actions .pause-destructive {
+  color: #ffb5a9;
+}
+
+.pause-actions .pause-destructive:hover {
+  background: #501f1b;
+}

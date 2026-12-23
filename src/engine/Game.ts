@@ -64,6 +64,7 @@ export class Game {
 
   private unbindListeners: Array<() => void> = [];
   private startGeneration = 0;
+  private simulationTime = 0;
   private wasMouseDown = false;
 
   constructor(canvas: HTMLCanvasElement) {
@@ -242,6 +243,7 @@ export class Game {
 
   start() {
     this.inputManager.init(this.canvas);
+    soundSystem.resume();
     const generation = ++this.startGeneration;
     void this.weaponsReady.then(() => {
       if (generation !== this.startGeneration) return;
@@ -249,10 +251,18 @@ export class Game {
     });
   }
 
-  stop() {
+  pause() {
+    // Invalidate a pending start even if the weapon sprites are still loading.
     this.startGeneration++;
     this.gameLoop.stop();
     this.inputManager.destroy();
+    this.wasMouseDown = false;
+    soundSystem.suspend();
+  }
+
+  stop() {
+    this.pause();
+    soundSystem.dispose();
     this.unbindListeners.forEach(unbind => unbind());
     this.unbindListeners = [];
   }
@@ -798,7 +808,8 @@ export class Game {
       this.getEnvironmentSegments()
     );
 
-    const time = performance.now() / 1000;
+    this.simulationTime += dt;
+    const time = this.simulationTime;
 
     const mouseDown = this.inputManager.input.isMouseDown;
     const weaponStats = weaponRegistry.get(this.player.equippedWeaponId).config.stats;

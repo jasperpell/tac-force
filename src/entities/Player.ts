@@ -33,7 +33,7 @@ export class Player {
   maxAmmo: number = 30;
   reserveAmmo: number = 120;
   isReloading: boolean = false;
-  lastShotTime: number = 0;
+  lastShotTime = -Infinity;
   fireRate: number = 0.1;
   reloadTimer: number = 0;
   reloadDuration: number = 2.0;

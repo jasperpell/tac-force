@@ -56,9 +56,17 @@ export class SoundSystem {
   }
 
   resume() {
-    if (this.ctx?.state === 'suspended') {
-      this.ctx.resume();
-    }
+    void this.ctx?.resume();
+  }
+
+  suspend() {
+    void this.ctx?.suspend();
+  }
+
+  dispose() {
+    void this.ctx?.close();
+    this.ctx = null;
+    this.noiseBuffer = null;
   }
 
   private createNoiseBuffer() {

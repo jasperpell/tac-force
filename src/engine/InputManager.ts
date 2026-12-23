@@ -65,12 +65,15 @@ export class InputManager {
     window.removeEventListener('blur', this.boundBlur);
     window.removeEventListener('contextmenu', this.boundContextMenu);
     this.canvas = null;
+    this.handleBlur();
   }
 
   private handleKeyDown(e: KeyboardEvent) {
     if (!e.ctrlKey && !e.metaKey && !e.altKey && !e.key.startsWith('F')) {
       e.preventDefault();
     }
+    // A key held across a pause must be released before it can act again.
+    if (e.repeat) return;
     const k = e.key.toLowerCase();
     if (k === 'w') this.input.w = true;
     if (k === 's') this.input.s = true;
@@ -128,6 +131,7 @@ export class InputManager {
   }
 
   private handleBlur() {
+    this.input.w = this.input.a = this.input.s = this.input.d = false;
     this.input.isMouseDown = false;
     this.input.rightClick = false;
   }

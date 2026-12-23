@@ -117,7 +117,7 @@ export class Enemy {
 
   private gunshotAlertTimer: number = 0;
 
-  lastShotTime: number = 0;
+  lastShotTime = -Infinity;
 
   ammo: number = 30;
   maxAmmo: number = 30;

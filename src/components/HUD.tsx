@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Game } from '../engine/Game';
 import { eventBus } from '../engine/EventBus';
 import { soundSystem } from '../engine/SoundSystem';
@@ -8,7 +8,8 @@ import assaultRifleConfig from '../assets/3d-models/assault_rifle/assault_rifle.
 import pistolConfig from '../assets/3d-models/pistol/pistol.json';
 import { DollarSign } from 'lucide-react';
 
-export function HUD({ gameRef }: { gameRef: React.MutableRefObject<Game | null> }) {
+export function HUD({ gameRef, paused }: { gameRef: React.RefObject<Game | null>; paused: boolean }) {
+  const hudRef = useRef<HTMLDivElement>(null);
   const [ammo, setAmmo] = useState(30);
   const [maxAmmo, setMaxAmmo] = useState(30);
   const [reserve, setReserve] = useState(120);
@@ -22,27 +23,30 @@ export function HUD({ gameRef }: { gameRef: React.MutableRefObject<Game | null> 
   const [maxHealth, setMaxHealth] = useState(100);
   const [money, setMoney] = useState(0);
 
-  const syncWeaponAmmoFromGame = () => {
-    const player = gameRef.current?.player;
-    if (!player) return;
-    const assaultRifle = player.getWeaponAmmo('assault_rifle');
-    const pistol = player.getWeaponAmmo('pistol');
-    setAmmo(assaultRifle.ammo);
-    setMaxAmmo(assaultRifle.maxAmmo);
-    setReserve(assaultRifle.reserve);
-    setPistolAmmo(pistol.ammo);
-    setPistolMaxAmmo(pistol.maxAmmo);
-    setPistolReserve(pistol.reserve);
-    setActiveWeapon(player.activeWeaponSlot);
-  };
+  // The reload bar and weapon transitions run independently of the game loop.
+  useLayoutEffect(() => {
+    if (!paused || !hudRef.current) return;
+    const animations = hudRef.current.getAnimations({ subtree: true });
+    animations.forEach(animation => animation.pause());
+    return () => animations.forEach(animation => animation.play());
+  }, [paused]);
 
-  // Sync initial state if game instance is ready
   useEffect(() => {
+    const syncWeaponAmmoFromGame = () => {
+      const player = gameRef.current?.player;
+      if (!player) return;
+      const assaultRifle = player.getWeaponAmmo('assault_rifle');
+      const pistol = player.getWeaponAmmo('pistol');
+      setAmmo(assaultRifle.ammo);
+      setMaxAmmo(assaultRifle.maxAmmo);
+      setReserve(assaultRifle.reserve);
+      setPistolAmmo(pistol.ammo);
+      setPistolMaxAmmo(pistol.maxAmmo);
+      setPistolReserve(pistol.reserve);
+      setActiveWeapon(player.activeWeaponSlot);
+    };
     syncWeaponAmmoFromGame();
-  }, [gameRef]);
 
-  // Event-driven reactive updates via EventBus (no setInterval polling!)
-  useEffect(() => {
     const unbindAmmo = eventBus.on('weapon:ammoChanged', (data) => {
       syncWeaponAmmoFromGame();
       setIsReloading(data.isReloading);
@@ -170,7 +174,7 @@ export function HUD({ gameRef }: { gameRef: React.MutableRefObject<Game | null> 
   };
 
   return (
-    <div className="hud-container">
+    <div ref={hudRef} className="hud-container">
       <div className="hud-top-left">
         <div className="controls">
           <span>WASD</span>
@@ -183,6 +187,8 @@ export function HUD({ gameRef }: { gameRef: React.MutableRefObject<Game | null> 
           <span>Reload</span>
           <span>H</span>
           <span>Dev Mode</span>
+          <span>Esc</span>
+          <span>Pause</span>
         </div>
       </div>
 
