@@ -15,6 +15,12 @@ You can extract without clearing the building. A successful extraction lets you 
 
 Both apply to the same loot. Taking all $800 on a floor without being spotted deposits $1,200. Open **Escape** to check each bonus. The HUD and the exit prompt show your projected deposit, including bonuses. Leaving empty-handed pays nothing. Dying forfeits the current floor's loot and bonuses, and leaves earlier deposits intact.
 
+### Avoiding detection
+
+Watch the indicator beside the floor number. **In sight** means a guard can currently see you. The amber bar shows how close the most suspicious observer is to confirming your position. Get behind solid cover before it fills. Glass lets guards see through it. Sound can raise suspicion, but hearing you alone never triggers the bar.
+
+**Spotted** means a guard has confirmed your position. After you break line of sight the indicator shows how many sightings you have had on that floor. A partial bar leaves the undetected bonus intact if no guard has spotted you. You can still earn the all-cash bonus after being spotted.
+
 ### Reviewing a run
 
 Choose **Run report** after extraction or death to see a breakdown by floor. The totals include all active play time, kills, sightings and shots. Accuracy is the number of hits divided by all shots fired during the run. Only successful deposits contribute to the bank and bonuses.

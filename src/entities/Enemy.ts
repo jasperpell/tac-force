@@ -101,6 +101,14 @@ export class Enemy {
   awarenessState: AwarenessState = 'idle';
 
   suspicionMeter: number = 0;
+  private hasVisualContact = false;
+
+  /** A full suspicion meter from hearing alone never counts as a sighting. */
+  get exposurePercent(): number {
+    if (this.isDead || !this.hasVisualContact) return 0;
+    if (this.awarenessState === 'engaged') return 100;
+    return Math.max(1, Math.min(99, Math.floor(this.suspicionMeter * 100)));
+  }
 
   investigateTarget: Vector2 | null = null;
 
@@ -779,6 +787,7 @@ export class Enemy {
 
 
     const canSeePlayer = !player.isDead && isPointInFOV(this, player.pos, walls, largeCabinets, this.playerAngle);
+    this.hasVisualContact = canSeePlayer;
     this.updateAwareness(dt, player, canSeePlayer);
     this.updateReload(dt);
 

@@ -723,6 +723,61 @@ describe('Sound warnings', () => {
   });
 });
 
+describe('Sight warnings', () => {
+  const cover = { p1: new Vector2(155, 10), p2: new Vector2(155, 210) };
+  const guard = (y: number) => new Enemy(220, y, undefined, 'assault_rifle', () => 0.5);
+
+  it('shows the strongest current observer and clears as soon as solid cover intervenes', () => {
+    const a = guard(80);
+    const b = guard(140);
+    game.enemies = [a, b];
+    a.suspicionMeter = 0.25;
+    b.suspicionMeter = 0.8;
+    const changes: number[] = [];
+    const off = eventBus.on('game:exposureChanged', value => changes.push(value));
+    try {
+      game.walls = [{ ...cover, isWindow: true }];
+      game.update(1 / 60);
+      expect(changes).toEqual([80]);
+      b.isDead = true;
+      game.update(1 / 60);
+      expect(changes).toEqual([80, 26]);
+      game.walls = [cover];
+      for (let i = 0; i < 6; i++) game.update(1 / 60);
+      expect(changes).toEqual([80, 26, 0]);
+      expect(a.suspicionMeter).toBeGreaterThan(0);
+    } finally {
+      off();
+    }
+  });
+
+  it('distinguishes noise, confirmation and pursuing a last known position', () => {
+    const observer = guard(100);
+    game.enemies = [observer];
+    game.walls = [cover];
+    observer.alertToGunshot(game.player.pos, 1);
+    const changes: number[] = [];
+    const off = eventBus.on('game:exposureChanged', value => changes.push(value));
+    try {
+      game.update(1 / 60);
+      expect(observer.suspicionMeter).toBe(1);
+      expect(changes).toEqual([]);
+      game.walls = [];
+      game.update(1 / 60);
+      expect(changes).toEqual([100]);
+      game.walls = [cover];
+      game.update(1 / 60);
+      expect(observer.awarenessState).toBe('engaged');
+      expect(changes).toEqual([100, 0]);
+      game.walls = [];
+      game.update(1 / 60);
+      expect(changes).toEqual([100, 0, 100]);
+    } finally {
+      off();
+    }
+  });
+});
+
 describe('Stealth scoring', () => {
   it('reports the first confirmed sighting on extraction, with no points for noise alone', async () => {
     game.stop();

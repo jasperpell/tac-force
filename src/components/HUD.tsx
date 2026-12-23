@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { DECOYS_PER_FLOOR } from '../entities/NoiseDecoy';
 import type { Game } from '../engine/Game';
 import { WeaponPanel } from './WeaponPanel';
+import { StealthStatus } from './StealthStatus';
 import { eventBus } from '../engine/EventBus';
 import type { Bearing, Navigation, RunStats } from '../engine/EventBus';
 import { extractionPayout } from '../engine/Payout';
@@ -206,7 +207,10 @@ export function HUD({ gameRef, paused, hasSavedRun }: HUDProps) {
     <div ref={hudRef} className={`hud-container${decoys.aiming ? ' aiming-decoy' : ''}`}>
       <div className="mission-strip">
         <div className="mission-goal">
-          <div className="floor-name">Floor {String(stats.floor).padStart(2, '0')}</div>
+          <div className="floor-heading">
+            <div className="floor-name">Floor {String(stats.floor).padStart(2, '0')}</div>
+            <StealthStatus sightings={stats.timesSpotted} />
+          </div>
           <div className="mission-task">
             {stats.cashTotal === 0 ? 'Reach the exit' : stats.cashCollected > 0 ? `Extract for $${payout.total.toLocaleString()}` : 'Collect cash and extract'}
           </div>

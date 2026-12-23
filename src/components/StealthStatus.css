@@ -1,0 +1,49 @@
+.floor-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.875rem;
+}
+
+.stealth-status {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  box-sizing: border-box;
+  min-width: 6.25rem;
+  min-height: 1.25rem;
+  color: #9ddfc1;
+  font-size: 0.75rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.stealth-status.seen {
+  color: #bdcbd1;
+}
+
+.stealth-status.exposed,
+.stealth-status.spotted {
+  color: #ffd087;
+  padding-inline: 0.375rem;
+  background: rgb(11 14 18 / 85%);
+}
+
+.stealth-status.spotted {
+  color: #ff968d;
+}
+
+.exposure-track {
+  position: absolute;
+  inset: auto 0 -1px;
+  height: 3px;
+  background: rgb(255 255 255 / 20%);
+}
+
+.exposure-track span {
+  display: block;
+  height: 100%;
+  background: currentColor;
+  transform-origin: left;
+}

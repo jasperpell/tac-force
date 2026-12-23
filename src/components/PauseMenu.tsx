@@ -65,7 +65,7 @@ function Controls() {
         <dt>H</dt><dd>Toggle debug overlays</dd>
         <dt>Esc</dt><dd>Pause, go back, or resume</dd>
       </dl>
-      <p>Extract with cash for a 25% bonus if no guard spotted you. Collect all the cash for another 25%.</p>
+      <p>When <strong>In sight</strong> appears, break line of sight before the bar fills. <strong>Spotted</strong> costs the 25% undetected bonus. Taking all the cash still earns 25%.</p>
       <p>Dropped guns supply two magazines. Red crosses restore health. Footsteps, doors and shots can draw guards.</p>
     </div>
   );

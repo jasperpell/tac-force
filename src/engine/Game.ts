@@ -117,6 +117,7 @@ export class Game {
   private startGeneration = 0;
   private deployed = false;
   private simulationTime = 0;
+  private exposure = 0;
   private navigation: Navigation | null = null;
   waypoint: Vector2 | null = null;
   private deathDelayTimer = 0;
@@ -1188,6 +1189,9 @@ export class Game {
 
     const allCabinets = [...this.smallCabinets, ...this.largeCabinets];
 
+    // Warn about the guard closest to confirming a sighting. No location,
+    // identity or count of unseen observers crosses into the HUD.
+    let exposure = 0;
     for (const enemy of this.enemies) {
       enemy.update(
         dt,
@@ -1200,11 +1204,18 @@ export class Game {
         allCabinets
       );
 
+      exposure = Math.max(exposure, enemy.exposurePercent);
       if (enemy.isDead && !enemy.hasDroppedGun) {
         enemy.hasDroppedGun = true;
         this.spawnBloodAround(enemy.pos, enemy.radius, 1.4);
         this.gunDrops.push(new GunDrop(enemy.pos.clone(), weaponRegistry.get(enemy.equippedWeaponId)));
       }
+    }
+
+    if (this.player.isDead) exposure = 0;
+    if (exposure !== this.exposure) {
+      this.exposure = exposure;
+      eventBus.emit('game:exposureChanged', exposure);
     }
 
     const { itemReached, bodyReached } = this.player.updatePickupAnimation(dt);
