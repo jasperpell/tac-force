@@ -21,6 +21,7 @@ You spawn at the edge of a new building every run, with an automatic Assault Rif
 - Two weapons, driven by JSON configs: an automatic Assault Rifle (30-round magazine, 120 in reserve) and a semi-automatic Pistol (17-round magazine, 51 in reserve). Aiming down sights slows movement and tightens the pose. Reloads eject a magazine. Shots produce recoil, casings, and debris.
 - Doors, cash, and dropped guns are used with the same interact key. The off hand reaches for a door handle or a stack of bills, and cash can ride on a cabinet if that cabinet is pushed.
 - A React HUD for health, cash, and both weapons. Ammo, health, and money update from game events rather than a polling timer.
+- Press Escape to freeze the action and audio while the pause menu fades in over the blurred game. Choose Resume or click outside the menu to continue. New Run asks for confirmation before replacing the facility and resetting your progress.
 - Dev mode draws a grid, an accuracy cone, and cabinet names when enabled.
 
 ## Tech stack
@@ -32,19 +33,20 @@ You spawn at the edge of a new building every run, with an automatic Assault Rif
 | Custom engine under `src/engine` | Fixed-timestep loop, input, events, raycast vision, map generation, synthesized audio |
 | Three.js, `canvas`, and headless GL | Dev-only. `npm run bake-weapons` rasterizes glTF models into the PNG sprites the game actually draws |
 | Oxlint | Linting |
-| Lucide | The cash icon in the HUD |
+| Lucide | HUD and pause menu icons |
 | JetBrains Mono | HUD font, loaded from Google Fonts at runtime |
 
 Runtime dependencies are React, React DOM, and Lucide. The 3D toolchain is not loaded during play.
 
 ## Architecture
 
-`src/main.tsx` mounts `App`, which sizes a full-window `<canvas>` and constructs a `Game`. The React tree after that is only the HUD.
+`src/main.tsx` mounts `App`, which sizes a full-window `<canvas>` and constructs a `Game` for each run. React manages the HUD and pause menu.
 
 ```
 src/
-  App.tsx                 canvas + HUD mount
+  App.tsx                 canvas and run lifecycle
   components/HUD.tsx      health, cash, weapon panels
+  components/PauseMenu.tsx pause menu and new run confirmation
   engine/
     Game.ts               simulation: spawning, combat, pickups, camera
     GameLoop.ts           fixed 60 Hz update, separate render
@@ -106,6 +108,7 @@ Publishing needs a `SITE_DEPLOY_KEY` Actions secret in this repository: the priv
 | 1 / 2 | Assault Rifle / Pistol |
 | E | Open a door, pick up cash, or pick up a dropped gun, when the handle or item is in reach and in view |
 | H | Toggle dev mode |
+| Escape | Pause or resume. In the New Run prompt, return to the pause menu. |
 
 Dev mode is off by default. Press H to toggle the debug overlays. The control list in the top-left does not mention E or the weapon number keys. Those still work.
 

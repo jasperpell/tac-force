@@ -31,6 +31,11 @@ export class InputManager {
   private boundMouseUp: (e: MouseEvent) => void;
   private boundBlur: () => void;
   private boundContextMenu: (e: MouseEvent) => void;
+  private boundWheel: (e: WheelEvent) => void;
+  private unbindWeaponSwitch: (() => void) | null = null;
+  private activeWeaponSlot: 1 | 2 = 1;
+  private lastWheelSwitchTime = 0;
+  private static readonly WHEEL_SWITCH_COOLDOWN_MS = 120;
 
   constructor() {
     this.boundKeyDown = this.handleKeyDown.bind(this);
@@ -40,6 +45,7 @@ export class InputManager {
     this.boundMouseUp = this.handleMouseUp.bind(this);
     this.boundBlur = this.handleBlur.bind(this);
     this.boundContextMenu = this.handleContextMenu.bind(this);
+    this.boundWheel = this.handleWheel.bind(this);
   }
 
   init(canvas: HTMLCanvasElement) {
@@ -48,10 +54,16 @@ export class InputManager {
     window.addEventListener('keydown', this.boundKeyDown);
     window.addEventListener('keyup', this.boundKeyUp);
     canvas.addEventListener('mousemove', this.boundMouseMove);
-    window.addEventListener('mousedown', this.boundMouseDown);
+    canvas.addEventListener('mousedown', this.boundMouseDown);
+    canvas.addEventListener('wheel', this.boundWheel, { passive: true });
     window.addEventListener('mouseup', this.boundMouseUp);
     window.addEventListener('blur', this.boundBlur);
     window.addEventListener('contextmenu', this.boundContextMenu);
+
+    this.unbindWeaponSwitch?.();
+    this.unbindWeaponSwitch = eventBus.on('weapon:switched', (data) => {
+      this.activeWeaponSlot = data.activeWeapon;
+    });
   }
 
   destroy() {
@@ -59,18 +71,33 @@ export class InputManager {
     window.removeEventListener('keyup', this.boundKeyUp);
     if (this.canvas) {
       this.canvas.removeEventListener('mousemove', this.boundMouseMove);
+      this.canvas.removeEventListener('mousedown', this.boundMouseDown);
+      this.canvas.removeEventListener('wheel', this.boundWheel);
     }
-    window.removeEventListener('mousedown', this.boundMouseDown);
     window.removeEventListener('mouseup', this.boundMouseUp);
     window.removeEventListener('blur', this.boundBlur);
     window.removeEventListener('contextmenu', this.boundContextMenu);
+    this.unbindWeaponSwitch?.();
+    this.unbindWeaponSwitch = null;
+    this.activeWeaponSlot = 1;
+    this.lastWheelSwitchTime = 0;
     this.canvas = null;
+    this.handleBlur();
   }
 
   private handleKeyDown(e: KeyboardEvent) {
-    if (!e.ctrlKey && !e.metaKey && !e.altKey && !e.key.startsWith('F')) {
+    if (
+      !e.ctrlKey &&
+      !e.metaKey &&
+      !e.altKey &&
+      !e.key.startsWith('F') &&
+      e.key !== 'Tab' &&
+      e.key !== 'Escape'
+    ) {
       e.preventDefault();
     }
+    // A key held across a pause must be released before it can act again.
+    if (e.repeat) return;
     const k = e.key.toLowerCase();
     if (k === 'w') this.input.w = true;
     if (k === 's') this.input.s = true;
@@ -87,7 +114,7 @@ export class InputManager {
       eventBus.emit('game:interact', { position: this.mousePos });
     }
     if (k === 'r') {
-      eventBus.emit('weapon:reloaded', { ammo: 0, reserveAmmo: 0 }); // Signal reload action requested
+      eventBus.emit('weapon:reloadRequested', {});
     }
     if (k === 'h') {
       eventBus.emit('game:toggleDevMode', {});
@@ -95,7 +122,14 @@ export class InputManager {
   }
 
   private handleKeyUp(e: KeyboardEvent) {
-    if (!e.ctrlKey && !e.metaKey && !e.altKey && !e.key.startsWith('F')) {
+    if (
+      !e.ctrlKey &&
+      !e.metaKey &&
+      !e.altKey &&
+      !e.key.startsWith('F') &&
+      e.key !== 'Tab' &&
+      e.key !== 'Escape'
+    ) {
       e.preventDefault();
     }
     const k = e.key.toLowerCase();
@@ -128,12 +162,22 @@ export class InputManager {
   }
 
   private handleBlur() {
+    this.input.w = this.input.a = this.input.s = this.input.d = false;
     this.input.isMouseDown = false;
     this.input.rightClick = false;
   }
 
   private handleContextMenu(e: MouseEvent) {
     e.preventDefault();
+  }
+
+  private handleWheel(e: WheelEvent) {
+    if (!(Math.abs(e.deltaY) > 0)) return;
+    const now = performance.now();
+    if (now - this.lastWheelSwitchTime < InputManager.WHEEL_SWITCH_COOLDOWN_MS) return;
+    this.lastWheelSwitchTime = now;
+    const nextWeapon: 1 | 2 = this.activeWeaponSlot === 1 ? 2 : 1;
+    eventBus.emit('weapon:switched', { activeWeapon: nextWeapon });
   }
 
   updateWorldMousePos(cameraPos: Vector2, cameraZoom: number, canvasWidth: number, canvasHeight: number) {

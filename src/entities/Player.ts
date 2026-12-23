@@ -18,6 +18,7 @@ export class Player {
   // Health
   health: number = 100;
   maxHealth: number = 100;
+  isDead: boolean = false;
 
   // Money
   money: number = 0;
@@ -33,7 +34,7 @@ export class Player {
   maxAmmo: number = 30;
   reserveAmmo: number = 120;
   isReloading: boolean = false;
-  lastShotTime: number = 0;
+  lastShotTime = -Infinity;
   fireRate: number = 0.1;
   reloadTimer: number = 0;
   reloadDuration: number = 2.0;
@@ -141,7 +142,7 @@ export class Player {
   }
 
   switchWeapon(slot: 1 | 2): void {
-    if (slot === this.activeWeaponSlot) return;
+    if (this.isDead || slot === this.activeWeaponSlot) return;
     if (this.isReloading) {
       this.isReloading = false;
       this.reloadTimer = 0;
@@ -167,6 +168,7 @@ export class Player {
     map: Map,
     gunCollisionWalls: LineSegment[] = walls
   ) {
+    if (this.isDead) return;
     this.accuracyPenalty = Math.max(0, this.accuracyPenalty - (Math.PI / 2) * dt); // Recover 90 degrees per second
     const wasADS = this.isADS;
     this.isADS = input.rightClick;
@@ -230,8 +232,10 @@ export class Player {
     // Wall collision
     for (const wall of walls) {
       const ab = wall.p2.sub(wall.p1);
+      const abMagSq = ab.magSq();
+      if (abMagSq === 0) continue;
       const p_a = this.pos.sub(wall.p1);
-      let t = p_a.dot(ab) / ab.magSq();
+      let t = p_a.dot(ab) / abMagSq;
       t = Math.max(0, Math.min(1, t));
       const closestPoint = wall.p1.add(ab.mul(t));
 
@@ -345,7 +349,7 @@ export class Player {
   }
 
   shoot(time: number, currentAccuracyAngle: number): boolean {
-    if (this.isReloading) return false;
+    if (this.isDead || this.isReloading) return false;
     if (time - this.lastShotTime < this.fireRate) return false;
 
     const weapon = weaponRegistry.get(this.equippedWeaponId);
@@ -383,13 +387,15 @@ export class Player {
     }
   }
 
-  pickupDroppedAssaultRifle(): void {
-    if (this.hasAssaultRifle) {
-      this.reserveAmmo += 60;
-    } else {
+  pickupDroppedWeapon(id: WeaponId, reserveAmount: number): void {
+    if (id === 'assault_rifle') {
       this.hasAssaultRifle = true;
-      this.ammo = this.maxAmmo;
-      this.reserveAmmo = 60;
+    }
+
+    if (id === this.equippedWeaponId) {
+      this.reserveAmmo += reserveAmount;
+    } else {
+      this.weaponStates[id].reserve += reserveAmount;
     }
 
     eventBus.emit('weapon:ammoChanged', {
@@ -401,8 +407,12 @@ export class Player {
     });
   }
 
+  pickupDroppedAssaultRifle(): void {
+    this.pickupDroppedWeapon('assault_rifle', 60);
+  }
+
   reload(): boolean {
-    if (this.isReloading || this.ammo === this.maxAmmo || this.reserveAmmo <= 0) return false;
+    if (this.isDead || this.isReloading || this.ammo === this.maxAmmo || this.reserveAmmo <= 0) return false;
 
     this.isReloading = true;
     this.reloadTimer = this.reloadDuration;
@@ -622,16 +632,37 @@ export class Player {
     }
   }
 
-  takeDamage(amount: number) {
+  heal(amount: number): boolean {
+    if (this.isDead || amount <= 0 || this.health >= this.maxHealth) return false;
+    this.health = Math.min(this.maxHealth, this.health + amount);
+    eventBus.emit('player:healthChanged', {
+      health: this.health,
+      maxHealth: this.maxHealth,
+    });
+    return true;
+  }
+
+  takeDamage(amount: number, sourcePos?: Vector2) {
+    if (this.isDead || amount <= 0) return;
     this.health = Math.max(0, this.health - amount);
     eventBus.emit('player:damaged', {
       health: this.health,
       maxHealth: this.maxHealth,
       amount,
+      sourcePos,
     });
     eventBus.emit('player:healthChanged', {
       health: this.health,
       maxHealth: this.maxHealth,
     });
+
+    if (this.health <= 0) {
+      this.isDead = true;
+      this.isReloading = false;
+      this.reloadTimer = 0;
+      this.pickupAnim = null;
+      this.doorAnim = null;
+      eventBus.emit('player:died', {});
+    }
   }
 }

@@ -173,14 +173,13 @@ export class Raycaster {
     const s_dx = segment.p2.x - segment.p1.x;
     const s_dy = segment.p2.y - segment.p1.y;
 
-    // Are they parallel?
-    const r_mag = Math.sqrt(r_dx * r_dx + r_dy * r_dy);
-    if (r_dx / r_mag === s_dx / Math.sqrt(s_dx * s_dx + s_dy * s_dy) && r_dy / r_mag === s_dy / Math.sqrt(s_dx * s_dx + s_dy * s_dy)) {
-      return null;
-    }
+    // Guard degenerate zero-length ray or segment
+    const r_magSq = r_dx * r_dx + r_dy * r_dy;
+    const s_magSq = s_dx * s_dx + s_dy * s_dy;
+    if (r_magSq === 0 || s_magSq === 0) return null;
 
     const T2 = r_dx * s_dy - r_dy * s_dx;
-    if (T2 === 0) return null;
+    if (Math.abs(T2) < 1e-9) return null;
 
     const T1 = (s_px - r_px) * s_dy - (s_py - r_py) * s_dx;
     const U1 = (s_px - r_px) * r_dy - (s_py - r_py) * r_dx;
@@ -201,21 +200,84 @@ export class Raycaster {
     return null;
   }
 
-  // Get visibility polygon vertices
-  static getVisibilityPolygon(origin: Vector2, segments: LineSegment[]): Vector2[] {
-    const points: Vector2[] = [];
-    
-    // Collect all unique points from segments
+  /** Keep segments whose AABB intersects [origin.x - radius, origin.x + radius] x [origin.y - radius, origin.y + radius]. */
+  static cullSegmentsToRadius(
+    segments: LineSegment[],
+    origin: Vector2,
+    radius: number
+  ): LineSegment[] {
+    if (radius < 0) return [];
+    const minX = origin.x - radius;
+    const maxX = origin.x + radius;
+    const minY = origin.y - radius;
+    const maxY = origin.y + radius;
+
+    const result: LineSegment[] = [];
     for (const seg of segments) {
-      points.push(seg.p1, seg.p2);
+      const segMinX = seg.p1.x < seg.p2.x ? seg.p1.x : seg.p2.x;
+      const segMaxX = seg.p1.x > seg.p2.x ? seg.p1.x : seg.p2.x;
+      if (segMaxX < minX || segMinX > maxX) continue;
+
+      const segMinY = seg.p1.y < seg.p2.y ? seg.p1.y : seg.p2.y;
+      const segMaxY = seg.p1.y > seg.p2.y ? seg.p1.y : seg.p2.y;
+      if (segMaxY < minY || segMinY > maxY) continue;
+
+      result.push(seg);
+    }
+    return result;
+  }
+
+  /** Return the 4 edge segments forming an axis-aligned rectangle. */
+  static getBoundingBoxSegments(
+    minX: number,
+    minY: number,
+    maxX: number,
+    maxY: number
+  ): LineSegment[] {
+    return [
+      { p1: new Vector2(minX, minY), p2: new Vector2(maxX, minY) },
+      { p1: new Vector2(maxX, minY), p2: new Vector2(maxX, maxY) },
+      { p1: new Vector2(maxX, maxY), p2: new Vector2(minX, maxY) },
+      { p1: new Vector2(minX, maxY), p2: new Vector2(minX, minY) }
+    ];
+  }
+
+  // Get visibility polygon vertices
+  static getVisibilityPolygon(
+    origin: Vector2,
+    segments: LineSegment[],
+    options?: {
+      maxRadius?: number;
+      bounds?: { minX: number; minY: number; maxX: number; maxY: number };
+    }
+  ): Vector2[] {
+    let activeSegments = options?.maxRadius !== undefined
+      ? Raycaster.cullSegmentsToRadius(segments, origin, options.maxRadius)
+      : segments;
+
+    if (options?.bounds) {
+      const { minX, minY, maxX, maxY } = options.bounds;
+      activeSegments = [
+        ...activeSegments,
+        ...Raycaster.getBoundingBoxSegments(minX, minY, maxX, maxY)
+      ];
     }
 
+    // Collect unique endpoints using quantized 0.1px grid keys (O(V))
+    const seenKeys = new Set<string>();
     const uniquePoints: Vector2[] = [];
-    points.forEach(p => {
-      if (!uniquePoints.some(up => Math.abs(up.x - p.x) < 0.1 && Math.abs(up.y - p.y) < 0.1)) {
-        uniquePoints.push(p);
+    for (const seg of activeSegments) {
+      const k1 = `${Math.round(seg.p1.x * 10)},${Math.round(seg.p1.y * 10)}`;
+      if (!seenKeys.has(k1)) {
+        seenKeys.add(k1);
+        uniquePoints.push(seg.p1);
       }
-    });
+      const k2 = `${Math.round(seg.p2.x * 10)},${Math.round(seg.p2.y * 10)}`;
+      if (!seenKeys.has(k2)) {
+        seenKeys.add(k2);
+        uniquePoints.push(seg.p2);
+      }
+    }
 
     const intersections: Intersection[] = [];
 
@@ -233,7 +295,7 @@ export class Raycaster {
         let closestIntersect: Intersection | null = null;
         let minT = Infinity;
 
-        for (const seg of segments) {
+        for (const seg of activeSegments) {
           const intersect = Raycaster.getIntersection(origin, dir, seg);
           if (intersect && intersect.param < minT) {
             minT = intersect.param;

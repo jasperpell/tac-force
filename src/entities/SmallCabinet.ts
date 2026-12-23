@@ -1,6 +1,6 @@
 import { Vector2 } from '../engine/Vector2';
 import type { LineSegment } from '../engine/Raycaster';
-import type { Player } from './Player';
+import type { CabinetCollider } from './LargeCabinet';
 
 export class SmallCabinet {
   pos: Vector2;
@@ -35,45 +35,51 @@ export class SmallCabinet {
     return segments;
   }
 
-  update(_dt: number, walls: LineSegment[], player: Player) {
-    const playerPos = player.pos;
-    const playerRadius = player.radius;
+  update(_dt: number, walls: LineSegment[], actor: CabinetCollider, deferWallResolve: boolean = false) {
+    const actorPos = actor.pos;
+    const actorRadius = actor.radius;
 
-    // Player pushing logic (Circle vs AABB)
-    const closestX = Math.max(this.pos.x - this.w / 2, Math.min(playerPos.x, this.pos.x + this.w / 2));
-    const closestY = Math.max(this.pos.y - this.h / 2, Math.min(playerPos.y, this.pos.y + this.h / 2));
+    // Actor pushing logic (Circle vs AABB)
+    const closestX = Math.max(this.pos.x - this.w / 2, Math.min(actorPos.x, this.pos.x + this.w / 2));
+    const closestY = Math.max(this.pos.y - this.h / 2, Math.min(actorPos.y, this.pos.y + this.h / 2));
     const closestAABBPoint = new Vector2(closestX, closestY);
 
-    const distSq = playerPos.distSq(closestAABBPoint);
-    if (distSq < playerRadius * playerRadius) {
+    const distSq = actorPos.distSq(closestAABBPoint);
+    if (distSq < actorRadius * actorRadius) {
       // 1x1 cabinet is 20x20 px (0.5x0.5 tiles), 2x1 cabinet is 40x20 or 20x40 px (1x0.5 or 0.5x1 tiles)
       const is2x1 = Math.max(this.w, this.h) > 30;
       
       // 2x1 is twice as heavy as 1x1
       const speedMult = is2x1 ? 0.3 : 0.8;
-      player.pushingCabinetSpeedMult = Math.min(player.pushingCabinetSpeedMult, speedMult);
+      actor.pushingCabinetSpeedMult = Math.min(actor.pushingCabinetSpeedMult, speedMult);
       
       const dist = Math.sqrt(distSq);
-      const overlap = playerRadius - dist;
+      const overlap = actorRadius - dist;
       
       let pushDir: Vector2;
       if (dist === 0) {
         pushDir = new Vector2(1, 0); // fallback if centers perfectly overlap
       } else {
-        pushDir = closestAABBPoint.sub(playerPos).normalize();
+        pushDir = closestAABBPoint.sub(actorPos).normalize();
       }
 
-      // Player and cabinet push each other out
+      // Actor and cabinet push each other out
       const cabinetPushRatio = is2x1 ? 0.3 : 0.7; // 2x1 resists movement more
-      const playerPushRatio = 1.0 - cabinetPushRatio;
+      const actorPushRatio = 1.0 - cabinetPushRatio;
       
       this.pos.x += pushDir.x * overlap * cabinetPushRatio;
       this.pos.y += pushDir.y * overlap * cabinetPushRatio;
       
-      playerPos.x -= pushDir.x * overlap * playerPushRatio;
-      playerPos.y -= pushDir.y * overlap * playerPushRatio;
+      actorPos.x -= pushDir.x * overlap * actorPushRatio;
+      actorPos.y -= pushDir.y * overlap * actorPushRatio;
     }
 
+    if (!deferWallResolve) {
+      this.resolveWalls(walls);
+    }
+  }
+
+  resolveWalls(walls: LineSegment[]) {
     // Cabinet vs Walls (AABB vs Axis-Aligned LineSegment)
     const thickness = 2; // match typical wall thickness buffer
     for (const wall of walls) {
@@ -115,16 +121,23 @@ export class SmallCabinet {
   }
 
   draw(ctx: CanvasRenderingContext2D, isDim: boolean = false, isDevMode: boolean = false) {
-    ctx.fillStyle = isDim ? '#78746a' : '#D3CDBB'; // cabinet color
-    ctx.fillRect(this.pos.x - this.w / 2, this.pos.y - this.h / 2, this.w, this.h);
+    const left = this.pos.x - this.w / 2;
+    const top = this.pos.y - this.h / 2;
+
+    // Very light contact shadow so low cabinets stay grounded yet unmistakably lower than tall cabinets
+    ctx.fillStyle = isDim ? 'rgba(0, 0, 0, 0.08)' : 'rgba(0, 0, 0, 0.14)';
+    ctx.fillRect(left + 0.8, top + 0.9, this.w, this.h);
+
+    ctx.fillStyle = isDim ? '#7f7b71' : '#dad4c2'; // lighter low-profile cabinet top
+    ctx.fillRect(left, top, this.w, this.h);
     
-    // Draw some cabinet details (like a handle or drawer lines)
-    ctx.strokeStyle = isDim ? '#504d46' : '#a09b8c';
-    ctx.lineWidth = 1;
-    ctx.strokeRect(this.pos.x - this.w / 2, this.pos.y - this.h / 2, this.w, this.h);
+    // Crisp thin border for low-profile feel
+    ctx.strokeStyle = isDim ? '#5a564e' : '#a7a191';
+    ctx.lineWidth = 0.85;
+    ctx.strokeRect(left, top, this.w, this.h);
     
     // Draw U-shaped handles on the FRONT edge (facing away from the wall into the room)
-    const handleColor = isDim ? '#606060' : '#d0d0d0';
+    const handleColor = isDim ? '#646058' : '#e4dfd2';
     ctx.strokeStyle = handleColor;
     ctx.lineWidth = 1;
     ctx.lineCap = 'round';

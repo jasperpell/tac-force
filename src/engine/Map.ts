@@ -53,10 +53,14 @@ export class Map {
   public height: number;
   
   public spawnRoom: Room;
+  public spawnEdge: number;
   public rooms: Room[] = [];
   public playBounds: PlayBounds;
 
   private allSegments: LineSegment[] = [];
+  private segmentsDirty: boolean = true;
+  private cachedSegments: LineSegment[] | null = null;
+  public wallsVersion: number = 0;
   public smallCabinetsData: SmallCabinetData[] = [];
   public largeCabinetsData: LargeCabinetData[] = [];
   
@@ -77,6 +81,7 @@ export class Map {
     
     this.rooms = data.rooms;
     this.spawnRoom = data.spawnRoom;
+    this.spawnEdge = data.spawnEdge;
     this.playBounds = data.playBounds;
     this.allSegments = data.segments;
     this.smallCabinetsData = data.smallCabinets || [];
@@ -97,8 +102,13 @@ export class Map {
     }
   }
 
-  /** True when a circle at (x, y) lies inside the facility interior and does not overlap walls. */
-  public isPlayablePosition(x: number, y: number, radius: number = 0): boolean {
+  /** True when a circle at (x, y) lies inside the facility interior and does not overlap walls or cabinets. */
+  public isPlayablePosition(
+    x: number,
+    y: number,
+    radius: number = 0,
+    cabinets: Array<{ pos: Vector2; w: number; h: number }> = []
+  ): boolean {
     const ts = this.tileSize;
     const pb = this.playBounds;
     const minX = pb.x * ts + radius;
@@ -113,8 +123,10 @@ export class Map {
     const pos = new Vector2(x, y);
     for (const wall of this.getSegments()) {
       const ab = wall.p2.sub(wall.p1);
+      const abMagSq = ab.magSq();
+      if (abMagSq === 0) continue;
       const p_a = pos.sub(wall.p1);
-      let t = p_a.dot(ab) / ab.magSq();
+      let t = p_a.dot(ab) / abMagSq;
       t = Math.max(0, Math.min(1, t));
       const closestPoint = wall.p1.add(ab.mul(t));
 
@@ -123,23 +135,57 @@ export class Map {
       }
     }
 
+    for (const cab of cabinets) {
+      const hw = cab.w / 2;
+      const hh = cab.h / 2;
+      const closestX = Math.max(cab.pos.x - hw, Math.min(x, cab.pos.x + hw));
+      const closestY = Math.max(cab.pos.y - hh, Math.min(y, cab.pos.y + hh));
+      const dx = x - closestX;
+      const dy = y - closestY;
+      if (dx * dx + dy * dy < radius * radius) {
+        return false;
+      }
+    }
+
     return true;
   }
 
+  private markWallsDirty(): void {
+    this.segmentsDirty = true;
+    this.wallsVersion++;
+  }
+
   public update(dt: number, playerPos: Vector2) {
+    let anyDoorAngleChanged = false;
+
     for (const id in this.doorCurrentAngles) {
       if (this.doorAngularVelocity[id] === undefined) {
         this.doorAngularVelocity[id] = 0;
       }
-      
-      let v = this.doorAngularVelocity[id];
-      let current = this.doorCurrentAngles[id];
-      
+
+      const prevV = this.doorAngularVelocity[id];
+      const prevAngle = this.doorCurrentAngles[id];
+      let v = prevV;
+      let current = prevAngle;
+
       // Friction
       v -= v * 5 * dt;
-      
+
       let newCurrent = current + v * dt;
-      
+
+      // Skip wall collision checks for stationary doors
+      if (Math.abs(v) <= 0.001 && Math.abs(newCurrent - prevAngle) <= 0.0001) {
+        if (prevV !== 0) {
+          this.doorAngularVelocity[id] = 0;
+        }
+        continue;
+      }
+
+      if (newCurrent === prevAngle) {
+        this.doorAngularVelocity[id] = v;
+        continue;
+      }
+
       const hinge = this.doorHinges[id];
       const doorSegments = this.allSegments.filter(s => (s.doorId || s.id) === id);
       
@@ -249,11 +295,22 @@ export class Map {
       
       this.doorCurrentAngles[id] = current;
       this.doorAngularVelocity[id] = v;
+      if (current !== prevAngle) {
+        anyDoorAngleChanged = true;
+      }
+    }
+
+    if (anyDoorAngleChanged) {
+      this.markWallsDirty();
     }
   }
 
   public getSegments(): LineSegment[] {
-    return this.allSegments.filter(seg => {
+    if (!this.segmentsDirty && this.cachedSegments !== null) {
+      return this.cachedSegments;
+    }
+
+    this.cachedSegments = this.allSegments.filter(seg => {
       if (!seg.id) return true;
       if (seg.isBreakable && this.breakableHealth[seg.id] !== undefined && this.breakableHealth[seg.id] <= 0) {
         return false;
@@ -287,6 +344,9 @@ export class Map {
       }
       return seg;
     });
+
+    this.segmentsDirty = false;
+    return this.cachedSegments;
   }
 
   public pushDoor(idOrDoorId: string, pushDir: Vector2, pushDist: number, closestPoint: Vector2) {
@@ -351,7 +411,11 @@ export class Map {
 
   public damageWall(id: string, damage: number) {
     if (this.breakableHealth[id] !== undefined) {
+      const prevHealth = this.breakableHealth[id];
       this.breakableHealth[id] -= damage;
+      if (prevHealth > 0 && this.breakableHealth[id] <= 0) {
+        this.markWallsDirty();
+      }
     }
   }
 
@@ -376,7 +440,9 @@ export class Map {
     if (spotIdx !== -1) {
       this.damagedSpots.splice(spotIdx, 1);
       const res = this.breakWallChunk(seg, hitPos, 2);
-      if (rootId || segId) this.doorIsBroken[rootId || segId!] = true;
+      if ((seg.isDoor || seg.isBrokenDoor) && (rootId || segId)) {
+        this.doorIsBroken[rootId || segId!] = true;
+      }
       return { punctured: true, detachedChunks: res.detachedChunks };
     } else {
       this.damagedSpots.push({
@@ -453,6 +519,9 @@ export class Map {
         }
       }
 
+      if (doorSegments.length > 0) {
+        this.markWallsDirty();
+      }
       return { detachedChunks };
     }
 
@@ -472,6 +541,7 @@ export class Map {
     if (len <= chunkSize) {
       // Too small to split, just destroy it
       detachedChunks.push({ p1: seg.p1, p2: seg.p2, isDoor: false, hasHandle: originalSeg.hasHandle });
+      this.markWallsDirty();
       return { detachedChunks };
     }
     
@@ -504,6 +574,7 @@ export class Map {
       });
     }
 
+    this.markWallsDirty();
     return { detachedChunks };
   }
 
@@ -528,11 +599,22 @@ export class Map {
          currentLen += shardLen;
        }
     }
+    if (toShatter.length > 0) {
+      this.markWallsDirty();
+    }
     return detachedChunks;
   }
 
   public dentWallChunk(seg: LineSegment, hitPos: Vector2, bulletDir: Vector2, radius: number = 12, depth: number = 10) {
-    dentSegmentList(this.allSegments, seg, hitPos, bulletDir, radius, depth);
+    if (dentSegmentList(this.allSegments, seg, hitPos, bulletDir, radius, depth)) {
+      this.markWallsDirty();
+    }
+  }
+
+  isDoorClosed(doorId: string): boolean {
+    const currentAngle = this.doorCurrentAngles[doorId] || 0;
+    const angVel = this.doorAngularVelocity[doorId] || 0;
+    return Math.abs(currentAngle) < 0.25 && Math.abs(angVel) < 0.1;
   }
 
   getDoorAngle(doorId: string): number {

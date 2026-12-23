@@ -39,6 +39,7 @@ export type MapData = {
   height: number;
   rooms: Room[];
   spawnRoom: Room;
+  spawnEdge: number;
   playBounds: PlayBounds;
   smallCabinets: SmallCabinetData[];
   largeCabinets: LargeCabinetData[];
@@ -119,6 +120,7 @@ export class MapGenerator {
       const isDoubleDoor = length >= 2 && Math.random() < 0.25 && !forceDoor;
       
       let doorIndex2 = -1;
+      let extraDoorIndex = -1;
       if (isDoubleDoor) {
          if (doorIndex < end - 1) {
              doorIndex2 = doorIndex + 1;
@@ -127,9 +129,23 @@ export class MapGenerator {
          }
       }
 
+      if (length >= 10 && !forceDoor) {
+        const candidates: number[] = [];
+        for (let i = start; i < end; i++) {
+          if (Math.abs(i - doorIndex) >= 3 && (doorIndex2 === -1 || Math.abs(i - doorIndex2) >= 3)) {
+            candidates.push(i);
+          }
+        }
+        if (candidates.length > 0) {
+          extraDoorIndex = candidates[Math.floor(Math.random() * candidates.length)];
+        }
+      }
+
       let previousWasWindow = false;
       for (let i = start; i < end; i++) {
-        const isDoorway = i === doorIndex || i === doorIndex2;
+        const isPrimaryDoor = i === doorIndex || i === doorIndex2;
+        const isExtraDoor = i === extraDoorIndex;
+        const isDoorway = isPrimaryDoor || isExtraDoor;
         let isBreakable = true;
         let isWindow = false;
 
@@ -141,7 +157,7 @@ export class MapGenerator {
           );
         }
         
-        if (isDoorway && !forceDoor && !isDoubleDoor && Math.random() > 0.5) {
+        if (isDoorway && !forceDoor && !(isDoubleDoor && isPrimaryDoor) && Math.random() > 0.5) {
           // Doorless doorway (skip segment)
           previousWasWindow = false;
           continue;
@@ -167,7 +183,7 @@ export class MapGenerator {
 
         const isDoor = isDoorway;
         let reverseHinge = false;
-        if (isDoubleDoor && isDoor) {
+        if (isDoubleDoor && isPrimaryDoor) {
             if (i === Math.max(doorIndex, doorIndex2)) {
                 reverseHinge = true;
             }
@@ -470,29 +486,84 @@ export class MapGenerator {
               break;
             }
           } else {
-            // Wall cover attached to edges
-            const wallSide = Math.floor(Math.random() * 4);
-            if (wallSide === 0) {
-              // Top wall, extend down
-              const rx = room.x + 1 + Math.floor(Math.random() * (room.w - 2));
-              addSegment(rx, room.y, rx, room.y + 1, false, true);
-            } else if (wallSide === 1) {
-              // Right wall, extend left
-              const ry = room.y + 1 + Math.floor(Math.random() * (room.h - 2));
-              addSegment(room.x + room.w - 1, ry, room.x + room.w, ry, false, true);
-            } else if (wallSide === 2) {
-              // Bottom wall, extend up
-              const rx = room.x + 1 + Math.floor(Math.random() * (room.w - 2));
-              addSegment(rx, room.y + room.h - 1, rx, room.y + room.h, false, true);
-            } else {
-              // Left wall, extend right
-              const ry = room.y + 1 + Math.floor(Math.random() * (room.h - 2));
-              addSegment(room.x, ry, room.x + 1, ry, false, true);
+            // Wall cover attached to edges (skip if it overlaps a door, window, or cabinet)
+            for (let attempt = 0; attempt < 15; attempt++) {
+              const wallSide = Math.floor(Math.random() * 4);
+              let x1 = 0;
+              let y1 = 0;
+              let x2 = 0;
+              let y2 = 0;
+              if (wallSide === 0) {
+                const rx = room.x + 1 + Math.floor(Math.random() * Math.max(1, room.w - 2));
+                x1 = rx; y1 = room.y; x2 = rx; y2 = room.y + 1;
+              } else if (wallSide === 1) {
+                const ry = room.y + 1 + Math.floor(Math.random() * Math.max(1, room.h - 2));
+                x1 = room.x + room.w - 1; y1 = ry; x2 = room.x + room.w; y2 = ry;
+              } else if (wallSide === 2) {
+                const rx = room.x + 1 + Math.floor(Math.random() * Math.max(1, room.w - 2));
+                x1 = rx; y1 = room.y + room.h - 1; x2 = rx; y2 = room.y + room.h;
+              } else {
+                const ry = room.y + 1 + Math.floor(Math.random() * Math.max(1, room.h - 2));
+                x1 = room.x; y1 = ry; x2 = room.x + 1; y2 = ry;
+              }
+
+              const cMinX = Math.min(x1, x2);
+              const cMaxX = Math.max(x1, x2);
+              const cMinY = Math.min(y1, y2);
+              const cMaxY = Math.max(y1, y2);
+              const eps = 1e-6;
+
+              // Keep clear of doors and their immediate swing area
+              const hitsDoor = doorSegments.some(seg => {
+                const sMinX = Math.min(seg.x1, seg.x2);
+                const sMaxX = Math.max(seg.x1, seg.x2);
+                const sMinY = Math.min(seg.y1, seg.y2);
+                const sMaxY = Math.max(seg.y1, seg.y2);
+                if (seg.x1 === seg.x2) {
+                  return cMinX <= seg.x1 + 1 + eps && cMaxX >= seg.x1 - 1 - eps &&
+                    cMaxY >= sMinY - eps && cMinY <= sMaxY + eps;
+                }
+                return cMinY <= seg.y1 + 1 + eps && cMaxY >= seg.y1 - 1 - eps &&
+                  cMaxX >= sMinX - eps && cMinX <= sMaxX + eps;
+              });
+              if (hitsDoor) continue;
+
+              // Keep clear of windows touching the cover wall
+              const hitsWindow = windowSegments.some(seg => {
+                const sMinX = Math.min(seg.x1, seg.x2);
+                const sMaxX = Math.max(seg.x1, seg.x2);
+                const sMinY = Math.min(seg.y1, seg.y2);
+                const sMaxY = Math.max(seg.y1, seg.y2);
+                return cMaxX >= sMinX - eps && cMinX <= sMaxX + eps &&
+                  cMaxY >= sMinY - eps && cMinY <= sMaxY + eps;
+              });
+              if (hitsWindow) continue;
+
+              // Keep clear of existing cabinets
+              const hitsCabinet = [...smallCabinets, ...largeCabinets].some(existing => {
+                const exMinX = existing.x / tileSize;
+                const exMaxX = (existing.x + existing.w) / tileSize;
+                const exMinY = existing.y / tileSize;
+                const exMaxY = (existing.y + existing.h) / tileSize;
+                if (cMinX === cMaxX) {
+                  return cMinX > exMinX + eps && cMinX < exMaxX - eps &&
+                    Math.max(cMinY, exMinY) < Math.min(cMaxY, exMaxY) - eps;
+                }
+                return cMinY > exMinY + eps && cMinY < exMaxY - eps &&
+                  Math.max(cMinX, exMinX) < Math.min(cMaxX, exMaxX) - eps;
+              });
+              if (hitsCabinet) continue;
+
+              addSegment(x1, y1, x2, y2, false, true);
+              break;
             }
           }
         }
       }
     }
+
+    // 4. Guarantee full tile reachability from the spawn room (doors count as passable)
+    MapGenerator.ensureReachable(segments, houseX, houseY, houseW, houseH, tileSize, spawnRoom);
 
     return {
       segments,
@@ -500,10 +571,100 @@ export class MapGenerator {
       height,
       rooms: finalRooms,
       spawnRoom,
+      spawnEdge,
       playBounds: { x: houseX, y: houseY, w: houseW, h: houseH },
       smallCabinets,
       largeCabinets,
     };
+  }
+
+  private static ensureReachable(
+    segments: LineSegment[],
+    houseX: number,
+    houseY: number,
+    houseW: number,
+    houseH: number,
+    tileSize: number,
+    spawnRoom: Room
+  ): void {
+    const key = (tx: number, ty: number) => `${tx},${ty}`;
+    const edgeKey = (x1: number, y1: number, x2: number, y2: number) =>
+      x1 < x2 || (x1 === x2 && y1 < y2)
+        ? `${x1},${y1}:${x2},${y2}`
+        : `${x2},${y2}:${x1},${y1}`;
+
+    const wallEdgeMap = new Map<string, LineSegment>();
+    for (const seg of segments) {
+      if (seg.isDoor) continue;
+      const sx1 = Math.round(seg.p1.x / tileSize);
+      const sy1 = Math.round(seg.p1.y / tileSize);
+      const sx2 = Math.round(seg.p2.x / tileSize);
+      const sy2 = Math.round(seg.p2.y / tileSize);
+      wallEdgeMap.set(edgeKey(sx1, sy1, sx2, sy2), seg);
+    }
+
+    const flood = (): Set<string> => {
+      const visited = new Set<string>();
+      const startX = Math.max(houseX, Math.min(houseX + houseW - 1, Math.floor(spawnRoom.centerX)));
+      const startY = Math.max(houseY, Math.min(houseY + houseH - 1, Math.floor(spawnRoom.centerY)));
+      const queue: Array<[number, number]> = [[startX, startY]];
+      let head = 0;
+      visited.add(key(startX, startY));
+      while (head < queue.length) {
+        const [cx, cy] = queue[head++];
+        const neighbors: Array<{ nx: number; ny: number; e: [number, number, number, number] }> = [
+          { nx: cx + 1, ny: cy, e: [cx + 1, cy, cx + 1, cy + 1] },
+          { nx: cx - 1, ny: cy, e: [cx, cy, cx, cy + 1] },
+          { nx: cx, ny: cy + 1, e: [cx, cy + 1, cx + 1, cy + 1] },
+          { nx: cx, ny: cy - 1, e: [cx, cy, cx + 1, cy] },
+        ];
+        for (const { nx, ny, e } of neighbors) {
+          if (nx < houseX || nx >= houseX + houseW || ny < houseY || ny >= houseY + houseH) continue;
+          const nk = key(nx, ny);
+          if (visited.has(nk)) continue;
+          if (wallEdgeMap.has(edgeKey(e[0], e[1], e[2], e[3]))) continue;
+          visited.add(nk);
+          queue.push([nx, ny]);
+        }
+      }
+      return visited;
+    };
+
+    const totalTiles = houseW * houseH;
+    for (let guard = 0; guard < totalTiles; guard++) {
+      const visited = flood();
+      if (visited.size >= totalTiles) break;
+
+      let opened = false;
+      for (let ty = houseY; ty < houseY + houseH && !opened; ty++) {
+        for (let tx = houseX; tx < houseX + houseW && !opened; tx++) {
+          if (!visited.has(key(tx, ty))) continue;
+          const neighbors: Array<{ nx: number; ny: number; e: [number, number, number, number] }> = [
+            { nx: tx + 1, ny: ty, e: [tx + 1, ty, tx + 1, ty + 1] },
+            { nx: tx - 1, ny: ty, e: [tx, ty, tx, ty + 1] },
+            { nx: tx, ny: ty + 1, e: [tx, ty + 1, tx + 1, ty + 1] },
+            { nx: tx, ny: ty - 1, e: [tx, ty, tx + 1, ty] },
+          ];
+          for (const { nx, ny, e } of neighbors) {
+            if (nx < houseX || nx >= houseX + houseW || ny < houseY || ny >= houseY + houseH) continue;
+            if (visited.has(key(nx, ny))) continue;
+            const ek = edgeKey(e[0], e[1], e[2], e[3]);
+            const blocker = wallEdgeMap.get(ek);
+            if (blocker) {
+              blocker.isDoor = true;
+              blocker.doorId = blocker.id;
+              blocker.isWindow = false;
+              blocker.isBreakable = false;
+              blocker.hasHandle = true;
+              wallEdgeMap.delete(ek);
+              opened = true;
+              break;
+            }
+          }
+        }
+      }
+      if (!opened) break;
+    }
   }
 }
 

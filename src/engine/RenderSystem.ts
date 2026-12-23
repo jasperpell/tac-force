@@ -9,12 +9,13 @@ import { BloodSplatter } from '../entities/BloodSplatter';
 import { SmallCabinet } from '../entities/SmallCabinet';
 import { LargeCabinet } from '../entities/LargeCabinet';
 import { Cash, VISION_FOV_HALF_ANGLE_DEG } from '../entities/Cash';
+import { Medkit } from '../entities/Medkit';
 import { drawInteractTooltip, drawInteractProximityCircle } from './InteractTooltip';
 import { Vector2 } from './Vector2';
 import { Raycaster } from './Raycaster';
 import type { LineSegment } from './Raycaster';
 import type { LoadedWeapon } from '../assets/3d-models/WeaponRegistry';
-import type { WeaponRenderConfig } from '../assets/3d-models/types';
+import type { WeaponId, WeaponRenderConfig } from '../assets/3d-models/types';
 import { getWeaponGrip, gunPivotWorld, resolveCombatGrip } from '../assets/3d-models/gripPose';
 import bulletNoCasingSvgUrl from '../assets/bullet_no_casing.svg';
 import type { SoundFlash } from './SoundIndicator';
@@ -57,6 +58,23 @@ const CHARACTER_PALETTES: Record<CharacterStyle, CharacterPalette> = {
   },
 };
 
+export interface ExtractionZone {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  center: Vector2;
+  isPlayerNearby: boolean;
+}
+
+export interface FloatingText {
+  pos: Vector2;
+  text: string;
+  color: string;
+  timer: number;
+  duration: number;
+}
+
 export interface RenderState {
   player: Player;
   enemies: Enemy[];
@@ -65,6 +83,7 @@ export interface RenderState {
   casings: Casing[];
   magazines: MagazineDrop[];
   gunDrops: GunDrop[];
+  medkits: Medkit[];
   bloodSplatters: BloodSplatter[];
   smallCabinets: SmallCabinet[];
   largeCabinets: LargeCabinet[];
@@ -72,6 +91,8 @@ export interface RenderState {
   walls: LineSegment[];
   doorTooltipPositions: Vector2[];
   doorProximityPositions: Vector2[];
+  extractionZone: ExtractionZone;
+  floatingTexts: FloatingText[];
   cameraPos: Vector2;
   cameraZoom: number;
   muzzleFlashTimer: number;
@@ -81,7 +102,26 @@ export interface RenderState {
   soundFlashes: SoundFlash[];
   playerWeapon: LoadedWeapon;
   enemyWeapon: LoadedWeapon;
+  hitmarkerTimer: number;
+  hitmarkerDuration: number;
+  hitmarkerIsKill: boolean;
+  damageFlashTimer: number;
+  screenMousePos: Vector2;
+  simTime: number;
+  mapSize?: { width: number; height: number };
+  wallsVersion?: number;
+  spawnRoomRect?: { x: number; y: number; w: number; h: number };
+  extractionRoomRect?: { x: number; y: number; w: number; h: number };
+  damageIndicators?: Array<{ sourcePos: Vector2; timer: number; duration: number }>;
+  enemyWeapons?: Record<WeaponId, LoadedWeapon>;
 }
+
+const DEFAULT_FOW_MAP_SIZE = 1280;
+const FOW_POS_EPSILON = 0.1;
+const FOW_ANGLE_EPSILON = 0.002;
+const EXTRACTION_EDGE_MARGIN = 36;
+const SOUND_OFFSCREEN_MARGIN = 20;
+const LOUD_SOUND_INDICATOR_THRESHOLD = 0.45;
 
 export class RenderSystem {
   canvas: HTMLCanvasElement;
@@ -97,6 +137,14 @@ export class RenderSystem {
 
   bulletImage: HTMLImageElement;
 
+  private lastFowStamp: {
+    eyeX: number;
+    eyeY: number;
+    facingAngle: number;
+    wallsVersion: number;
+  } | null = null;
+  private lastSimTime: number = -1;
+
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d')!;
@@ -105,8 +153,8 @@ export class RenderSystem {
     this.dimOfficeCarpetPattern = this.createOfficeCarpetPattern(true);
 
     this.fowMaskCanvas = document.createElement('canvas');
-    this.fowMaskCanvas.width = 4000;
-    this.fowMaskCanvas.height = 4000;
+    this.fowMaskCanvas.width = DEFAULT_FOW_MAP_SIZE;
+    this.fowMaskCanvas.height = DEFAULT_FOW_MAP_SIZE;
     this.fowMaskCtx = this.fowMaskCanvas.getContext('2d')!;
 
     this.darknessCanvas = document.createElement('canvas');
@@ -116,6 +164,23 @@ export class RenderSystem {
 
     this.bulletImage = new Image();
     this.bulletImage.src = bulletNoCasingSvgUrl;
+  }
+
+  private resolveEnemyWeapon(state: RenderState, enemy: Enemy): LoadedWeapon {
+    return state.enemyWeapons?.[enemy.equippedWeaponId] ?? state.enemyWeapon;
+  }
+
+  private worldToScreen(
+    worldPos: Vector2,
+    cameraPos: Vector2,
+    cameraZoom: number,
+    cx: number,
+    cy: number
+  ): Vector2 {
+    return new Vector2(
+      (worldPos.x - cameraPos.x - cx) * cameraZoom + cx,
+      (worldPos.y - cameraPos.y - cy) * cameraZoom + cy
+    );
   }
 
   private getWeaponDrawSize(render: WeaponRenderConfig): { imgW: number; imgH: number } {
@@ -463,7 +528,8 @@ export class RenderSystem {
     largeCabinets: LargeCabinet[],
     fovPoly?: Vector2[],
     eyePos?: Vector2,
-    facingAngle?: number
+    facingAngle?: number,
+    lightRadius: number = 600
   ) {
     if (flashTimer <= 0) return;
 
@@ -489,10 +555,25 @@ export class RenderSystem {
       ctx.clip();
     }
 
-    const flashWalls = [...walls];
+    const flashWalls = Raycaster.cullSegmentsToRadius(walls, gunTip, lightRadius);
     for (const cab of largeCabinets) {
-      flashWalls.push(...cab.getVisionSegments(gunTip));
+      const halfDiag = Math.hypot(cab.w, cab.h) * 0.5;
+      if (
+        Math.abs(cab.pos.x - gunTip.x) > lightRadius + halfDiag ||
+        Math.abs(cab.pos.y - gunTip.y) > lightRadius + halfDiag
+      ) {
+        continue;
+      }
+      flashWalls.push(...Raycaster.cullSegmentsToRadius(cab.getVisionSegments(gunTip), gunTip, lightRadius));
     }
+    flashWalls.push(
+      ...Raycaster.getBoundingBoxSegments(
+        gunTip.x - lightRadius,
+        gunTip.y - lightRadius,
+        gunTip.x + lightRadius,
+        gunTip.y + lightRadius
+      )
+    );
     const flashPoly = Raycaster.getVisibilityPolygon(gunTip, flashWalls);
 
     if (flashPoly.length > 0) {
@@ -505,7 +586,6 @@ export class RenderSystem {
       ctx.clip();
     }
 
-    const lightRadius = 600;
     const gradient = ctx.createRadialGradient(gunTip.x, gunTip.y, 0, gunTip.x, gunTip.y, lightRadius);
     gradient.addColorStop(0, `rgba(255, 220, 150, ${0.4 * flashIntensity})`);
     gradient.addColorStop(1, 'rgba(255, 200, 100, 0)');
@@ -560,20 +640,78 @@ export class RenderSystem {
       this.darknessCanvas.height = this.canvas.height;
     }
 
+    const mapWidthPx = state.mapSize ? Math.max(1, Math.ceil(state.mapSize.width)) : DEFAULT_FOW_MAP_SIZE;
+    const mapHeightPx = state.mapSize ? Math.max(1, Math.ceil(state.mapSize.height)) : DEFAULT_FOW_MAP_SIZE;
+    if (this.fowMaskCanvas.width !== mapWidthPx || this.fowMaskCanvas.height !== mapHeightPx) {
+      this.fowMaskCanvas.width = mapWidthPx;
+      this.fowMaskCanvas.height = mapHeightPx;
+      this.lastFowStamp = null;
+    } else if (state.simTime < this.lastSimTime) {
+      this.fowMaskCtx.clearRect(0, 0, this.fowMaskCanvas.width, this.fowMaskCanvas.height);
+      this.lastFowStamp = null;
+    }
+    this.lastSimTime = state.simTime;
+
     ctx.fillStyle = '#0a0a0c';
     ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
 
+    const cx = this.canvas.width / 2;
+    const cy = this.canvas.height / 2;
+    const gridSpacing = 40;
+    const viewWidth = this.canvas.width / state.cameraZoom;
+    const viewHeight = this.canvas.height / state.cameraZoom;
+    const boundLeft = state.cameraPos.x + cx - viewWidth / 2;
+    const boundTop = state.cameraPos.y + cy - viewHeight / 2;
+    const boundRight = boundLeft + viewWidth;
+    const boundBottom = boundTop + viewHeight;
+    const startX = Math.floor(boundLeft / gridSpacing) * gridSpacing;
+    const endX = boundLeft + viewWidth + gridSpacing;
+    const startY = Math.floor(boundTop / gridSpacing) * gridSpacing;
+    const endY = boundTop + viewHeight + gridSpacing;
+
     const eyePos = state.player.pos.add(state.player.dir.mul(state.player.radius * 0.5));
-    const visionWalls = [...state.walls.filter(w => !w.isWindow)];
+    const facingAngle = Math.atan2(state.player.dir.y, state.player.dir.x);
+    const viewCenterX = boundLeft + viewWidth * 0.5;
+    const viewCenterY = boundTop + viewHeight * 0.5;
+    const eyeOffset = Math.hypot(eyePos.x - viewCenterX, eyePos.y - viewCenterY);
+    const viewHalfDiag = Math.hypot(viewWidth, viewHeight) * 0.5;
+    const fovMargin = 120;
+    const cullRadius = viewHalfDiag + fovMargin + eyeOffset;
+    const bboxPad = 48;
+    const bboxMinX = Math.min(boundLeft - bboxPad, eyePos.x - bboxPad);
+    const bboxMaxX = Math.max(boundRight + bboxPad, eyePos.x + bboxPad);
+    const bboxMinY = Math.min(boundTop - bboxPad, eyePos.y - bboxPad);
+    const bboxMaxY = Math.max(boundBottom + bboxPad, eyePos.y + bboxPad);
+
+    const visionWalls = Raycaster.cullSegmentsToRadius(state.walls, eyePos, cullRadius).filter(w => !w.isWindow);
     for (const cab of state.largeCabinets) {
-      visionWalls.push(...cab.getVisionSegments(eyePos));
+      const halfDiag = Math.hypot(cab.w, cab.h) * 0.5;
+      if (
+        Math.abs(cab.pos.x - eyePos.x) > cullRadius + halfDiag ||
+        Math.abs(cab.pos.y - eyePos.y) > cullRadius + halfDiag
+      ) {
+        continue;
+      }
+      visionWalls.push(...Raycaster.cullSegmentsToRadius(cab.getVisionSegments(eyePos), eyePos, cullRadius));
     }
+    visionWalls.push(...Raycaster.getBoundingBoxSegments(bboxMinX, bboxMinY, bboxMaxX, bboxMaxY));
     const fovPoly = Raycaster.getVisibilityPolygon(eyePos, visionWalls);
 
-    // Update persistent memory mask
-    if (fovPoly.length > 0) {
+    // Update persistent memory mask (skip redundant re-stamps when pose and walls haven't changed)
+    const canSkipFowStamp =
+      state.wallsVersion !== undefined &&
+      this.lastFowStamp !== null &&
+      this.lastFowStamp.wallsVersion === state.wallsVersion &&
+      Math.hypot(eyePos.x - this.lastFowStamp.eyeX, eyePos.y - this.lastFowStamp.eyeY) < FOW_POS_EPSILON &&
+      Math.abs(
+        Math.atan2(
+          Math.sin(facingAngle - this.lastFowStamp.facingAngle),
+          Math.cos(facingAngle - this.lastFowStamp.facingAngle)
+        )
+      ) < FOW_ANGLE_EPSILON;
+
+    if (fovPoly.length > 0 && !canSkipFowStamp) {
       this.fowMaskCtx.save();
-      this.fowMaskCtx.translate(2000, 2000);
 
       this.fowMaskCtx.beginPath();
       this.fowMaskCtx.moveTo(fovPoly[0].x, fovPoly[0].y);
@@ -585,37 +723,32 @@ export class RenderSystem {
 
       this.fowMaskCtx.beginPath();
       this.fowMaskCtx.moveTo(eyePos.x, eyePos.y);
-      const angle = Math.atan2(state.player.dir.y, state.player.dir.x);
       const fovHalfAngle = (VISION_FOV_HALF_ANGLE_DEG * Math.PI) / 180;
-      this.fowMaskCtx.arc(eyePos.x, eyePos.y, 3000, angle - fovHalfAngle, angle + fovHalfAngle);
+      this.fowMaskCtx.arc(eyePos.x, eyePos.y, Math.max(3000, cullRadius), facingAngle - fovHalfAngle, facingAngle + fovHalfAngle);
       this.fowMaskCtx.closePath();
 
       this.fowMaskCtx.fillStyle = '#ffffff';
       this.fowMaskCtx.fill();
 
       this.fowMaskCtx.restore();
+
+      if (state.wallsVersion !== undefined) {
+        this.lastFowStamp = {
+          eyeX: eyePos.x,
+          eyeY: eyePos.y,
+          facingAngle,
+          wallsVersion: state.wallsVersion,
+        };
+      }
     }
 
     ctx.save();
-
-    const cx = this.canvas.width / 2;
-    const cy = this.canvas.height / 2;
 
     ctx.translate(cx, cy);
     ctx.scale(state.cameraZoom, state.cameraZoom);
     ctx.translate(-cx, -cy);
 
     ctx.translate(-state.cameraPos.x, -state.cameraPos.y);
-
-    const gridSpacing = 40;
-    const viewWidth = this.canvas.width / state.cameraZoom;
-    const viewHeight = this.canvas.height / state.cameraZoom;
-    const boundLeft = state.cameraPos.x + cx - viewWidth / 2;
-    const boundTop = state.cameraPos.y + cy - viewHeight / 2;
-    const startX = Math.floor(boundLeft / gridSpacing) * gridSpacing;
-    const endX = boundLeft + viewWidth + gridSpacing;
-    const startY = Math.floor(boundTop / gridSpacing) * gridSpacing;
-    const endY = boundTop + viewHeight + gridSpacing;
 
     // Draw Grayed Out Map
     this.drawOfficeCarpet(ctx, boundLeft, boundTop, viewWidth, viewHeight, true);
@@ -635,6 +768,13 @@ export class RenderSystem {
         ctx.lineTo(endX, y);
         ctx.stroke();
       }
+    }
+
+    if (state.spawnRoomRect) {
+      this.drawRoomOrientationCue(ctx, state.spawnRoomRect, 'spawn', true);
+    }
+    if (state.extractionRoomRect) {
+      this.drawRoomOrientationCue(ctx, state.extractionRoomRect, 'extraction', true);
     }
 
     for (const wall of state.walls) {
@@ -681,11 +821,17 @@ export class RenderSystem {
       if (cash.isBeingPickedUp) continue;
       cash.draw(ctx, true);
     }
+    for (const medkit of state.medkits) {
+      if (medkit.isBeingPickedUp) continue;
+      medkit.draw(ctx, true);
+    }
+    this.drawExtractionZone(ctx, state.extractionZone, state.simTime, true);
     // Only the last position the player actually saw an enemy at is remembered in
     // the fog of war - never its true live position while out of sight.
     for (const enemy of state.enemies) {
       if (!enemy.lastSeenPos) continue;
-      this.drawCharacter(ctx, enemy.lastSeenPos, enemy.lastSeenAngle, 0, 0, 0, enemy.isDead ? 'dead' : 'memory', state.enemyWeapon, 0, null, true);
+      const enemyWeapon = this.resolveEnemyWeapon(state, enemy);
+      this.drawCharacter(ctx, enemy.lastSeenPos, enemy.lastSeenAngle, 0, 0, 0, enemy.isDead ? 'dead' : 'memory', enemyWeapon, 0, null, true);
     }
     for (const gun of state.gunDrops) {
       gun.draw(ctx, true);
@@ -705,7 +851,6 @@ export class RenderSystem {
     dctx.scale(state.cameraZoom, state.cameraZoom);
     dctx.translate(-cx, -cy);
     dctx.translate(-state.cameraPos.x, -state.cameraPos.y);
-    dctx.translate(-2000, -2000);
     dctx.drawImage(this.fowMaskCanvas, 0, 0);
     dctx.restore();
 
@@ -770,6 +915,13 @@ export class RenderSystem {
         }
       }
 
+      if (state.spawnRoomRect) {
+        this.drawRoomOrientationCue(ctx, state.spawnRoomRect, 'spawn', false);
+      }
+      if (state.extractionRoomRect) {
+        this.drawRoomOrientationCue(ctx, state.extractionRoomRect, 'extraction', false);
+      }
+
       for (const wall of state.walls) {
         if (wall.isDoor || wall.isBrokenDoor) {
           ctx.strokeStyle = '#8b4513';
@@ -812,9 +964,15 @@ export class RenderSystem {
         if (cash.isBeingPickedUp) continue;
         cash.draw(ctx);
       }
+      for (const medkit of state.medkits) {
+        if (medkit.isBeingPickedUp) continue;
+        medkit.draw(ctx);
+      }
+      this.drawExtractionZone(ctx, state.extractionZone, state.simTime, false);
       // Live position, only ever drawn here since this pass is clipped to the
       // player's current field of view / line of sight.
       for (const enemy of state.enemies) {
+        const enemyWeapon = this.resolveEnemyWeapon(state, enemy);
         const useCombatPose =
           !enemy.isDead &&
           (enemy.awarenessState === 'engaged' || enemy.awarenessState === 'investigating');
@@ -827,7 +985,7 @@ export class RenderSystem {
             enemy.adsProgress,
             enemy.gunPushBack,
             'enemy',
-            state.enemyWeapon,
+            enemyWeapon,
             0,
             null,
             false
@@ -841,7 +999,7 @@ export class RenderSystem {
             0,
             0,
             enemy.isDead ? 'dead' : 'enemy',
-            state.enemyWeapon,
+            enemyWeapon,
             0,
             null,
             true
@@ -864,26 +1022,36 @@ export class RenderSystem {
             enemy.gunAngle,
             enemy.adsProgress,
             enemy.gunPushBack,
-            state.enemyWeapon
+            enemyWeapon
           );
-          this.drawMuzzleFlash(ctx, gunTip, enemy.muzzleFlashTimer, state.walls, state.largeCabinets);
+          this.drawMuzzleFlash(
+            ctx,
+            gunTip,
+            enemy.muzzleFlashTimer,
+            state.walls,
+            state.largeCabinets,
+            undefined,
+            undefined,
+            undefined,
+            300
+          );
         }
       }
       for (const gun of state.gunDrops) {
         gun.draw(ctx);
       }
 
-      ctx.restore();
-    }
+      // Bullet tracers clipped to FOV so unseen enemy gunfire doesn't streak across unexplored fog
+      for (const bullet of state.bullets) {
+        ctx.save();
+        ctx.translate(bullet.pos.x, bullet.pos.y);
+        ctx.rotate(Math.atan2(bullet.dir.y, bullet.dir.x) + Math.PI / 2);
 
-    // Bullets
-    for (const bullet of state.bullets) {
-      ctx.save();
-      ctx.translate(bullet.pos.x, bullet.pos.y);
-      ctx.rotate(Math.atan2(bullet.dir.y, bullet.dir.x) + Math.PI / 2);
+        const bulletScale = 0.15;
+        ctx.drawImage(this.bulletImage, -32 * bulletScale, -32 * bulletScale, 64 * bulletScale, 64 * bulletScale);
 
-      const bulletScale = 0.15;
-      ctx.drawImage(this.bulletImage, -32 * bulletScale, -32 * bulletScale, 64 * bulletScale, 64 * bulletScale);
+        ctx.restore();
+      }
 
       ctx.restore();
     }
@@ -899,6 +1067,11 @@ export class RenderSystem {
         cash.draw(ctx);
       }
     }
+    for (const medkit of state.medkits) {
+      if (medkit.isBeingPickedUp) {
+        medkit.draw(ctx);
+      }
+    }
 
     this.drawCharacter(
       ctx,
@@ -907,7 +1080,7 @@ export class RenderSystem {
       gunAngle,
       p,
       state.player.gunPushBack,
-      'player',
+      state.player.isDead ? 'dead' : 'player',
       state.playerWeapon,
       state.visualRecoil,
       pickupHandWorldPos
@@ -925,8 +1098,31 @@ export class RenderSystem {
       drawInteractProximityCircle(ctx, cash.pos, state.player.pos);
       cash.drawTooltip(ctx);
     }
+    for (const medkit of state.medkits) {
+      if (medkit.isBeingPickedUp) continue;
+      drawInteractProximityCircle(ctx, medkit.pos, state.player.pos);
+      medkit.drawTooltip(ctx);
+    }
     for (const pos of state.doorTooltipPositions) {
       drawInteractTooltip(ctx, pos);
+    }
+    if (state.extractionZone.isPlayerNearby && !state.player.isDead) {
+      drawInteractTooltip(ctx, state.extractionZone.center);
+    }
+
+    // Floating world popups (+$200, +60 AR, +100 HP)
+    for (const ft of state.floatingTexts) {
+      const alpha = Math.max(0, Math.min(1, ft.timer / ft.duration));
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.font = '700 6.5px "JetBrains Mono", monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.7)';
+      ctx.fillText(ft.text, ft.pos.x + 0.5, ft.pos.y + 0.5);
+      ctx.fillStyle = ft.color;
+      ctx.fillText(ft.text, ft.pos.x, ft.pos.y);
+      ctx.restore();
     }
 
     const gunTip = this.getCharacterGunTip(
@@ -939,16 +1135,12 @@ export class RenderSystem {
       state.visualRecoil
     );
 
-    const gunPivotOffsetX = 8 * p;
-    const gunPivotOffsetY = 8.5 * (1 - p);
-    const cosA = Math.cos(playerAngle);
-    const sinA = Math.sin(playerAngle);
-    const gunWorldX = state.player.pos.x + gunPivotOffsetX * cosA - gunPivotOffsetY * sinA;
-    const gunWorldY = state.player.pos.y + gunPivotOffsetX * sinA + gunPivotOffsetY * cosA;
+    const grip = getWeaponGrip(state.playerWeapon.config);
+    const gunPivot = gunPivotWorld(state.player.pos, playerAngle, p, grip);
     const recoilKickBack = state.visualRecoil * 5;
     const totalPushBack = state.player.gunPushBack + recoilKickBack;
-    const recoiledGunWorldX = gunWorldX + Math.cos(gunAngle) * -totalPushBack;
-    const recoiledGunWorldY = gunWorldY + Math.sin(gunAngle) * -totalPushBack;
+    const recoiledGunWorldX = gunPivot.x + Math.cos(gunAngle) * -totalPushBack;
+    const recoiledGunWorldY = gunPivot.y + Math.sin(gunAngle) * -totalPushBack;
 
     if (state.devMode) {
       ctx.save();
@@ -1004,10 +1196,371 @@ export class RenderSystem {
         state.largeCabinets,
         fovPoly,
         eyePos,
-        Math.atan2(state.player.dir.y, state.player.dir.x)
+        facingAngle,
+        600
       );
     }
 
+    ctx.restore();
+
+    // Screen-space damage vignette (flash on hit + subtle low-health pulse)
+    const lowHealthRatio = state.player.health < 35 ? (35 - state.player.health) / 35 : 0;
+    const lowHealthPulse = lowHealthRatio > 0
+      ? lowHealthRatio * (0.14 + 0.08 * Math.sin(state.simTime * 5.5))
+      : 0;
+    const hitFlashAlpha = state.damageFlashTimer > 0 ? Math.min(0.45, state.damageFlashTimer * 1.8) : 0;
+    const vignetteAlpha = Math.max(hitFlashAlpha, lowHealthPulse);
+    if (vignetteAlpha > 0.01) {
+      const innerR = Math.min(this.canvas.width, this.canvas.height) * 0.28;
+      const outerR = Math.max(this.canvas.width, this.canvas.height) * 0.72;
+      const vig = ctx.createRadialGradient(cx, cy, innerR, cx, cy, outerR);
+      vig.addColorStop(0, 'rgba(180, 20, 20, 0)');
+      vig.addColorStop(1, `rgba(180, 20, 20, ${vignetteAlpha})`);
+      ctx.fillStyle = vig;
+      ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
+    }
+
+    // Off-screen directional indicators (screen space)
+    if (state.soundFlashes.length > 0) {
+      this.drawSoundEdgeArcs(ctx, state, cx, cy);
+    }
+    if (state.damageIndicators && state.damageIndicators.length > 0) {
+      this.drawDamageDirectionArcs(ctx, state, cx, cy);
+    }
+    if (!state.player.isDead) {
+      this.drawExtractionEdgeIndicator(ctx, state, cx, cy);
+    }
+
+    // Screen-space crosshair hitmarker (MW2019-style in/out punch and pull-back)
+    if (state.hitmarkerTimer > 0 && state.hitmarkerDuration > 0) {
+      const t = 1 - Math.max(0, Math.min(1, state.hitmarkerTimer / state.hitmarkerDuration));
+      const isKill = state.hitmarkerIsKill;
+      const peakT = isKill ? 0.2 : 0.22;
+
+      let offset: number;
+      if (t < peakT) {
+        const u = t / peakT;
+        const easeOut = 1 - (1 - u) ** 3;
+        offset = isKill ? -1.5 + 9 * easeOut : -1 + 5.5 * easeOut;
+      } else {
+        const u = (t - peakT) / (1 - peakT);
+        const easeInOut = u * u * (3 - 2 * u);
+        offset = isKill
+          ? 7.5 * (1 - easeInOut) - 0.5 * easeInOut
+          : 4.5 * (1 - easeInOut) - 0.5 * easeInOut;
+      }
+
+      const fadeStart = isKill ? 0.45 : 0.4;
+      const alpha = t < fadeStart ? 1 : Math.max(0, 1 - ((t - fadeStart) / (1 - fadeStart)) ** 1.4);
+      const mx = state.screenMousePos.x;
+      const my = state.screenMousePos.y;
+      const inner = (isKill ? 5.5 : 4.5) + offset;
+      const len = (isKill ? 8.5 : 6) + Math.max(0, offset) * 0.35;
+      const outer = inner + len;
+      const mainWidth = isKill ? 2.4 : 1.8;
+
+      ctx.save();
+      ctx.lineCap = 'butt';
+      // Subtle dark backing so the white/red ticks stay crisp against bright walls and floors
+      ctx.strokeStyle = `rgba(0, 0, 0, ${0.55 * alpha})`;
+      ctx.lineWidth = mainWidth + 1.5;
+      for (const [dx, dy] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) {
+        ctx.beginPath();
+        ctx.moveTo(mx + dx * (inner - 0.5), my + dy * (inner - 0.5));
+        ctx.lineTo(mx + dx * (outer + 0.5), my + dy * (outer + 0.5));
+        ctx.stroke();
+      }
+      ctx.strokeStyle = isKill
+        ? `rgba(255, 42, 42, ${alpha})`
+        : `rgba(255, 255, 255, ${alpha})`;
+      ctx.lineWidth = mainWidth;
+      for (const [dx, dy] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) {
+        ctx.beginPath();
+        ctx.moveTo(mx + dx * inner, my + dy * inner);
+        ctx.lineTo(mx + dx * outer, my + dy * outer);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+  }
+
+  private drawExtractionZone(
+    ctx: CanvasRenderingContext2D,
+    zone: ExtractionZone,
+    simTime: number,
+    isDim: boolean
+  ) {
+    const pulse = 0.7 + 0.3 * Math.sin(simTime * 3.2);
+    const fillAlpha = isDim ? 0.08 : 0.14 + 0.06 * pulse;
+    const strokeAlpha = isDim ? 0.32 : 0.65 + 0.25 * pulse;
+
+    ctx.save();
+    ctx.fillStyle = `rgba(82, 209, 138, ${fillAlpha})`;
+    ctx.fillRect(zone.x, zone.y, zone.w, zone.h);
+
+    ctx.strokeStyle = `rgba(82, 209, 138, ${strokeAlpha})`;
+    ctx.lineWidth = 1.2;
+    ctx.setLineDash([4, 3]);
+    ctx.strokeRect(zone.x + 0.6, zone.y + 0.6, zone.w - 1.2, zone.h - 1.2);
+    ctx.setLineDash([]);
+
+    ctx.fillStyle = isDim ? 'rgba(82, 209, 138, 0.5)' : 'rgba(195, 255, 222, 0.9)';
+    ctx.font = '700 6px "JetBrains Mono", monospace';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('EXIT', zone.center.x, zone.center.y);
+    ctx.restore();
+  }
+
+  private drawRoomOrientationCue(
+    ctx: CanvasRenderingContext2D,
+    rect: { x: number; y: number; w: number; h: number },
+    kind: 'spawn' | 'extraction',
+    isDim: boolean
+  ) {
+    if (rect.w <= 0 || rect.h <= 0) return;
+
+    const isSpawn = kind === 'spawn';
+    const fillStyle = isSpawn
+      ? (isDim ? 'rgba(128, 154, 178, 0.04)' : 'rgba(155, 185, 212, 0.085)')
+      : (isDim ? 'rgba(82, 186, 132, 0.035)' : 'rgba(92, 208, 146, 0.075)');
+    const bracketColor = isSpawn
+      ? (isDim ? 'rgba(148, 174, 198, 0.18)' : 'rgba(182, 210, 234, 0.36)')
+      : (isDim ? 'rgba(92, 198, 142, 0.2)' : 'rgba(116, 226, 166, 0.38)');
+
+    const inset = 5;
+    const x1 = rect.x + inset;
+    const y1 = rect.y + inset;
+    const x2 = rect.x + rect.w - inset;
+    const y2 = rect.y + rect.h - inset;
+    const arm = Math.min(12, Math.min(rect.w, rect.h) * 0.22);
+
+    ctx.save();
+    ctx.fillStyle = fillStyle;
+    ctx.fillRect(rect.x, rect.y, rect.w, rect.h);
+
+    if (x2 > x1 && y2 > y1 && arm > 1) {
+      ctx.strokeStyle = bracketColor;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      // Top-left
+      ctx.moveTo(x1, y1 + arm);
+      ctx.lineTo(x1, y1);
+      ctx.lineTo(x1 + arm, y1);
+      // Top-right
+      ctx.moveTo(x2 - arm, y1);
+      ctx.lineTo(x2, y1);
+      ctx.lineTo(x2, y1 + arm);
+      // Bottom-right
+      ctx.moveTo(x2, y2 - arm);
+      ctx.lineTo(x2, y2);
+      ctx.lineTo(x2 - arm, y2);
+      // Bottom-left
+      ctx.moveTo(x1 + arm, y2);
+      ctx.lineTo(x1, y2);
+      ctx.lineTo(x1, y2 - arm);
+      ctx.stroke();
+    }
+
+    if (isSpawn) {
+      ctx.fillStyle = isDim ? 'rgba(155, 182, 206, 0.18)' : 'rgba(195, 220, 240, 0.36)';
+      ctx.font = '700 6px "JetBrains Mono", monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('IN', rect.x + rect.w / 2, rect.y + rect.h / 2);
+    }
+
+    ctx.restore();
+  }
+
+  private drawExtractionEdgeIndicator(
+    ctx: CanvasRenderingContext2D,
+    state: RenderState,
+    cx: number,
+    cy: number
+  ) {
+    const w = this.canvas.width;
+    const h = this.canvas.height;
+    const margin = EXTRACTION_EDGE_MARGIN;
+    const target = this.worldToScreen(
+      state.extractionZone.center,
+      state.cameraPos,
+      state.cameraZoom,
+      cx,
+      cy
+    );
+
+    if (
+      target.x >= margin &&
+      target.x <= w - margin &&
+      target.y >= margin &&
+      target.y <= h - margin
+    ) {
+      return;
+    }
+
+    const dx = target.x - cx;
+    const dy = target.y - cy;
+    const dist = Math.hypot(dx, dy);
+    if (dist < 1e-3) return;
+
+    const halfW = Math.max(1, cx - margin);
+    const halfH = Math.max(1, cy - margin);
+    const scaleX = Math.abs(dx) > 1e-4 ? halfW / Math.abs(dx) : Infinity;
+    const scaleY = Math.abs(dy) > 1e-4 ? halfH / Math.abs(dy) : Infinity;
+    const t = Math.min(scaleX, scaleY);
+
+    const ix = cx + dx * t;
+    const iy = cy + dy * t;
+    const angle = Math.atan2(dy, dx);
+    const ux = dx / dist;
+    const uy = dy / dist;
+    const pulse = 0.78 + 0.22 * Math.sin(state.simTime * 3.2);
+
+    ctx.save();
+    ctx.translate(ix, iy);
+    ctx.rotate(angle);
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+
+    // Dark halo backing for contrast over bright floors or fog
+    ctx.strokeStyle = `rgba(0, 0, 0, ${0.58 * pulse})`;
+    ctx.lineWidth = 4.2;
+    ctx.beginPath();
+    ctx.moveTo(-5, -5.5);
+    ctx.lineTo(5, 0);
+    ctx.lineTo(-5, 5.5);
+    ctx.stroke();
+
+    ctx.strokeStyle = `rgba(82, 209, 138, ${pulse})`;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(-5, -5.5);
+    ctx.lineTo(5, 0);
+    ctx.lineTo(-5, 5.5);
+    ctx.stroke();
+    ctx.restore();
+
+    const labelX = Math.max(margin - 12, Math.min(w - margin + 12, ix - ux * 17));
+    const labelY = Math.max(margin - 12, Math.min(h - margin + 12, iy - uy * 17));
+    ctx.save();
+    ctx.font = '700 8.5px "JetBrains Mono", monospace';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = `rgba(0, 0, 0, ${0.72 * pulse})`;
+    ctx.fillText('EXIT', labelX + 0.8, labelY + 0.8);
+    ctx.fillStyle = `rgba(195, 255, 222, ${0.92 * pulse})`;
+    ctx.fillText('EXIT', labelX, labelY);
+    ctx.restore();
+  }
+
+  private drawSoundEdgeArcs(
+    ctx: CanvasRenderingContext2D,
+    state: RenderState,
+    cx: number,
+    cy: number
+  ) {
+    const w = this.canvas.width;
+    const h = this.canvas.height;
+    const margin = SOUND_OFFSCREEN_MARGIN;
+    const radius = Math.min(w, h) * 0.24;
+    const halfSpan = 0.25;
+
+    ctx.save();
+    ctx.lineCap = 'round';
+    for (const flash of state.soundFlashes) {
+      if (flash.timer <= 0 || flash.duration <= 0 || flash.loudness < LOUD_SOUND_INDICATOR_THRESHOLD) {
+        continue;
+      }
+
+      const sp = this.worldToScreen(flash.pos, state.cameraPos, state.cameraZoom, cx, cy);
+      if (sp.x >= margin && sp.x <= w - margin && sp.y >= margin && sp.y <= h - margin) {
+        continue;
+      }
+
+      const dx = sp.x - cx;
+      const dy = sp.y - cy;
+      if (dx * dx + dy * dy < 1) continue;
+
+      const angle = Math.atan2(dy, dx);
+      const fade = Math.max(0, Math.min(1, flash.timer / flash.duration));
+      const loudnessFactor = Math.min(1, 0.45 + flash.loudness * 0.55);
+      const alpha = fade * loudnessFactor * 0.78;
+      if (alpha <= 0.01) continue;
+
+      ctx.strokeStyle = `rgba(245, 176, 65, ${alpha * 0.28})`;
+      ctx.lineWidth = 6;
+      ctx.beginPath();
+      ctx.arc(cx, cy, radius, angle - halfSpan, angle + halfSpan);
+      ctx.stroke();
+
+      ctx.strokeStyle = `rgba(255, 196, 92, ${alpha})`;
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.arc(cx, cy, radius, angle - halfSpan, angle + halfSpan);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  private drawDamageDirectionArcs(
+    ctx: CanvasRenderingContext2D,
+    state: RenderState,
+    cx: number,
+    cy: number
+  ) {
+    const indicators = state.damageIndicators;
+    if (!indicators) return;
+
+    const w = this.canvas.width;
+    const h = this.canvas.height;
+    const radius = Math.min(w, h) * 0.19;
+    const halfSpan = 0.34;
+
+    ctx.save();
+    ctx.lineCap = 'round';
+    for (const ind of indicators) {
+      if (ind.timer <= 0 || ind.duration <= 0) continue;
+
+      const sp = this.worldToScreen(ind.sourcePos, state.cameraPos, state.cameraZoom, cx, cy);
+      const dx = sp.x - cx;
+      const dy = sp.y - cy;
+      if (dx * dx + dy * dy < 1e-4) continue;
+
+      const angle = Math.atan2(dy, dx);
+      const ratio = Math.max(0, Math.min(1, ind.timer / ind.duration));
+      const alpha = Math.pow(ratio, 0.75) * 0.92;
+      if (alpha <= 0.01) continue;
+
+      // Subtle dark backing for crisp readability
+      ctx.strokeStyle = `rgba(55, 6, 8, ${alpha * 0.48})`;
+      ctx.lineWidth = 5.4;
+      ctx.beginPath();
+      ctx.arc(cx, cy, radius, angle - halfSpan, angle + halfSpan);
+      ctx.stroke();
+
+      // Sharp crimson arc
+      ctx.strokeStyle = `rgba(235, 38, 48, ${alpha})`;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(cx, cy, radius, angle - halfSpan, angle + halfSpan);
+      ctx.stroke();
+
+      // Tiny centered outward pointer chevron on the arc
+      const tipX = cx + Math.cos(angle) * (radius + 6);
+      const tipY = cy + Math.sin(angle) * (radius + 6);
+      const baseX = cx + Math.cos(angle) * (radius + 1);
+      const baseY = cy + Math.sin(angle) * (radius + 1);
+      const px = -Math.sin(angle) * 3.5;
+      const py = Math.cos(angle) * 3.5;
+      ctx.fillStyle = `rgba(255, 72, 78, ${alpha})`;
+      ctx.beginPath();
+      ctx.moveTo(tipX, tipY);
+      ctx.lineTo(baseX + px, baseY + py);
+      ctx.lineTo(baseX - px, baseY - py);
+      ctx.closePath();
+      ctx.fill();
+    }
     ctx.restore();
   }
 }
