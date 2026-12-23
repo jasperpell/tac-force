@@ -14,6 +14,13 @@
   -moz-osx-font-smoothing: grayscale;
 }
 
+/* Interpolate the slot assignment, so viewport changes take effect immediately. */
+@property --slot-active {
+  syntax: '<number>';
+  initial-value: 1;
+  inherits: true;
+}
+
 @property --ammo-percent {
   syntax: '<number>';
   initial-value: 1;
@@ -296,16 +303,17 @@ canvas {
 .weapon-primary, .weapon-secondary {
   position: absolute;
   right: 0;
-  transition: top 180ms ease, opacity 180ms ease;
+  top: calc((var(--backup-height) + 14px) * var(--slot-active));
+  transition: --slot-active 180ms ease, opacity 180ms ease;
 }
 
 .weapon-primary {
-  top: calc(var(--backup-height) + 14px);
+  --slot-active: 1;
   z-index: 1;
 }
 
 .weapon-secondary {
-  top: 0;
+  --slot-active: 0;
   opacity: 0.78;
 }
 
@@ -339,13 +347,13 @@ canvas {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: var(--active-width);
-  height: var(--active-height);
+  width: calc(var(--backup-width) + (var(--active-width) - var(--backup-width)) * var(--slot-active));
+  height: calc(var(--backup-height) + (var(--active-height) - var(--backup-height)) * var(--slot-active));
   padding: 18px 14px 10px;
   box-sizing: border-box;
   position: relative;
   margin-bottom: 2px;
-  transition: width 180ms ease, height 180ms ease, --ammo-percent var(--reload-duration) linear;
+  transition: --ammo-percent var(--reload-duration) linear;
 }
 
 .weapon-box.ammo-low {
@@ -385,8 +393,6 @@ canvas {
 }
 
 .weapon-box.small {
-  width: var(--backup-width);
-  height: var(--backup-height);
   padding: 5px 10px 7px;
 }
 
