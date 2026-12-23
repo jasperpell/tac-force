@@ -31,6 +31,7 @@ import { floorRandom, newRunSeed } from './RunCode';
 import { RenderSystem } from './RenderSystem';
 import type { ExtractionZone, FloatingText } from './RenderSystem';
 import { SoundIndicator } from './SoundIndicator';
+import { extractionPayout } from './Payout';
 import { Pathfinder } from './Pathfinder';
 import { overlaps, segmentBounds } from './Placement';
 import { weaponRegistry } from '../assets/3d-models/WeaponRegistry';
@@ -447,7 +448,7 @@ export class Game {
     // Leave the last frame in place and allow the end sound to finish.
     this.stopSimulation();
     if (outcome === 'extracted') {
-      this.bankedCash += this.player.money;
+      this.bankedCash += extractionPayout(this.getRunStats()).total;
       soundSystem.playExtract();
     } else {
       soundSystem.playGameOver();
@@ -565,7 +566,9 @@ export class Game {
   }
 
   private updateInteractions() {
-    const exit = this.isPlayerAtExtraction() ? this.extractionZone.center : null;
+    const exit = this.isPlayerAtExtraction()
+      ? { pos: this.extractionZone.center, payout: extractionPayout(this.getRunStats()).total }
+      : null;
     this.interactions = findInteractions(this, exit);
   }
 

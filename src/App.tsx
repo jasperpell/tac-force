@@ -25,7 +25,7 @@ function App() {
     id: 0, floor: 1, bankedCash: 0,
     seed: parseRunCode(new URLSearchParams(window.location.search).get('run')) ?? newRunSeed(),
   }));
-  const [pauseView, setPauseView] = useState<{ initial: 'pause' | 'map'; map: FloorMap } | null>(null);
+  const [pauseView, setPauseView] = useState<{ initial: 'pause' | 'map'; map: FloorMap; stats: RunStats } | null>(null);
   const paused = pauseView !== null;
   const [runEnd, setRunEnd] = useState<{ outcome: 'dead' | 'extracted'; stats: RunStats } | null>(null);
 
@@ -61,7 +61,7 @@ function App() {
     const pause = (initial: 'pause' | 'map' = 'pause') => {
       if (game.runStatus !== 'playing') return;
       game.pause();
-      setPauseView({ initial, map: getFloorMap(game) });
+      setPauseView({ initial, map: getFloorMap(game), stats: game.getRunStats() });
     };
     const onBlur = () => pause();
     const onKeyDown = (event: KeyboardEvent) => {
@@ -125,6 +125,7 @@ function App() {
           seed={runConfig.seed}
           initial={pauseView.initial}
           map={pauseView.map}
+          stats={pauseView.stats}
           onResume={() => setPauseView(null)}
           onNewRun={newRun}
         />

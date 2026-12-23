@@ -4,6 +4,7 @@ import type { Game } from '../engine/Game';
 import { WeaponPanel } from './WeaponPanel';
 import { eventBus } from '../engine/EventBus';
 import type { Navigation, RunStats } from '../engine/EventBus';
+import { extractionPayout } from '../engine/Payout';
 import { soundSystem } from '../engine/SoundSystem';
 import assaultRifleIcon from '../assets/assault_rifle_side.png';
 import pistolIcon from '../assets/pistol_side.png';
@@ -169,6 +170,7 @@ export function HUD({ gameRef, paused }: { gameRef: React.RefObject<Game | null>
   }, []);
 
   const { rifle, pistol, active, reloadSeconds } = weapons;
+  const payout = extractionPayout(stats);
   const healthRatio = Math.max(0, Math.min(1, health / maxHealth));
 
   return (
@@ -177,7 +179,7 @@ export function HUD({ gameRef, paused }: { gameRef: React.RefObject<Game | null>
         <div className="mission-goal">
           <div className="floor-name">Floor {String(stats.floor).padStart(2, '0')}</div>
           <div className="mission-task">
-            {stats.cashTotal === 0 ? 'Reach the exit' : money > 0 ? 'Extract to bank your cash' : 'Collect cash and extract'}
+            {stats.cashTotal === 0 ? 'Reach the exit' : stats.cashCollected > 0 ? `Extract for $${payout.total.toLocaleString()}` : 'Collect cash and extract'}
           </div>
           <div className="mission-help"><span><kbd>M</kbd> Map</span> <span><kbd>Esc</kbd> Pause</span></div>
         </div>
@@ -209,6 +211,12 @@ export function HUD({ gameRef, paused }: { gameRef: React.RefObject<Game | null>
               ${stats.cashCollected.toLocaleString()} / ${stats.cashTotal.toLocaleString()}
             </span>
           </div>
+          {payout.bonus > 0 && (
+            <div className="objective-row bonus">
+              <span className="objective-label">Bonus</span>
+              <span className="objective-value">+${payout.bonus.toLocaleString()}</span>
+            </div>
+          )}
           {stats.bankedCash > 0 && (
             <div className="objective-row muted">
               <span className="objective-label">Bank</span>

@@ -36,7 +36,7 @@ export interface Interactions {
 }
 
 /** The prompt and the E key share the same range, line of sight and tie breaking. */
-export function findInteractions(scene: Scene, exit: Vector2 | null): Interactions {
+export function findInteractions(scene: Scene, exit: { pos: Vector2; payout: number } | null): Interactions {
   const { player, walls, largeCabinets, map } = scene;
   const result: Interactions = { target: null, nearby: [] };
   if (player.isDead || player.isOpeningDoor() || player.isPickingUpCash()) return result;
@@ -99,7 +99,7 @@ export function findInteractions(scene: Scene, exit: Vector2 | null): Interactio
     }
   }
   if (exit) {
-    offer({ kind: 'extract', pos: exit, label: `Extract with $${player.money}` });
+    offer({ kind: 'extract', pos: exit.pos, label: `Extract for $${exit.payout.toLocaleString()}` });
   }
   result.target ??= fullKit;
   return result;

@@ -6,6 +6,13 @@ Each run starts at the edge of a facility with an automatic Assault Rifle and a 
 
 You can extract without clearing the building. A successful extraction lets you continue to a new floor with fresh supplies and your banked cash. If your health reaches zero, the run ends and you lose the cash you carried on that floor. The results screen shows your bank, loot, time, accuracy, kills, and how often guards engaged you.
 
+### Extraction bonuses
+
+- **Undetected** adds 25% of the cash you carry if no guard confirmed your position.
+- **All cash** adds another 25% if you collect every pile on the floor.
+
+Both apply to the same loot. Taking all $800 on a floor without being spotted deposits $1,200. Open **Escape** to check each bonus. The HUD and the exit prompt show your projected deposit, including bonuses. Leaving empty-handed pays nothing. Dying forfeits the current floor's loot and bonuses, and leaves earlier deposits intact.
+
 ### Replaying a run
 
 The pause and results screens show an eight-digit run code. Use **Copy link** to share the run, or enter the code under **Escape → New Run**. Leave the field blank for a new random layout. A link such as `?run=7A01-2C45` starts at Floor 1. **Retry from Floor 1** after a death resets your bank and equipment.

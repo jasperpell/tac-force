@@ -1,6 +1,8 @@
 import { useLayoutEffect, useRef } from 'react';
 import { ArrowRight, RotateCcw } from 'lucide-react';
 import type { RunStats } from '../engine/EventBus';
+import { extractionPayout } from '../engine/Payout';
+import { ExtractionBonuses } from './ExtractionBonuses';
 import { RunCodeBadge } from './RunCodeBadge';
 import './RunOverlay.css';
 
@@ -40,8 +42,11 @@ export function RunOverlay({ seed, outcome, stats, onNextFloor, onNewRun }: RunO
   }, []);
 
   const isExtracted = outcome === 'extracted';
-  const accuracy =
-    stats.shotsFired > 0 ? Math.round((stats.shotsHit / stats.shotsFired) * 100) : 0;
+  const payout = extractionPayout(stats);
+  const deposit = payout.total > 0 ? `Deposited $${payout.total.toLocaleString()} this floor.` : 'Left without cash.';
+  const accuracy = stats.shotsFired > 0
+    ? `${Math.round((stats.shotsHit / stats.shotsFired) * 100)}%`
+    : 'No shots';
 
   return (
     <dialog
@@ -51,16 +56,16 @@ export function RunOverlay({ seed, outcome, stats, onNextFloor, onNewRun }: RunO
       onCancel={event => event.preventDefault()}
     >
       <div className="run-panel">
-        <div className="run-brand">Floor {stats.floor}</div>
-        <h1 id="run-title" className={outcome}>
-          {isExtracted ? 'Extracted' : 'KIA'}
-        </h1>
-        <p className="run-subtitle">
-          {isExtracted
-            ? `Exited with $${stats.cashCollected.toLocaleString()}.`
-            : `Dropped $${stats.cashCollected.toLocaleString()} on Floor ${stats.floor}.`}
-        </p>
-
+        <div className="run-header">
+          <div className="run-brand">Floor {stats.floor}</div>
+          <h1 id="run-title" className={outcome}>
+            {isExtracted ? 'Extracted' : 'KIA'}
+          </h1>
+          <p className="run-subtitle">
+            {isExtracted ? deposit : `Dropped $${stats.cashCollected.toLocaleString()} on Floor ${stats.floor}.`}
+          </p>
+          {isExtracted && <ExtractionBonuses stats={stats} paid />}
+        </div>
         <div className="run-stats">
           <div className="run-stat">
             <div className="run-stat-label">Loot</div>
@@ -73,7 +78,7 @@ export function RunOverlay({ seed, outcome, stats, onNextFloor, onNewRun }: RunO
             <div className="run-stat-value">${stats.bankedCash.toLocaleString()}</div>
           </div>
           <div className="run-stat">
-            <div className="run-stat-label">Enemies</div>
+            <div className="run-stat-label">Kills</div>
             <div className="run-stat-value">
               {stats.enemiesKilled} / {stats.enemiesTotal}
             </div>
@@ -84,7 +89,7 @@ export function RunOverlay({ seed, outcome, stats, onNextFloor, onNewRun }: RunO
           </div>
           <div className="run-stat">
             <div className="run-stat-label">Accuracy</div>
-            <div className="run-stat-value">{accuracy}%</div>
+            <div className="run-stat-value">{accuracy}</div>
           </div>
           <div className="run-stat">
             <div className="run-stat-label">Spotted</div>

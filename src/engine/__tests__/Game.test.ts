@@ -284,6 +284,7 @@ describe('Run lifecycle', () => {
     await game.weaponsReady;
     game.player.pos = game.extractionZone.center.clone();
     game.player.money = 125;
+    game.timesSpotted = 1;
     game.inputManager.input.w = true;
     const ended = vi.fn();
     const unsubscribe = eventBus.on('game:runEnded', ended);
@@ -424,11 +425,42 @@ describe('Interaction prompts', () => {
 
   it('shows the extraction amount even when facing away from the exit', () => {
     game.player.money = 500;
+    game.totalCash = 1000;
     game.player.pos = game.extractionZone.center.add(new Vector2(12, 0));
     tick();
-    expect(game.interactions.target?.label).toBe('Extract with $500');
+    expect(game.interactions.target?.label).toBe('Extract for $625');
     expect(game.tryInteract()).toBe(true);
-    expect(game.bankedCash).toBe(500);
+    expect(game.bankedCash).toBe(625);
+  });
+});
+
+describe('Extraction bonuses', () => {
+  it.each([
+    { cash: 0, spotted: 0, payout: 0 },
+    { cash: 200, spotted: 0, payout: 250 },
+    { cash: 200, spotted: 3, payout: 200 },
+    { cash: 600, spotted: 1, payout: 750 },
+    { cash: 600, spotted: 0, payout: 900 },
+  ])('deposits $payout once for $cash cash and $spotted sightings', ({ cash, spotted, payout }) => {
+    game.player.money = cash;
+    game.totalCash = 600;
+    game.bankedCash = 1200;
+    game.timesSpotted = spotted;
+    game.player.pos = game.extractionZone.center.clone();
+    game.update(1 / 60);
+    expect(game.interactions.target?.label).toBe(`Extract for $${payout}`);
+    expect(game.tryInteract()).toBe(true);
+    expect(game.tryInteract()).toBe(false);
+    expect(game.getRunStats()).toMatchObject({ bankedCash: 1200 + payout, cashCollected: cash });
+  });
+
+  it('keeps prior deposits but forfeits loot and both potential bonuses on death', () => {
+    game.bankedCash = 1200;
+    game.totalCash = game.player.money = 600;
+    game.player.takeDamage(100);
+    for (let i = 0; i < 45; i++) game.update(1 / 60);
+    expect(game.runStatus).toBe('dead');
+    expect(game.getRunStats()).toMatchObject({ bankedCash: 1200, cashCollected: 600 });
   });
 });
 

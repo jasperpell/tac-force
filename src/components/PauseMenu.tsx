@@ -2,6 +2,8 @@ import { useEffectEvent, useLayoutEffect, useRef, useState } from 'react';
 import { Keyboard, Map as MapIcon, Play, RotateCcw, Undo2 } from 'lucide-react';
 import { parseRunCode } from '../engine/RunCode';
 import { isMapShortcut } from '../engine/InputManager';
+import { ExtractionBonuses } from './ExtractionBonuses';
+import type { RunStats } from '../engine/EventBus';
 import type { FloorMap } from '../engine/FloorMap';
 import { TacticalMap } from './TacticalMap';
 import { RunCodeBadge } from './RunCodeBadge';
@@ -11,6 +13,7 @@ interface PauseMenuProps {
   seed: number;
   initial: 'pause' | 'map';
   map: FloorMap;
+  stats: RunStats;
   onResume: () => void;
   onNewRun: (seed?: number) => void;
 }
@@ -35,12 +38,13 @@ function Controls() {
         <dt>H</dt><dd>Toggle debug overlays</dd>
         <dt>Esc</dt><dd>Pause, go back, or resume</dd>
       </dl>
+      <p>Extract with cash for a 25% bonus if no guard spotted you. Collect all the cash for another 25%.</p>
       <p>Dropped guns supply two magazines. Red crosses restore health. Footsteps, doors and shots can draw guards.</p>
     </div>
   );
 }
 
-export function PauseMenu({ seed, initial, map, onResume, onNewRun }: PauseMenuProps) {
+export function PauseMenu({ seed, initial, map, stats, onResume, onNewRun }: PauseMenuProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const backRef = useRef<HTMLButtonElement>(null);
   const fadeRef = useRef<Animation | null>(null);
@@ -129,6 +133,7 @@ export function PauseMenu({ seed, initial, map, onResume, onNewRun }: PauseMenuP
       <div className={`pause-panel show-${screen}`}>
         {!showingMap && <div className="pause-brand">Tac Force</div>}
         <h1 id="pause-title">{showingMap ? 'Tactical map' : confirming ? 'New Run?' : controls ? 'Controls' : 'Paused'}</h1>
+        {screen === 'pause' && <ExtractionBonuses stats={stats} />}
         {showingMap && <TacticalMap map={map} />}
         {controls && <Controls />}
         {confirming && (

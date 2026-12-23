@@ -166,4 +166,47 @@
   .run-stat-value {
     font-size: 0.875rem;
   }
+
+  .run-panel .run-code, .run-panel .extraction-bonuses {
+    margin-top: 0.625rem;
+  }
+
+  .run-actions button {
+    min-height: 2.75rem;
+    padding: 0.625rem;
+    font-size: 0.875rem;
+  }
+}
+
+@media (min-width: 580px) and (max-height: 710px) {
+  .run-panel {
+    display: grid;
+    width: min(100%, 46rem);
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: center;
+    gap: 0.75rem 1.25rem;
+  }
+
+  .run-panel h1 {
+    font-size: clamp(1.625rem, 5vw, 2.5rem);
+  }
+
+  .run-stats {
+    margin-top: 0;
+    gap: 0.5rem;
+  }
+
+  .run-stat-value {
+    font-size: clamp(0.8125rem, 2.1vw, 1rem);
+  }
+
+  .run-panel .run-code, .run-actions {
+    grid-column: 1 / -1;
+    margin: 0;
+  }
+
+  .run-actions {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 1.25rem;
+  }
 }
