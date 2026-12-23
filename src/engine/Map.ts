@@ -5,6 +5,10 @@ import { MapGenerator } from './MapGenerator';
 import { Vector2 } from './Vector2';
 import { soundSystem } from './SoundSystem';
 
+const DOOR_DRAG = 5;
+const OPEN_ANGLE = 85 * Math.PI / 180;
+const LATCH_OVERSHOOT = 0.2;
+
 export function getDoorHandlePos(seg: LineSegment): Vector2 {
   const dx = seg.p2.x - seg.p1.x;
   const dy = seg.p2.y - seg.p1.y;
@@ -151,27 +155,22 @@ export class Map {
 
   public update(dt: number, playerPos: Vector2) {
     let anyDoorAngleChanged = false;
+    const dragFactor = Math.exp(-DOOR_DRAG * dt);
 
     for (const id in this.doorCurrentAngles) {
-      if (this.doorAngularVelocity[id] === undefined) {
-        this.doorAngularVelocity[id] = 0;
-      }
-
       const prevV = this.doorAngularVelocity[id];
+      if (!prevV) continue;
       const prevAngle = this.doorCurrentAngles[id];
-      let v = prevV;
       let current = prevAngle;
 
-      // Friction
-      v -= v * 5 * dt;
-
-      let newCurrent = current + v * dt;
+      // Integrate angular drag exactly. A free impulse v0 travels v0 / drag
+      // radians, independent of the simulation timestep.
+      let v = prevV * dragFactor;
+      let newCurrent = current + (prevV - v) / DOOR_DRAG;
 
       // Skip wall collision checks for stationary doors
       if (Math.abs(v) <= 0.001 && Math.abs(newCurrent - prevAngle) <= 0.0001) {
-        if (prevV !== 0) {
-          this.doorAngularVelocity[id] = 0;
-        }
+        this.doorAngularVelocity[id] = 0;
         continue;
       }
 
@@ -608,11 +607,7 @@ export class Map {
   isDoorClosed(doorId: string): boolean {
     const currentAngle = this.doorCurrentAngles[doorId] || 0;
     const angVel = this.doorAngularVelocity[doorId] || 0;
-    return Math.abs(currentAngle) < 0.25 && Math.abs(angVel) < 0.1;
-  }
-
-  willOpenDoor(doorId: string): boolean {
-    return Math.abs(this.getDoorAngle(doorId)) < 0.05 && Math.abs(this.getDoorAngularVelocity(doorId)) < 0.1;
+    return !this.doorIsBroken[doorId] && Math.abs(currentAngle) < 0.25 && Math.abs(angVel) < 0.1;
   }
 
   getDoorAngle(doorId: string): number {
@@ -633,45 +628,41 @@ export class Map {
   }
 
   interactDoorById(doorId: string, worldX: number, worldY: number): void {
-    const nearestDoorSeg = this.allSegments.find((s) => (s.doorId || s.id) === doorId);
+    const nearestDoorSeg = this.allSegments.find(s =>
+      s.isDoor && s.hasHandle !== false && (s.doorId || s.id) === doorId
+    );
     if (!nearestDoorSeg) return;
 
     const doorsToOpen = [nearestDoorSeg];
-
+    const axis = nearestDoorSeg.p2.sub(this.doorHinges[doorId] ?? nearestDoorSeg.p1);
     for (const seg of this.allSegments) {
-      if (seg.isDoor && (seg.doorId || seg.id) !== doorId && seg.p2.distSq(nearestDoorSeg.p2) < 0.01) {
-        doorsToOpen.push(seg);
-      }
+      const id = seg.doorId ?? seg.id;
+      if (!seg.isDoor || seg.hasHandle === false || !id || id === doorId) continue;
+      if (seg.p2.distSq(nearestDoorSeg.p2) >= 0.01) continue;
+      // Only collinear, opposing leaves make a double door.
+      const otherAxis = seg.p2.sub(this.doorHinges[id] ?? seg.p1);
+      if (axis.normalize().dot(otherAxis.normalize()) < -0.99) doorsToOpen.push(seg);
     }
 
-    let soundPlayed = false;
+    const opening = this.isDoorClosed(doorId);
+    if (opening) soundSystem.playDoorOpen(getDoorHandlePos(nearestDoorSeg), new Vector2(worldX, worldY));
 
     for (const doorSeg of doorsToOpen) {
       const id = doorSeg.doorId || doorSeg.id!;
       const currentAngle = this.doorCurrentAngles[id] || 0;
-      if (this.willOpenDoor(id)) {
-        const dx = doorSeg.p2.x - doorSeg.p1.x;
-        const dy = doorSeg.p2.y - doorSeg.p1.y;
-
-        const nx = -dy;
-        const ny = dx;
-
-        const px = doorSeg.p1.x - worldX;
-        const py = doorSeg.p1.y - worldY;
-
-        const dot = px * nx + py * ny;
+      if (opening) {
+        if (!this.isDoorClosed(id)) continue;
+        const hinge = this.doorHinges[id] ?? doorSeg.p1;
+        const axis = doorSeg.p2.sub(hinge);
+        const dot = (hinge.y - worldY) * axis.x - (hinge.x - worldX) * axis.y;
         const sign = dot > 0 ? 1 : -1;
 
         this.doorMaxSwing[id] = sign * (Math.PI * 0.75);
-        this.doorAngularVelocity[id] = sign * 1.5;
-
-        if (!soundPlayed) {
-          soundSystem.playDoorOpen(getDoorHandlePos(doorSeg), new Vector2(worldX, worldY));
-          soundPlayed = true;
-        }
+        this.doorAngularVelocity[id] = DOOR_DRAG * (sign * OPEN_ANGLE - currentAngle);
       } else {
-        const sign = Math.sign(currentAngle) || 1;
-        this.doorAngularVelocity[id] = (this.doorAngularVelocity[id] || 0) - sign * (Math.PI * 2.5);
+        // Reach the latch even after a strong push, or when reversing mid-swing.
+        const sign = Math.sign(currentAngle || this.doorAngularVelocity[id]);
+        this.doorAngularVelocity[id] = -DOOR_DRAG * (currentAngle + sign * LATCH_OVERSHOOT);
       }
     }
   }

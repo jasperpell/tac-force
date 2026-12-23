@@ -94,7 +94,7 @@ export function findInteractions(scene: Scene, exit: Vector2 | null): Interactio
     if (!segment.isDoor || segment.hasHandle === false || !doorId) continue;
     const pos = getDoorHandlePos(segment);
     if (inReach(pos)) {
-      const label = map.willOpenDoor(doorId) ? 'Open door' : 'Close door';
+      const label = map.isDoorClosed(doorId) ? 'Open door' : 'Close door';
       offer({ kind: 'door', pos, doorId, segment, label });
     }
   }

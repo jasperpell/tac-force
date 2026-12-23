@@ -85,6 +85,27 @@ describe('Facility placement', () => {
   });
 });
 
+describe('Door traversal', () => {
+  it('lets the player open the starting door and walk straight through', async () => {
+    game.stop();
+    game = new Game(game.canvas, { seed: 0 });
+    await game.weaponsReady;
+    game.enemies = [];
+    const door = game.walls.find(wall => wall.isDoor)!;
+    const center = door.p1.add(door.p2).mul(0.5);
+    const forward = game.player.dir;
+    game.player.pos = center.sub(forward.mul(20));
+    game.snapCameraToPlayer();
+    game.update(1 / 60);
+    expect(game.interactions.target).toMatchObject({ kind: 'door', label: 'Open door' });
+    expect(game.tryInteract()).toBe(true);
+    for (let i = 0; i < 60; i++) game.update(1 / 60);
+    game.inputManager.input.w = true;
+    for (let i = 0; i < 36; i++) game.update(1 / 60);
+    expect(game.player.pos.sub(center).dot(forward)).toBeGreaterThan(game.player.radius);
+  });
+});
+
 describe('Replaying a run', () => {
   it('rebuilds the same floor and patrols without depending on global randomness', async () => {
     async function snapshot(seed: number, floor: number) {
