@@ -25,6 +25,7 @@ Within the same game version, each code reproduces every floor's layout, cash, s
 - A new 32×32 facility each run, with rooms, single and double doors, breakable windows, and low and tall cabinets. The spawn room is placed on a random outer edge and does not contain cash.
 - Fog of war from a 160° field of view. Solid walls and tall cabinets block vision. Windows do not. Space you have already seen stays on screen, darkened, instead of turning transparent, and an enemy you lose sight of leaves a dim marker at the last place you saw them.
 - Sound is part of stealth. Footsteps and gunshots raise enemy suspicion. Events you cannot see still flash in the fog, scaled by how loud they are.
+- You have two noise decoys per floor. Hold **Q** to preview the landing point, release to throw, or right-click to cancel. A decoy travels up to six tiles, clearing low cabinets and stopping at solid cover or glass. It chirps three times, two seconds apart. Guards within 4.5 tiles investigate, with half the range through one wall. Guards already in combat ignore it.
 - Up to twelve guards patrol the first floor. Each subsequent floor adds up to two more, capped at twenty. Guards investigate sounds and turn to face them. A full suspicion meter and visual contact trigger combat. Each guard that confirms your position adds one to **Spotted**. Break sight for 1.5 seconds to send them searching your last known location. Their dropped rifles and pistols supply two magazines of matching ammo.
 - Two weapons, driven by JSON configs: an automatic Assault Rifle (30-round magazine, 120 in reserve) and a semi-automatic Pistol (17-round magazine, 51 in reserve). Aiming down sights slows movement and tightens the pose. Reloads eject a magazine. Shots produce recoil, casings, and debris.
 - A single **E** prompt identifies the nearest usable door handle, cash, ammo, medkit, or exit. It previews the amount you will gain. Intact glass blocks your reach. Cash and medkits ride on low cabinets when you push them.
@@ -114,6 +115,7 @@ Publishing needs a `SITE_DEPLOY_KEY` Actions secret in this repository: the priv
 | Mouse | Aim |
 | Left mouse | Shoot. The rifle is automatic, the pistol fires once per click |
 | Right mouse | Aim down sights. Movement slows and footsteps no longer alert guards |
+| Q | Hold to aim a noise decoy, release to throw, right-click to cancel |
 | R | Reload |
 | 1 / 2 / mouse wheel | Assault Rifle / Pistol / switch weapons. Switching cancels a reload |
 | E | Use the displayed action. Open or close doors, collect cash or ammo, heal, or extract at the green EXIT marker |

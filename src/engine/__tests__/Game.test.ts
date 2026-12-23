@@ -432,6 +432,96 @@ describe('Interaction prompts', () => {
   });
 });
 
+describe('Decoy equipment', () => {
+  beforeEach(async () => {
+    game.start();
+    await game.weaponsReady;
+  });
+
+  const q = (type: 'keydown' | 'keyup') => window.dispatchEvent(Object.assign(new Event(type), { key: 'q' }));
+  function toss() {
+    q('keydown');
+    q('keyup');
+  }
+
+  it('limits throws per floor without spending ammo, cash, or shots', () => {
+    const change = vi.fn();
+    const unbind = eventBus.on('decoy:changed', change);
+    game.walls = [{ p1: new Vector2(175, 20), p2: new Vector2(175, 120), isWindow: true }];
+    toss();
+    expect(game.decoys[0].destination).toEqual(new Vector2(172, 100));
+    expect(game.decoysLeft).toBe(1);
+    toss();
+    toss();
+    expect(game.decoys).toHaveLength(2);
+    expect(game.decoysLeft).toBe(0);
+    expect(change).toHaveBeenLastCalledWith({ remaining: 0, aiming: false });
+    unbind();
+    expect(game.player.ammo).toBe(30);
+    expect(game.shotsFired).toBe(0);
+    expect(game.player.money).toBe(0);
+  });
+
+  it('cancels on right click, pause, and reload, and ignores a late key release', async () => {
+    Object.assign(game.canvas, {
+      getBoundingClientRect: () => ({ left: 0, top: 0, width: 800, height: 600 }),
+    });
+    q('keydown');
+    expect(game.aimingDecoy).toBe(true);
+    game.canvas.dispatchEvent(Object.assign(new Event('mousedown'), { clientX: 500, clientY: 300, button: 2 }));
+    q('keyup');
+    expect(game.aimingDecoy).toBe(false);
+    q('keydown');
+    game.pause();
+    game.start();
+    await game.weaponsReady;
+    q('keyup');
+    game.player.ammo--;
+    q('keydown');
+    window.dispatchEvent(Object.assign(new Event('keydown'), { key: 'r' }));
+    q('keyup');
+    toss();
+    expect(game.decoysLeft).toBe(2);
+    expect(game.decoys).toHaveLength(0);
+  });
+
+  it('pulses three times even without an audio device, then releases the spent decoy', () => {
+    const chirps: Vector2[] = [];
+    const unbind = eventBus.on('sound:played', ({ type, pos }) => {
+      if (type === 'decoy') chirps.push(pos);
+    });
+    toss();
+    const target = game.decoys[0].destination;
+    for (let i = 0; i < 360; i++) game.update(1 / 60);
+    unbind();
+    expect(chirps).toEqual([target, target, target]);
+    expect(game.decoys).toHaveLength(0);
+  });
+
+  it('only redirects guards that can hear a landing and have no confirmed target', () => {
+    const guard = (x: number, y: number) => new Enemy(x, y, undefined, 'assault_rifle', () => 0);
+    const nearby = guard(260, 100);
+    const behindWall = guard(350, 100);
+    const distant = guard(550, 100);
+    const busy = guard(260, 150);
+    busy.awarenessState = 'engaged';
+    busy.investigateTarget = new Vector2(280, 150);
+    game.enemies = [nearby, behindWall, distant, busy];
+    game.walls = [{ p1: new Vector2(300, 20), p2: new Vector2(300, 240) }];
+    toss();
+    const decoy = game.decoys[0];
+    game.update(1 / 60);
+    expect(nearby.awarenessState).toBe('idle');
+    for (let i = 0; i < 22; i++) game.update(1 / 60);
+    expect(nearby.investigateTarget).toEqual(decoy.pos);
+    expect(nearby.awarenessState).toBe('investigating');
+    expect(behindWall.awarenessState).toBe('idle');
+    expect(distant.awarenessState).toBe('idle');
+    expect(busy.investigateTarget).toEqual(new Vector2(280, 150));
+    expect(game.timesSpotted).toBe(0);
+  });
+});
+
 describe('Stealth scoring', () => {
   it('reports the first confirmed sighting on extraction, with no points for noise alone', async () => {
     game.stop();

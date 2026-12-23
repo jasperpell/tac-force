@@ -39,6 +39,8 @@ export type GameEventMap = {
   'weapon:switched': { activeWeapon: 1 | 2 };
   'game:devModeToggled': { devMode: boolean };
   'game:toggleDevMode': {};
+  'decoy:input': 'aim' | 'throw' | 'cancel';
+  'decoy:changed': { remaining: number; aiming: boolean };
   'game:interact': { position: Vector2 };
   'game:statsChanged': RunStats;
   'game:navigationChanged': Navigation;

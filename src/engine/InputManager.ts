@@ -99,12 +99,20 @@ export class InputManager {
   private handleKeyDown(e: KeyboardEvent) {
     if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
     const key = e.key.toLowerCase();
-    if (!isMoveKey(key) && !['1', '2', 'e', 'r', 'h'].includes(key)) return;
+    if (!isMoveKey(key) && !['1', '2', 'e', 'r', 'h', 'q'].includes(key)) return;
     e.preventDefault();
     // A key held across a pause must be released before it can act again.
     if (e.repeat) return;
-    if (isMoveKey(key)) this.input[key] = true;
-    else if (key === '1' || key === '2') {
+    if (key === 'q') {
+      eventBus.emit('decoy:input', 'aim');
+      return;
+    }
+    if (isMoveKey(key)) {
+      this.input[key] = true;
+      return;
+    }
+    eventBus.emit('decoy:input', 'cancel');
+    if (key === '1' || key === '2') {
       eventBus.emit('weapon:switched', { activeWeapon: key === '1' ? 1 : 2 });
     } else if (key === 'e') eventBus.emit('game:interact', { position: this.mousePos });
     else if (key === 'r') eventBus.emit('weapon:reloadRequested', {});
@@ -115,6 +123,9 @@ export class InputManager {
     // Release movement even if a modifier was pressed after the movement key.
     const key = e.key.toLowerCase();
     if (isMoveKey(key)) this.input[key] = false;
+    if (key === 'q') {
+      eventBus.emit('decoy:input', e.ctrlKey || e.metaKey || e.altKey ? 'cancel' : 'throw');
+    }
   }
 
   /** Capture a tap and its aim point even when mouseup precedes the next tick. */
@@ -141,6 +152,7 @@ export class InputManager {
 
   private handleMouseDown(e: MouseEvent) {
     this.handleMouseMove(e);
+    if (e.button === 0 || e.button === 2) eventBus.emit('decoy:input', 'cancel');
     if (e.button === 0) {
       if (!this.input.isMouseDown) this.pendingFire ??= this.screenMousePos;
       this.input.isMouseDown = true;
@@ -172,6 +184,7 @@ export class InputManager {
     const now = performance.now();
     if (now - this.lastWheelSwitchTime < InputManager.WHEEL_SWITCH_COOLDOWN_MS) return;
     this.lastWheelSwitchTime = now;
+    eventBus.emit('decoy:input', 'cancel');
     const nextWeapon: 1 | 2 = this.activeWeaponSlot === 1 ? 2 : 1;
     eventBus.emit('weapon:switched', { activeWeapon: nextWeapon });
   }
@@ -180,15 +193,19 @@ export class InputManager {
     cameraPos: Vector2, cameraZoom: number, canvasWidth: number, canvasHeight: number, playerPos: Vector2,
     aim: Vector2 | null = this.screenMousePos
   ) {
-    if (!aim) {
-      // The player retains the last valid facing until the pointer enters the game.
-      this.mousePos = playerPos;
-      return;
-    }
+    // The player retains the last valid facing until the pointer enters the game.
+    this.mousePos = this.worldPointer(cameraPos, cameraZoom, canvasWidth, canvasHeight, aim) ?? playerPos;
+  }
+
+  worldPointer(
+    cameraPos: Vector2, cameraZoom: number, canvasWidth: number, canvasHeight: number,
+    aim: Vector2 | null = this.screenMousePos
+  ): Vector2 | null {
+    if (!aim) return null;
     const cx = canvasWidth / 2;
     const cy = canvasHeight / 2;
     const worldX = (aim.x - cx) / cameraZoom + cx + cameraPos.x;
     const worldY = (aim.y - cy) / cameraZoom + cy + cameraPos.y;
-    this.mousePos = new Vector2(worldX, worldY);
+    return new Vector2(worldX, worldY);
   }
 }

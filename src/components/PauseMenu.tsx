@@ -28,6 +28,7 @@ function Controls() {
         <dt>Right button</dt><dd>Hold to aim down sights and walk silently</dd>
         <dt>Left button</dt><dd>Hold for rifle fire, click for each pistol shot</dd>
         <dt>E</dt><dd>Use doors, take cash or ammo, heal, or extract</dd>
+        <dt>Q</dt><dd>Hold to aim a decoy, release to throw. Right-click to cancel. Two per floor.</dd>
         <dt>R</dt><dd>Reload</dd>
         <dt>1 / 2 / wheel</dt><dd>Switch weapons and cancel a reload</dd>
         <dt>M</dt><dd>Pause and view the explored floor map</dd>

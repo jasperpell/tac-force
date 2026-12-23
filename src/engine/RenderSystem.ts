@@ -10,6 +10,8 @@ import { SmallCabinet } from '../entities/SmallCabinet';
 import { LargeCabinet } from '../entities/LargeCabinet';
 import { Cash, VISION_FOV_HALF_ANGLE_DEG } from '../entities/Cash';
 import { Medkit } from '../entities/Medkit';
+import type { NoiseDecoy } from '../entities/NoiseDecoy';
+import { drawDecoy, drawDecoyAim } from './DrawDecoy';
 import { drawInteractTooltip, drawInteractProximityCircle } from './InteractTooltip';
 import type { Interactions } from './Interactions';
 import { Vector2 } from './Vector2';
@@ -84,6 +86,8 @@ export interface RenderState {
   magazines: MagazineDrop[];
   gunDrops: GunDrop[];
   medkits: Medkit[];
+  decoys: NoiseDecoy[];
+  decoyTarget: Vector2 | null;
   bloodSplatters: BloodSplatter[];
   smallCabinets: SmallCabinet[];
   largeCabinets: LargeCabinet[];
@@ -1038,6 +1042,9 @@ export class RenderSystem {
       for (const gun of state.gunDrops) {
         gun.draw(ctx);
       }
+
+      for (const decoy of state.decoys) drawDecoy(ctx, decoy);
+      if (state.decoyTarget) drawDecoyAim(ctx, state.player.pos, state.decoyTarget);
 
       // Bullet tracers clipped to FOV so unseen enemy gunfire doesn't streak across unexplored fog
       for (const bullet of state.bullets) {

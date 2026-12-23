@@ -17,6 +17,7 @@ import { SmallCabinet } from '../entities/SmallCabinet';
 import { LargeCabinet } from '../entities/LargeCabinet';
 import { Cash, isPointInFOV } from '../entities/Cash';
 import { Medkit } from '../entities/Medkit';
+import { DECOYS_PER_FLOOR, DECOY_RADIUS, landingPoint, NoiseDecoy } from '../entities/NoiseDecoy';
 import { soundSystem } from './SoundSystem';
 import { Map, getDoorApproachPos } from './Map';
 import { findInteractions } from './Interactions';
@@ -57,6 +58,9 @@ export class Game {
   largeCabinets: LargeCabinet[] = [];
   cashes: Cash[] = [];
   medkits: Medkit[] = [];
+  decoys: NoiseDecoy[] = [];
+  decoysLeft = DECOYS_PER_FLOOR;
+  aimingDecoy = false;
   floatingTexts: FloatingText[] = [];
   pendingPickupCash: Cash | null = null;
   pendingPickupGun: GunDrop | null = null;
@@ -474,6 +478,18 @@ export class Game {
       eventBus.emit('game:devModeToggled', { devMode: this.devMode });
     });
 
+    const unbindDecoy = eventBus.on('decoy:input', command => {
+      if (command === 'aim') {
+        if (this.canThrowDecoy()) this.setDecoyAim(true);
+        return;
+      }
+      if (command === 'throw' && this.aimingDecoy && this.canThrowDecoy()) {
+        this.decoys.push(new NoiseDecoy(this.player.pos, this.getDecoyTarget()));
+        this.decoysLeft--;
+      }
+      this.setDecoyAim(false);
+    });
+
     const unbindFootstep = eventBus.on('player:footstep', ({ pos }) => {
       this.alertEnemies(pos, 65, 0.08);
     });
@@ -497,6 +513,7 @@ export class Game {
     });
 
     const unbindDied = eventBus.on('player:died', () => {
+      this.setDecoyAim(false);
       this.deathDelayTimer = 0.65;
       this.cameraShake = Math.max(this.cameraShake, 6);
     });
@@ -506,11 +523,45 @@ export class Game {
       unbindReload,
       unbindWeaponSwitch,
       unbindDevMode,
+      unbindDecoy,
       unbindFootstep,
       unbindSound,
       unbindDamaged,
       unbindDied
     );
+  }
+
+  private canThrowDecoy() {
+    return this.runStatus === 'playing' && !this.player.isDead && this.decoysLeft > 0 &&
+      !this.player.isReloading && !this.player.isOpeningDoor() && !this.player.isPickingUpCash() &&
+      !this.inputManager.input.isMouseDown;
+  }
+
+  private setDecoyAim(aiming: boolean) {
+    if (aiming === this.aimingDecoy) return;
+    this.aimingDecoy = aiming;
+    eventBus.emit('decoy:changed', { remaining: this.decoysLeft, aiming });
+  }
+
+  private getDecoyTarget() {
+    const pointer = this.inputManager.worldPointer(
+      this.cameraPos, this.cameraZoom, this.canvas.width, this.canvas.height
+    );
+    const target = pointer ?? this.player.pos.add(this.player.dir.mul(this.map.tileSize * 4));
+    return landingPoint(this.player.pos, target, this.getEnvironmentSegments());
+  }
+
+  private pulseDecoy(pos: Vector2) {
+    soundSystem.playDecoy(pos, this.player.pos);
+    for (const guard of this.enemies) {
+      if (guard.isDead || guard.awarenessState === 'engaged') continue;
+      const distance = guard.pos.dist(pos);
+      if (distance > DECOY_RADIUS) continue;
+      const walls = Pathfinder.countObstructingWalls(pos, guard.pos, this.walls);
+      if (walls > 1 || (walls === 1 && distance > DECOY_RADIUS / 2)) continue;
+      // Repeated chirps hold attention without building up combat suspicion.
+      guard.alertTo(pos, Math.max(0, 0.3 - guard.suspicionMeter), 4);
+    }
   }
 
   private updateInteractions() {
@@ -555,6 +606,7 @@ export class Game {
     // Invalidate a pending start even if the weapon sprites are still loading.
     this.startGeneration++;
     this.gameLoop.stop();
+    this.setDecoyAim(false);
     this.inputManager.destroy();
   }
 
@@ -1086,6 +1138,7 @@ export class Game {
       firePress ?? this.inputManager.screenMousePos
     );
 
+    const obstacles = this.getEnvironmentSegments();
     this.player.update(
       dt,
       this.inputManager.input,
@@ -1093,8 +1146,13 @@ export class Game {
       this.walls,
       this.getAccuracyAngle(),
       this.map,
-      this.getEnvironmentSegments()
+      obstacles
     );
+    for (let i = this.decoys.length - 1; i >= 0; i--) {
+      const decoy = this.decoys[i];
+      decoy.update(dt, obstacles, pos => this.pulseDecoy(pos));
+      if (decoy.expired) this.decoys.splice(i, 1);
+    }
 
     this.simulationTime += dt;
     const time = this.simulationTime;
@@ -1505,6 +1563,8 @@ export class Game {
         magazines: this.magazines,
         gunDrops: this.gunDrops,
         medkits: this.medkits,
+        decoys: this.decoys,
+        decoyTarget: this.aimingDecoy ? this.getDecoyTarget() : null,
         bloodSplatters: this.bloodSplatters,
         smallCabinets: this.smallCabinets,
         largeCabinets: this.largeCabinets,

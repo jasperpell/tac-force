@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { DECOYS_PER_FLOOR } from '../entities/NoiseDecoy';
 import type { Game } from '../engine/Game';
 import { WeaponPanel } from './WeaponPanel';
 import { eventBus } from '../engine/EventBus';
@@ -42,6 +43,7 @@ export function HUD({ gameRef, paused }: { gameRef: React.RefObject<Game | null>
   const [health, setHealth] = useState(100);
   const [maxHealth, setMaxHealth] = useState(100);
   const [money, setMoney] = useState(0);
+  const [decoys, setDecoys] = useState({ remaining: DECOYS_PER_FLOOR, aiming: false });
   const [navigation, setNavigation] = useState<Navigation | null>(null);
   const [stats, setStats] = useState<RunStats>({
     floor: 1,
@@ -93,6 +95,7 @@ export function HUD({ gameRef, paused }: { gameRef: React.RefObject<Game | null>
       setStats(data);
     });
 
+    const unbindDecoys = eventBus.on('decoy:changed', setDecoys);
     const unbindNavigation = eventBus.on('game:navigationChanged', setNavigation);
     const initialStats = gameRef.current?.getRunStats();
     if (initialStats) {
@@ -104,6 +107,7 @@ export function HUD({ gameRef, paused }: { gameRef: React.RefObject<Game | null>
       unbindHealth();
       unbindMoney();
       unbindStats();
+      unbindDecoys();
       unbindNavigation();
     };
   }, [gameRef]);
@@ -168,7 +172,7 @@ export function HUD({ gameRef, paused }: { gameRef: React.RefObject<Game | null>
   const healthRatio = Math.max(0, Math.min(1, health / maxHealth));
 
   return (
-    <div ref={hudRef} className="hud-container">
+    <div ref={hudRef} className={`hud-container${decoys.aiming ? ' aiming-decoy' : ''}`}>
       <div className="mission-strip">
         <div className="mission-goal">
           <div className="floor-name">Floor {String(stats.floor).padStart(2, '0')}</div>
@@ -218,7 +222,12 @@ export function HUD({ gameRef, paused }: { gameRef: React.RefObject<Game | null>
         </div>
       </div>
 
-      {stats.floor === 1 && navigation?.inSpawn && (
+      {decoys.aiming ? (
+        <div className="spawn-hints decoy-hints">
+          <span>Release <kbd>Q</kbd> to throw</span>
+          <span><kbd>RMB</kbd> Cancel</span>
+        </div>
+      ) : stats.floor === 1 && navigation?.inSpawn && (
         <div className="spawn-hints">
           <span><kbd>WASD</kbd> Move</span>
           <span><kbd>E</kbd> Interact</span>
@@ -232,6 +241,9 @@ export function HUD({ gameRef, paused }: { gameRef: React.RefObject<Game | null>
           <div className="money-item">
             <DollarSign size={20} />
             <span>{money}</span>
+          </div>
+          <div className={`decoy-stock${decoys.remaining === 0 ? ' depleted' : ''}`} aria-live="polite">
+            <kbd>Q</kbd> Decoy ×{decoys.remaining}
           </div>
         </div>
         <div className={`health-row${healthRatio <= 0.35 ? ' critical' : ''}`}>

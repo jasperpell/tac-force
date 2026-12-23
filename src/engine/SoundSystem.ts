@@ -11,6 +11,7 @@ export type SoundType =
   | 'casingBounce'
   | 'debrisBounce'
   | 'glassBounce'
+  | 'decoy'
   | 'doorOpen'
   | 'doorSlam'
   | 'glassCrack'
@@ -27,6 +28,7 @@ export const SOUND_LOUDNESS: Record<SoundType, number> = {
   wallHit: 0.5,
   emptyMag: 0.4,
   doorOpen: 0.35,
+  decoy: 0.4,
   magDrop: 0.18,
   footstep: 0.12,
   enemyFootstep: 0.06,
@@ -746,6 +748,16 @@ export class SoundSystem {
     gain.connect(this.ctx.destination);
     osc.start(startTime);
     osc.stop(startTime + duration + 0.01);
+  }
+
+  playDecoy(pos: Vector2, listener: Vector2) {
+    const gain = this.distanceFactor(pos, listener) * 0.1;
+    if (gain <= 0) return;
+    this.emitWorldSound(pos, 'decoy');
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+    this.playToneDrop(now, 0.085, 'sine', 1150, 1520, gain);
+    this.playToneDrop(now + 0.115, 0.13, 'sine', 1520, 1190, gain * 0.8);
   }
 
   playHitmarker(isKill: boolean = false) {
