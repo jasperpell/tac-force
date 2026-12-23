@@ -35,7 +35,8 @@ export function drawInteractTooltip(
   ctx: CanvasRenderingContext2D,
   action: Interaction,
   anchor: Vector2,
-  player: Vector2
+  player: Vector2,
+  key: string
 ): void {
   const enabled = action.kind !== 'full';
   const accent = action.kind === 'subdue' ? '#9bd8ff'
@@ -43,7 +44,7 @@ export function drawInteractTooltip(
   ctx.save();
   ctx.font = '700 13px "JetBrains Mono", monospace';
   ctx.textBaseline = 'middle';
-  const keyWidth = enabled ? 28 : 0;
+  const keyWidth = enabled ? Math.max(28, Math.ceil(ctx.measureText(key).width) + 18) : 0;
   const width = Math.ceil(ctx.measureText(action.label).width) + keyWidth + 20;
   const left = Math.round(Math.max(6, Math.min(ctx.canvas.width - width - 6, anchor.x - width / 2)));
   const below = anchor.y < 76 || (anchor.y > player.y && anchor.y < ctx.canvas.height - 76);
@@ -64,10 +65,10 @@ export function drawInteractTooltip(
   ctx.strokeRect(left + 0.5, top + 0.5, width - 1, 31);
   if (enabled) {
     ctx.fillStyle = accent;
-    ctx.fillRect(left + 6, top + 6, 20, 20);
+    ctx.fillRect(left + 6, top + 6, keyWidth - 8, 20);
     ctx.fillStyle = '#091115';
     ctx.textAlign = 'center';
-    ctx.fillText('E', left + 16, top + 16);
+    ctx.fillText(key, left + 2 + keyWidth / 2, top + 16);
   }
   ctx.fillStyle = enabled ? accent : '#b3c3cc';
   ctx.textAlign = 'left';

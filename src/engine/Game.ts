@@ -32,6 +32,7 @@ import { eventBus } from './EventBus';
 import type { Navigation, RunStats } from './EventBus';
 import { bearingTo, reachedWaypoint } from './Navigation';
 import { InputManager } from './InputManager';
+import { keyLabel } from './Keybindings';
 import { GameLoop } from './GameLoop';
 import { floorRandom, newRunSeed } from './RunCode';
 import { RenderSystem } from './RenderSystem';
@@ -1545,6 +1546,7 @@ export class Game {
         cashes: this.cashes,
         walls: this.walls,
         interactions: this.interactions,
+        interactKey: keyLabel(this.inputManager.keys.interact),
         extractionZone: this.extractionZone,
         floatingTexts: this.floatingTexts,
         cameraPos: new Vector2(this.cameraPos.x + shakeX, this.cameraPos.y + shakeY),

@@ -1,6 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { DECOYS_PER_FLOOR } from '../entities/NoiseDecoy';
 import type { Game } from '../engine/Game';
+import { keyLabel, movementLabel } from '../engine/Keybindings';
+import type { Keybindings } from '../engine/Keybindings';
 import { WeaponPanel } from './WeaponPanel';
 import { StealthStatus } from './StealthStatus';
 import { eventBus } from '../engine/EventBus';
@@ -57,9 +59,10 @@ interface HUDProps {
   gameRef: React.RefObject<Game | null>;
   paused: boolean;
   hasSavedRun: boolean;
+  keys: Keybindings;
 }
 
-export function HUD({ gameRef, paused, hasSavedRun }: HUDProps) {
+export function HUD({ gameRef, paused, hasSavedRun, keys }: HUDProps) {
   const hudRef = useRef<HTMLDivElement>(null);
   const weaponBoxRefs = useRef<Array<HTMLDivElement | null>>([null, null]);
   const [weapons, setWeapons] = useState({
@@ -215,7 +218,7 @@ export function HUD({ gameRef, paused, hasSavedRun }: HUDProps) {
             {stats.cashTotal === 0 ? 'Reach the exit' : stats.cashCollected > 0 ? `Extract for $${payout.total.toLocaleString()}` : 'Collect cash and extract'}
           </div>
           <div className="mission-help">
-            <span><kbd>M</kbd> Map</span>
+            <span><kbd>{keyLabel(keys.map)}</kbd> Map</span>
             <span><kbd>Esc</kbd> {hasSavedRun && navigation?.inSpawn ? 'Saved run' : 'Pause'}</span>
           </div>
         </div>
@@ -253,13 +256,13 @@ export function HUD({ gameRef, paused, hasSavedRun }: HUDProps) {
 
       {decoys.aiming ? (
         <div className="spawn-hints decoy-hints">
-          <span>Release <kbd>Q</kbd> to throw</span>
+          <span>Release <kbd>{keyLabel(keys.decoy)}</kbd> to throw</span>
           <span><kbd>RMB</kbd> Cancel</span>
         </div>
       ) : (ready || (stats.floor === 1 && navigation?.inSpawn)) && (
         <div className="spawn-hints">
-          <span className={ready ? 'start-hint' : undefined}><kbd>WASD</kbd> {ready ? 'Move to start' : 'Move'}</span>
-          <span><kbd>E</kbd> Interact</span>
+          <span className={ready ? 'start-hint' : undefined}><kbd>{movementLabel(keys)}</kbd> {ready ? 'Move to start' : 'Move'}</span>
+          <span><kbd>{keyLabel(keys.interact)}</kbd> Interact</span>
           <span><kbd>RMB</kbd> Aim &amp; sneak</span>
           <span><kbd>LMB</kbd> Fire</span>
         </div>
@@ -272,7 +275,7 @@ export function HUD({ gameRef, paused, hasSavedRun }: HUDProps) {
             <span>{money}</span>
           </div>
           <div className={`decoy-stock${decoys.remaining === 0 ? ' depleted' : ''}`} aria-live="polite">
-            <kbd>Q</kbd> Decoy ×{decoys.remaining}
+            <kbd>{keyLabel(keys.decoy)}</kbd> Decoy ×{decoys.remaining}
           </div>
         </div>
         <div className={`health-row${healthRatio <= 0.35 ? ' critical' : ''}`}>
@@ -293,6 +296,7 @@ export function HUD({ gameRef, paused, hasSavedRun }: HUDProps) {
 
       <div className="hud-bottom-right">
         <WeaponPanel
+          keys={keys}
           ref={el => { weaponBoxRefs.current[0] = el; }}
           slot={1}
           name={assaultRifleConfig.displayName}
@@ -304,6 +308,7 @@ export function HUD({ gameRef, paused, hasSavedRun }: HUDProps) {
           backupAvailable={pistol.ammo + pistol.reserve > 0}
         />
         <WeaponPanel
+          keys={keys}
           ref={el => { weaponBoxRefs.current[1] = el; }}
           slot={2}
           name={pistolConfig.displayName}

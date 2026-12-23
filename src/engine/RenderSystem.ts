@@ -104,6 +104,7 @@ export interface RenderState {
   cashes: Cash[];
   walls: LineSegment[];
   interactions: Interactions;
+  interactKey: string;
   extractionZone: ExtractionZone;
   floatingTexts: FloatingText[];
   cameraPos: Vector2;
@@ -1014,7 +1015,7 @@ export class RenderSystem {
       const action = state.interactions.target;
       if (action) {
         const anchor = this.worldToScreen(action.pos, state.cameraPos, state.cameraZoom, cx, cy);
-        drawInteractTooltip(ctx, action, anchor, playerScreen);
+        drawInteractTooltip(ctx, action, anchor, playerScreen, state.interactKey);
       }
     }
 

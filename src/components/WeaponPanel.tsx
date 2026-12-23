@@ -1,8 +1,11 @@
 import type { CSSProperties, Ref } from 'react';
+import { DEFAULT_KEYS, keyLabel } from '../engine/Keybindings';
+import type { Keybindings } from '../engine/Keybindings';
 
 interface WeaponPanelProps {
   ref: Ref<HTMLDivElement>;
   slot: 1 | 2;
+  keys?: Keybindings;
   active: boolean;
   icon: string;
   name: string;
@@ -13,7 +16,7 @@ interface WeaponPanelProps {
 }
 
 export function WeaponPanel({
-  ref, slot, active, icon, name, mode, rounds, reloadSeconds, backupAvailable,
+  ref, slot, keys = DEFAULT_KEYS, active, icon, name, mode, rounds, reloadSeconds, backupAvailable,
 }: WeaponPanelProps) {
   const { ammo, maxAmmo, reserve } = rounds;
   const reloading = active && reloadSeconds > 0;
@@ -21,12 +24,14 @@ export function WeaponPanel({
   const low = ammo < maxAmmo / 4;
   const tone = reloading ? 'reloading' : ammo === 0 ? 'ammo-empty' : low ? 'ammo-low' : '';
 
+  const slotKey = keyLabel(slot === 1 ? keys.rifle : keys.pistol);
+  const switchKey = keyLabel(slot === 1 ? keys.pistol : keys.rifle);
   let status = mode;
   if (reloading) status = 'Reloading';
   else if (ammo === 0 && reserve === 0) {
-    status = backupAvailable ? `Empty · ${slot === 1 ? 2 : 1} Switch` : 'No ammo';
+    status = backupAvailable ? `Empty · ${switchKey} Switch` : 'No ammo';
   } else if (reserve === 0) status = 'Last mag';
-  else if (low) status = 'R Reload';
+  else if (low) status = `${keyLabel(keys.reload)} Reload`;
 
   return (
     <div className={active ? 'weapon-primary' : 'weapon-secondary'}>
@@ -56,7 +61,7 @@ export function WeaponPanel({
         </div>
         <div className="weapon-box-right-edge">
           <div className="edge-top"><div className="edge-fill" /></div>
-          <div className="keybind-number">{slot}</div>
+          <div className={slotKey === 'Space' ? 'keybind-number wide-key' : 'keybind-number'}>{slotKey}</div>
           <div className="edge-bottom"><div className="edge-fill" /></div>
         </div>
       </div>

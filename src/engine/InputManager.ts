@@ -1,12 +1,11 @@
 import { Vector2 } from './Vector2';
 import { eventBus } from './EventBus';
+import { actionFor, DEFAULT_KEYS } from './Keybindings';
+import type { Action, Keybindings } from './Keybindings';
 
-export function isMapShortcut(event: KeyboardEvent): boolean {
-  return event.key.toLowerCase() === 'm' && !event.ctrlKey && !event.metaKey && !event.altKey;
-}
-
-function isMoveKey(key: string): key is 'w' | 'a' | 's' | 'd' {
-  return key === 'w' || key === 'a' || key === 's' || key === 'd';
+const movement = { up: 'w', left: 'a', down: 's', right: 'd' } as const;
+function isMove(action: Action): action is keyof typeof movement {
+  return Object.hasOwn(movement, action);
 }
 
 export interface KeyState {
@@ -19,6 +18,8 @@ export interface KeyState {
 }
 
 export class InputManager {
+  keys: Keybindings = DEFAULT_KEYS;
+  private held = new Map<string, Action>();
   input: KeyState = {
     w: false,
     a: false,
@@ -118,34 +119,40 @@ export class InputManager {
 
   private handleKeyDown(e: KeyboardEvent) {
     if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
-    const key = e.key.toLowerCase();
-    if (!isMoveKey(key) && !['1', '2', 'e', 'r', 'h', 'q'].includes(key)) return;
+    const action = actionFor(this.keys, e.key);
+    if (!action || action === 'map') return;
     e.preventDefault();
     // A key held across a pause must be released before it can act again.
     if (e.repeat) return;
-    if (key !== 'h') this.beginAction();
-    if (key === 'q') {
+    if (action !== 'debug') this.beginAction();
+    if (isMove(action) || action === 'interact' || action === 'decoy') {
+      // The printed key can change while held (e.g. Shift released before 1).
+      this.held.set(e.code || e.key.toLowerCase(), action);
+    }
+    if (action === 'decoy') {
       eventBus.emit('decoy:input', 'aim');
       return;
     }
-    if (isMoveKey(key)) {
-      this.input[key] = true;
+    if (isMove(action)) {
+      this.input[movement[action]] = true;
       return;
     }
     eventBus.emit('decoy:input', 'cancel');
-    if (key === '1' || key === '2') {
-      eventBus.emit('weapon:switched', { activeWeapon: key === '1' ? 1 : 2 });
-    } else if (key === 'e') eventBus.emit('game:interact', { position: this.mousePos });
-    else if (key === 'r') eventBus.emit('weapon:reloadRequested', {});
-    else if (key === 'h') eventBus.emit('game:toggleDevMode', {});
+    if (action === 'rifle' || action === 'pistol') {
+      eventBus.emit('weapon:switched', { activeWeapon: action === 'rifle' ? 1 : 2 });
+    } else if (action === 'interact') eventBus.emit('game:interact', { position: this.mousePos });
+    else if (action === 'reload') eventBus.emit('weapon:reloadRequested', {});
+    else if (action === 'debug') eventBus.emit('game:toggleDevMode', {});
   }
 
   private handleKeyUp(e: KeyboardEvent) {
-    // Release movement even if a modifier was pressed after the movement key.
-    const key = e.key.toLowerCase();
-    if (isMoveKey(key)) this.input[key] = false;
-    if (key === 'e') eventBus.emit('game:releaseInteract', {});
-    if (key === 'q') {
+    const code = e.code || e.key.toLowerCase();
+    const action = this.held.get(code);
+    if (!action) return;
+    this.held.delete(code);
+    if (isMove(action)) this.input[movement[action]] = false;
+    if (action === 'interact') eventBus.emit('game:releaseInteract', {});
+    if (action === 'decoy') {
       eventBus.emit('decoy:input', e.ctrlKey || e.metaKey || e.altKey ? 'cancel' : 'throw');
     }
   }
@@ -195,6 +202,7 @@ export class InputManager {
   }
 
   private handleBlur() {
+    this.held.clear();
     this.pointerOverCanvas = false;
     this.input.w = this.input.a = this.input.s = this.input.d = false;
     this.resetTrigger();

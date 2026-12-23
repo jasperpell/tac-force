@@ -5,7 +5,9 @@ import { SavedRunDetails } from './SavedRunDetails';
 import { RecordsPanel } from './RecordsPanel';
 import type { PersonalBests } from '../engine/Records';
 import { formatRunCode, parseRunCode } from '../engine/RunCode';
-import { isMapShortcut } from '../engine/InputManager';
+import { isMapShortcut, keyLabel, movementLabel } from '../engine/Keybindings';
+import type { Keybindings } from '../engine/Keybindings';
+import { KeybindingPanel } from './KeybindingPanel';
 import { ExtractionBonuses } from './ExtractionBonuses';
 import type { RunStats } from '../engine/EventBus';
 import type { FloorMap } from '../engine/FloorMap';
@@ -21,6 +23,7 @@ const titles = {
   map: 'Tactical map',
   confirm: 'New Run?',
   controls: 'Controls',
+  bindings: 'Remap keys',
   settings: 'Settings',
   records: 'Records',
   load: 'Saved run',
@@ -35,6 +38,9 @@ interface PauseMenuProps {
   stats: RunStats;
   records: { bests: PersonalBests; saved: boolean };
   onClearRecords: () => void;
+  keys: Keybindings;
+  keysSaved: boolean;
+  onKeysChange: (keys: Keybindings) => void;
   settings: GameSettings;
   settingsSaved: boolean;
   onSettingsChange: (next: GameSettings) => void;
@@ -45,25 +51,26 @@ interface PauseMenuProps {
   onNewRun: (seed?: number) => void;
 }
 
-function Controls() {
+function Controls({ keys, onRemap }: { keys: Keybindings; onRemap: () => void }) {
   return (
     <div className="controls-guide">
       <p>
-        Collect cash from low cabinets. Follow the green arrow to the exit and press <kbd>E</kbd> to
+        Collect cash from low cabinets. Follow the green arrow to the exit and press <kbd>{keyLabel(keys.interact)}</kbd> to
         bank what you carry. You can leave at any time. A kill is never required.
       </p>
+      <button className="controls-remap" onClick={onRemap}><Keyboard aria-hidden="true" /> Remap keys</button>
       <dl>
-        <dt>WASD</dt><dd>Move</dd>
+        <dt>{movementLabel(keys)}</dt><dd>Move</dd>
         <dt>Mouse</dt><dd>Turn and aim</dd>
         <dt>Right button</dt><dd>Hold to aim down sights and walk silently</dd>
         <dt>Left button</dt><dd>Hold for rifle fire, click for each pistol shot</dd>
-        <dt>E</dt><dd>Use doors, take cash or ammo, heal, or extract</dd>
-        <dt>Hold E</dt><dd>Stay close behind a guard outside combat to subdue them quietly</dd>
-        <dt>Q</dt><dd>Hold to aim a decoy, release to throw. Right-click to cancel. Two per floor.</dd>
-        <dt>R</dt><dd>Reload</dd>
-        <dt>1 / 2 / wheel</dt><dd>Switch weapons and cancel a reload</dd>
-        <dt>M</dt><dd>View explored areas. Click a spot or supply to pin it, or focus the map and use arrow keys and Enter.</dd>
-        <dt>H</dt><dd>Toggle debug overlays</dd>
+        <dt>{keyLabel(keys.interact)}</dt><dd>Use doors, take cash or ammo, heal, or extract</dd>
+        <dt>Hold {keyLabel(keys.interact)}</dt><dd>Stay close behind a guard outside combat to subdue them quietly</dd>
+        <dt>{keyLabel(keys.decoy)}</dt><dd>Hold to aim a decoy, release to throw. Right-click to cancel. Two per floor.</dd>
+        <dt>{keyLabel(keys.reload)}</dt><dd>Reload</dd>
+        <dt>{keyLabel(keys.rifle)} / {keyLabel(keys.pistol)} / wheel</dt><dd>Switch weapons and cancel a reload</dd>
+        <dt>{keyLabel(keys.map)}</dt><dd>View explored areas. Click a spot or supply to pin it, or focus the map and use arrow keys and Enter.</dd>
+        <dt>{keyLabel(keys.debug)}</dt><dd>Toggle debug overlays</dd>
         <dt>Esc</dt><dd>Pause, go back, or resume</dd>
       </dl>
       <p>When <strong>In sight</strong> appears, break line of sight before the bar fills. <strong>Spotted</strong> costs the 25% undetected bonus. Taking all the cash still earns 25%.</p>
@@ -74,7 +81,7 @@ function Controls() {
 
 export function PauseMenu({
   seed, initial, map, onWaypointChange, stats, records, onClearRecords, settings, settingsSaved,
-  onSettingsChange, onResume, onNewRun, savedRun, onResumeSaved, onDiscardSaved,
+  keys, keysSaved, onKeysChange, onSettingsChange, onResume, onNewRun, savedRun, onResumeSaved, onDiscardSaved,
 }: PauseMenuProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const backRef = useRef<HTMLButtonElement>(null);
@@ -135,12 +142,14 @@ export function PauseMenu({
   const back = returnToGame ? resume : () => {
     setSaveError(null);
     if (screen === 'discard') setScreen('load');
+    else if (screen === 'bindings') setScreen('controls');
     else setScreen(confirming && replaying ? 'records' : 'pause');
   };
 
   const handleKeyDown = useEffectEvent((event: KeyboardEvent) => {
-    if (event.isComposing) return;
-    if (isMapShortcut(event) && (screen === 'pause' || showingMap)) {
+    if (event.isComposing || event.defaultPrevented) return;
+    const activatingButton = event.key === ' ' && event.target instanceof HTMLButtonElement;
+    if (!activatingButton && isMapShortcut(event, keys) && (screen === 'pause' || showingMap)) {
       event.preventDefault();
       if (event.repeat || closing) return;
       if (showingMap) back();
@@ -194,7 +203,10 @@ export function PauseMenu({
         )}
         {screen === 'pause' && <ExtractionBonuses stats={stats} />}
         {showingMap && <TacticalMap map={map} onWaypointChange={onWaypointChange} />}
-        {controls && <Controls />}
+        {controls && <Controls keys={keys} onRemap={() => setScreen('bindings')} />}
+        {screen === 'bindings' && (
+          <KeybindingPanel keys={keys} saved={keysSaved} onChange={onKeysChange} />
+        )}
         {confirming && (
           <>
             <p id="pause-warning">Your current run will be lost.</p>
@@ -252,7 +264,7 @@ export function PauseMenu({
             <>
               <button disabled={closing} onClick={() => setScreen('map')}>
                 <MapIcon aria-hidden="true" /> Tactical map
-                <kbd aria-hidden="true">M</kbd>
+                <kbd aria-hidden="true">{keyLabel(keys.map)}</kbd>
               </button>
               <button disabled={closing} onClick={() => setScreen('controls')}>
                 <Keyboard aria-hidden="true" /> Controls

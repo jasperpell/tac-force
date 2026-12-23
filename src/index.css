@@ -497,6 +497,13 @@ canvas {
   text-shadow: 1px 1px 2px #000;
 }
 
+.keybind-number.wide-key {
+  font-size: 0.625rem;
+  letter-spacing: -0.04em;
+  padding: 3px 1px;
+  background: rgb(4 10 16 / 85%);
+}
+
 .weapon-icon {
   width: 100%;
   height: 100%;
@@ -674,6 +681,11 @@ canvas {
 @media (max-width: 420px) {
   .hud-bottom-right {
     --active-width: 144px;
+  }
+
+  .ammo-empty .weapon-status {
+    font-size: 0.625rem;
+    letter-spacing: 0;
   }
 
   .health-row {

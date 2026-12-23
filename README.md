@@ -168,7 +168,9 @@ Publishing needs a `SITE_DEPLOY_KEY` Actions secret in this repository: the priv
 
 ### Controls
 
-| Input | Action |
+Open **Esc → Controls → Remap keys** to change any keyboard action below except Escape. Select an action, then press a letter, number, arrow key or Space. Choosing an occupied key swaps the actions. **Esc** cancels a pending change. **Undo** reverses the last edit, including **Restore defaults**. Your layout is saved in this browser and the prompts update to match.
+
+| Default input | Action |
 | --- | --- |
 | W A S D | Move up, left, down, and right on screen. Movement is not relative to facing |
 | Mouse | Aim |

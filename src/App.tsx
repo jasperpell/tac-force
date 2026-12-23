@@ -12,7 +12,8 @@ import { loadSavedRun, replaceSavedRun, SAVE_KEY } from './engine/SavedRun';
 import type { SavedRun } from './engine/SavedRun';
 import { loadSettings, saveSettings } from './engine/Settings';
 import type { GameSettings } from './engine/Settings';
-import { isMapShortcut } from './engine/InputManager';
+import { isMapShortcut, loadKeybindings, saveKeybindings } from './engine/Keybindings';
+import type { Keybindings } from './engine/Keybindings';
 import { eventBus } from './engine/EventBus';
 import type { GameEventMap, RunStats } from './engine/EventBus';
 import { formatRunCode, newRunSeed, parseRunCode } from './engine/RunCode';
@@ -29,6 +30,12 @@ function App() {
     id: 0, cleared: [],
     seed: parseRunCode(new URLSearchParams(window.location.search).get('run')) ?? newRunSeed(),
   }));
+  const [keys, setKeys] = useState(loadKeybindings);
+  const [keysSaved, setKeysSaved] = useState(true);
+  const changeKeys = (next: Keybindings) => {
+    setKeys(next);
+    setKeysSaved(saveKeybindings(next));
+  };
   const [settings, setSettings] = useState(loadSettings);
   const [settingsSaved, setSettingsSaved] = useState(true);
   const changeSettings = (next: GameSettings) => {
@@ -81,6 +88,10 @@ function App() {
   }, [runConfig]);
 
   useEffect(() => {
+    if (gameRef.current) gameRef.current.inputManager.keys = keys;
+  }, [keys, runConfig]);
+
+  useEffect(() => {
     gameRef.current?.applySettings(settings);
   }, [settings, runConfig]);
 
@@ -98,7 +109,7 @@ function App() {
     const onBlur = () => pause();
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.repeat || event.isComposing) return;
-      const map = isMapShortcut(event);
+      const map = isMapShortcut(event, game.inputManager.keys);
       if (!map && event.key !== 'Escape') return;
       event.preventDefault();
       pause(map ? 'map' : 'pause');
@@ -176,7 +187,10 @@ function App() {
   return (
     <>
       <canvas ref={canvasRef} />
-      <HUD key={runConfig.id} gameRef={gameRef} paused={paused || runEnd !== null} hasSavedRun={!!savedRun} />
+      <HUD
+        key={runConfig.id} gameRef={gameRef} paused={paused || runEnd !== null}
+        hasSavedRun={!!savedRun} keys={keys}
+      />
       {pauseView && !runEnd && (
         <PauseMenu
           seed={runConfig.seed}
@@ -186,6 +200,9 @@ function App() {
           stats={pauseView.stats}
           records={records}
           onClearRecords={() => setRecords({ bests: {}, saved: saveRecords({}) })}
+          keys={keys}
+          keysSaved={keysSaved}
+          onKeysChange={changeKeys}
           settings={settings}
           settingsSaved={settingsSaved}
           onSettingsChange={changeSettings}
