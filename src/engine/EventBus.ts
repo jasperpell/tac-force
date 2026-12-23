@@ -1,9 +1,13 @@
 import { Vector2 } from './Vector2';
 import type { SoundType } from './SoundSystem';
 
-export interface Navigation {
+export interface Bearing {
   bearing: number;
   tiles: number;
+}
+
+export interface Navigation extends Bearing {
+  waypoint?: Bearing;
   atExit: boolean;
   inSpawn: boolean;
 }

@@ -1,6 +1,6 @@
 import { createCanvas } from 'canvas';
 import { describe, expect, it } from 'vitest';
-import { describeExit, drawFloorMap } from '../FloorMap';
+import { describeBearing, describeExit, drawFloorMap, mapPoint } from '../FloorMap';
 import type { FloorMap } from '../FloorMap';
 import { Map as Facility } from '../Map';
 import { floorRandom } from '../RunCode';
@@ -46,6 +46,14 @@ describe('Tactical map', () => {
     expect(map.getDoorAngle(door.doorId!)).not.toBe(0);
     expect(map.getSegments().includes(glass)).toBe(false);
     expect(map.floorPlan).toEqual(before);
+  });
+
+  it('bounds free placement to the facility, excluding the padded tile on each side', () => {
+    const map = { bounds: { x: 40, y: 80, w: 600, h: 360 }, tileSize: 40 };
+    expect(mapPoint(map, 10, 0)).toEqual(new Vector2(80, 120));
+    expect(mapPoint(map, 800, 900)).toEqual(new Vector2(600, 400));
+    expect(mapPoint(map, 142.25, 320)).toEqual(new Vector2(142.25, 320));
+    expect(describeBearing({ bearing: 0, tiles: 0 })).toBe('Here');
   });
 
   it('gives the same distance as the HUD and wraps north correctly', () => {

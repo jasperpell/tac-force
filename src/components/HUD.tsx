@@ -3,7 +3,7 @@ import { DECOYS_PER_FLOOR } from '../entities/NoiseDecoy';
 import type { Game } from '../engine/Game';
 import { WeaponPanel } from './WeaponPanel';
 import { eventBus } from '../engine/EventBus';
-import type { Navigation, RunStats } from '../engine/EventBus';
+import type { Bearing, Navigation, RunStats } from '../engine/EventBus';
 import { extractionPayout } from '../engine/Payout';
 import { soundSystem } from '../engine/SoundSystem';
 import assaultRifleIcon from '../assets/assault_rifle_side.png';
@@ -11,6 +11,26 @@ import pistolIcon from '../assets/pistol_side.png';
 import assaultRifleConfig from '../assets/3d-models/assault_rifle/assault_rifle.json';
 import pistolConfig from '../assets/3d-models/pistol/pistol.json';
 import { Check, DollarSign, Navigation2, Plus } from 'lucide-react';
+
+function Direction({ to, point, reached = false }: { to: 'Exit' | 'Pin'; point: Bearing; reached?: boolean }) {
+  return (
+    <div className={`bearing-row${to === 'Pin' ? ' pin-bearing' : ''}`}>
+      <div
+        className="bearing-arrow"
+        role="img"
+        aria-label={reached ? `${to} reached` : `${to} bearing ${point.bearing} degrees clockwise from up`}
+      >
+        {reached ? <Check size={18} /> : (
+          <Navigation2 size={17} fill="currentColor" style={{ transform: `rotate(${point.bearing}deg)` }} />
+        )}
+      </div>
+      <span>{reached ? 'At exit' : to}</span>
+      {!reached && (
+        <span className="bearing-distance">{point.tiles} {point.tiles === 1 ? 'tile' : 'tiles'}</span>
+      )}
+    </div>
+  );
+}
 
 function fullAmmo({ magSize, reserve }: { magSize: number; reserve: number }) {
   return { ammo: magSize, maxAmmo: magSize, reserve };
@@ -185,23 +205,8 @@ export function HUD({ gameRef, paused }: { gameRef: React.RefObject<Game | null>
         </div>
 
         <div className="exit-bearing">
-          {navigation && (
-            <>
-              <div
-                className="bearing-arrow"
-                role="img"
-                aria-label={navigation.atExit ? 'Exit reached' : `Exit bearing ${navigation.bearing} degrees clockwise from up`}
-              >
-                {navigation.atExit ? <Check size={18} /> : (
-                  <Navigation2 size={17} fill="currentColor" style={{ transform: `rotate(${navigation.bearing}deg)` }} />
-                )}
-              </div>
-              <span>{navigation.atExit ? 'At exit' : 'Exit'}</span>
-              {!navigation.atExit && (
-                <span className="bearing-distance">{navigation.tiles} {navigation.tiles === 1 ? 'tile' : 'tiles'}</span>
-              )}
-            </>
-          )}
+          {navigation && <Direction to="Exit" point={navigation} reached={navigation.atExit} />}
+          {navigation?.waypoint && <Direction to="Pin" point={navigation.waypoint} />}
         </div>
 
         <div className="floor-stats">

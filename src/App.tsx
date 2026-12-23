@@ -7,6 +7,7 @@ import { loadRecords, recordExtraction, RECORDS_KEY, saveRecords } from './engin
 import type { RecordKey } from './engine/Records';
 import { getFloorMap } from './engine/FloorMap';
 import type { FloorMap } from './engine/FloorMap';
+import type { Vector2 } from './engine/Vector2';
 import { loadSettings, saveSettings } from './engine/Settings';
 import type { GameSettings } from './engine/Settings';
 import { isMapShortcut } from './engine/InputManager';
@@ -124,6 +125,13 @@ function App() {
     };
   }, [paused, runConfig, runEnd]);
 
+  const changeWaypoint = (point: Vector2 | null) => {
+    const game = gameRef.current;
+    if (!game || !pauseView) return;
+    game.setWaypoint(point);
+    setPauseView({ ...pauseView, map: getFloorMap(game) });
+  };
+
   const newRun = (code?: number) => {
     const seed = code ?? newRunSeed();
     const url = new URL(window.location.href);
@@ -155,6 +163,7 @@ function App() {
           seed={runConfig.seed}
           initial={pauseView.initial}
           map={pauseView.map}
+          onWaypointChange={changeWaypoint}
           stats={pauseView.stats}
           records={records}
           onClearRecords={() => setRecords({ bests: {}, saved: saveRecords({}) })}

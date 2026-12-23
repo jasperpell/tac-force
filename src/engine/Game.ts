@@ -27,6 +27,7 @@ import type { Interactions } from './Interactions';
 import type { Room } from './MapGenerator';
 import { eventBus } from './EventBus';
 import type { Navigation, RunStats } from './EventBus';
+import { bearingTo, reachedWaypoint } from './Navigation';
 import { InputManager } from './InputManager';
 import { GameLoop } from './GameLoop';
 import { floorRandom, newRunSeed } from './RunCode';
@@ -116,6 +117,7 @@ export class Game {
   private startGeneration = 0;
   private simulationTime = 0;
   private navigation: Navigation | null = null;
+  waypoint: Vector2 | null = null;
   private deathDelayTimer = 0;
 
   constructor(canvas: HTMLCanvasElement, options: GameOptions = {}) {
@@ -372,18 +374,20 @@ export class Game {
       py >= z.y - margin && py <= z.y + z.h + margin;
   }
 
+  setWaypoint(point: Vector2 | null) {
+    this.waypoint = point?.clone() ?? null;
+    this.updateNavigation();
+  }
+
   getNavigation(): Navigation {
     const { pos } = this.player;
     const { spawnRoom, tileSize } = this.map;
-    const dx = this.extractionZone.center.x - pos.x;
-    const dy = this.extractionZone.center.y - pos.y;
     const atExit = this.isPlayerAtExtraction();
-    const tiles = atExit ? 0 : Math.ceil(Math.hypot(dx, dy) / tileSize);
-    // Clockwise from screen up. Quantize to avoid redrawing the HUD on every tick.
-    const bearing = atExit ? 0 : (Math.round(Math.atan2(dx, -dy) * 180 / Math.PI) + 360) % 360;
+    const exit = atExit ? { bearing: 0, tiles: 0 } : bearingTo(pos, this.extractionZone.center, tileSize);
+    const waypoint = this.waypoint ? bearingTo(pos, this.waypoint, tileSize) : undefined;
     const inSpawn = pos.x >= spawnRoom.x * tileSize && pos.x < (spawnRoom.x + spawnRoom.w) * tileSize &&
       pos.y >= spawnRoom.y * tileSize && pos.y < (spawnRoom.y + spawnRoom.h) * tileSize;
-    return { bearing, tiles, atExit, inSpawn };
+    return { ...exit, atExit, inSpawn, waypoint };
   }
 
   private updateNavigation() {
@@ -391,7 +395,8 @@ export class Game {
     const { bearing, tiles, atExit, inSpawn } = next;
     const last = this.navigation;
     if (last && last.bearing === bearing && last.tiles === tiles &&
-        last.atExit === atExit && last.inSpawn === inSpawn) return;
+        last.atExit === atExit && last.inSpawn === inSpawn &&
+        last.waypoint?.bearing === next.waypoint?.bearing && last.waypoint?.tiles === next.waypoint?.tiles) return;
 
     this.navigation = next;
     eventBus.emit('game:navigationChanged', this.navigation);
@@ -1458,6 +1463,9 @@ export class Game {
     for (const cash of this.cashes) cash.update();
     for (const medkit of this.medkits) medkit.update();
     this.updateInteractions();
+    if (this.waypoint && reachedWaypoint(this.player.pos, this.waypoint, this.player.radius + 24, this.walls)) {
+      this.waypoint = null;
+    }
     this.updateNavigation();
 
     // Entity vs Entity Collisions (skip allocation and loop when all props are landed)

@@ -13,6 +13,12 @@ You can extract without clearing the building. A successful extraction lets you 
 
 Both apply to the same loot. Taking all $800 on a floor without being spotted deposits $1,200. Open **Escape** to check each bonus. The HUD and the exit prompt show your projected deposit, including bonuses. Leaving empty-handed pays nothing. Dying forfeits the current floor's loot and bonuses, and leaves earlier deposits intact.
 
+### Map pins
+
+Open the tactical map with **M**. Click a spot, cash stack or medkit to mark its location. For keyboard placement, press **Tab** to focus the map, move one tile at a time with the **arrow keys**, then press **Enter**. Use **Clear pin** to remove it.
+
+The blue arrow points straight to your pin while the green arrow still points to the exit. A pin stays where you placed it, even if a supply moves out of sight. It disappears when you reach it or leave the floor. Pinning unexplored territory reveals nothing about the rooms there.
+
 ### Personal records
 
 Open **Escape → Records** for the highest bank in a run, the biggest single deposit including bonuses, and the fastest sweep. To sweep a floor, collect all the cash and extract without being spotted. Sweep time counts active play on that floor. Extracting empty-handed or dying earns no record. A tie keeps the first run code.

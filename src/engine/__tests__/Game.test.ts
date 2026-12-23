@@ -392,6 +392,48 @@ describe('Exit bearing', () => {
   });
 });
 
+describe('Map waypoints', () => {
+  it('keeps a fixed world position and updates the HUD independently of the exit', () => {
+    const exit = game.getNavigation();
+    const target = new Vector2(180, 100);
+    const events = vi.fn();
+    const unsubscribe = eventBus.on('game:navigationChanged', events);
+    game.setWaypoint(target);
+    target.x += 200;
+    expect(game.getNavigation()).toEqual({ ...exit, waypoint: { tiles: 2, bearing: 90 } });
+    game.update(1 / 60);
+    expect(events).toHaveBeenCalledTimes(1);
+    game.player.pos.x += 45;
+    game.update(1 / 60);
+    expect(game.getNavigation().waypoint).toEqual({ tiles: 1, bearing: 90 });
+    game.player.pos.x += 3;
+    game.update(1 / 60);
+    expect(game.waypoint).toBeNull();
+    expect(game.getNavigation().waypoint).toBeUndefined();
+    unsubscribe();
+  });
+
+  it.each([{}, { isWindow: true }, { isDoor: true }])('keeps a nearby pin behind cover until it is reachable (%o)', flags => {
+    game.walls = [{ p1: new Vector2(115, 80), p2: new Vector2(115, 120), ...flags }];
+    game.setWaypoint(new Vector2(125, 100));
+    game.update(1 / 60);
+    expect(game.waypoint).toEqual(new Vector2(125, 100));
+    game.walls = [];
+    game.update(1 / 60);
+    expect(game.waypoint).toBeNull();
+  });
+
+  it('allows clearing a far pin and arriving at a point on a wall', () => {
+    game.setWaypoint(game.extractionZone.center);
+    game.setWaypoint(null);
+    expect(game.getNavigation().waypoint).toBeUndefined();
+    game.walls = [{ p1: new Vector2(120, 80), p2: new Vector2(120, 120) }];
+    game.setWaypoint(new Vector2(120, 100));
+    game.update(1 / 60);
+    expect(game.waypoint).toBeNull();
+  });
+});
+
 describe('Interaction prompts', () => {
   const tick = () => game.update(1 / 60);
   const finishPickup = () => {

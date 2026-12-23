@@ -1,8 +1,8 @@
-import type { Navigation } from './EventBus';
+import type { Bearing, Navigation } from './EventBus';
 import type { Game } from './Game';
 import type { LineSegment } from './Raycaster';
 import type { SupplyMarker } from './SupplyMemory';
-import type { Vector2 } from './Vector2';
+import { Vector2 } from './Vector2';
 
 export interface FloorMap {
   floor: number;
@@ -13,6 +13,7 @@ export interface FloorMap {
   player: Vector2;
   facing: number;
   exit: Vector2;
+  waypoint?: Vector2;
   navigation: Navigation;
   supplies: SupplyMarker[];
 }
@@ -34,14 +35,28 @@ export function getFloorMap(game: Game): FloorMap {
     facing: Math.atan2(game.player.dir.y, game.player.dir.x),
     exit: game.extractionZone.center.clone(),
     navigation: game.getNavigation(),
+    waypoint: game.waypoint?.clone(),
     supplies: game.renderSystem.supplyMemory.markers(game.cashes, game.medkits),
   };
 }
 
-export function describeExit({ bearing, tiles, atExit }: Navigation): string {
-  if (atExit) return 'At exit';
+export function describeBearing({ bearing, tiles }: Bearing): string {
+  if (tiles === 0) return 'Here';
   const direction = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'][Math.round(bearing / 45) % 8];
-  return `Exit · ${tiles} ${tiles === 1 ? 'tile' : 'tiles'} ${direction}`;
+  return `${tiles} ${tiles === 1 ? 'tile' : 'tiles'} ${direction}`;
+}
+
+export function describeExit(nav: Navigation): string {
+  return nav.atExit ? 'At exit' : `Exit · ${describeBearing(nav)}`;
+}
+
+/** Keep pins inside the playable rectangle, excluding the map's one-tile margin.
+ * Never consult hidden walls or supplies when choosing a destination. */
+export function mapPoint(map: Pick<FloorMap, 'tileSize' | 'bounds'>, x: number, y: number): Vector2 {
+  const { tileSize, bounds } = map;
+  const limit = (n: number, start: number, size: number) =>
+    Math.max(start + tileSize, Math.min(start + size - tileSize, n));
+  return new Vector2(limit(x, bounds.x, bounds.w), limit(y, bounds.y, bounds.h));
 }
 
 export function drawFloorMap(canvas: HTMLCanvasElement, map: FloorMap) {

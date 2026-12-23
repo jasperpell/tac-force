@@ -7,6 +7,7 @@ import { isMapShortcut } from '../engine/InputManager';
 import { ExtractionBonuses } from './ExtractionBonuses';
 import type { RunStats } from '../engine/EventBus';
 import type { FloorMap } from '../engine/FloorMap';
+import type { Vector2 } from '../engine/Vector2';
 import { TacticalMap } from './TacticalMap';
 import { SettingsPanel } from './SettingsPanel';
 import type { GameSettings } from '../engine/Settings';
@@ -26,6 +27,7 @@ interface PauseMenuProps {
   seed: number;
   initial: 'pause' | 'map';
   map: FloorMap;
+  onWaypointChange: (point: Vector2 | null) => void;
   stats: RunStats;
   records: { bests: PersonalBests; saved: boolean };
   onClearRecords: () => void;
@@ -52,7 +54,7 @@ function Controls() {
         <dt>Q</dt><dd>Hold to aim a decoy, release to throw. Right-click to cancel. Two per floor.</dd>
         <dt>R</dt><dd>Reload</dd>
         <dt>1 / 2 / wheel</dt><dd>Switch weapons and cancel a reload</dd>
-        <dt>M</dt><dd>Pause and view the explored floor map</dd>
+        <dt>M</dt><dd>View explored areas. Click a spot or supply to pin it, or focus the map and use arrow keys and Enter.</dd>
         <dt>H</dt><dd>Toggle debug overlays</dd>
         <dt>Esc</dt><dd>Pause, go back, or resume</dd>
       </dl>
@@ -63,7 +65,7 @@ function Controls() {
 }
 
 export function PauseMenu({
-  seed, initial, map, stats, records, onClearRecords, settings, settingsSaved, onSettingsChange, onResume, onNewRun,
+  seed, initial, map, onWaypointChange, stats, records, onClearRecords, settings, settingsSaved, onSettingsChange, onResume, onNewRun,
 }: PauseMenuProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const backRef = useRef<HTMLButtonElement>(null);
@@ -166,7 +168,7 @@ export function PauseMenu({
           <SettingsPanel settings={settings} saved={settingsSaved} onChange={onSettingsChange} />
         )}
         {screen === 'pause' && <ExtractionBonuses stats={stats} />}
-        {showingMap && <TacticalMap map={map} />}
+        {showingMap && <TacticalMap map={map} onWaypointChange={onWaypointChange} />}
         {controls && <Controls />}
         {confirming && (
           <>
