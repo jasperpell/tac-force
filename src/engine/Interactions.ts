@@ -10,7 +10,7 @@ import type { Player } from '../entities/Player';
 import { INTERACT_PROXIMITY_FADE_TILES } from './InteractTooltip';
 import { getDoorHandlePos } from './Map';
 import type { Map } from './Map';
-import { Raycaster } from './Raycaster';
+import { canReach } from './Clearance';
 import type { LineSegment } from './Raycaster';
 import type { Vector2 } from './Vector2';
 
@@ -57,16 +57,10 @@ export function findInteractions(scene: Scene, exit: { pos: Vector2; payout: num
   let fullKit: Interaction | null = null;
   let fullKitSq = Infinity;
 
-  function inReach(pos: Vector2): boolean {
+  function inReach(pos: Vector2, handleId?: string): boolean {
     const distSq = player.pos.distSq(pos);
     if (distSq > proximitySq || !isPointInFOV(player, pos, walls, largeCabinets)) return false;
-    // Intact glass admits vision but stops the reaching hand.
-    const reach = pos.sub(player.pos);
-    for (const wall of walls) {
-      if (!wall.isWindow) continue;
-      const hit = Raycaster.getIntersection(player.pos, reach, wall);
-      if (hit && hit.param < 1) return false;
-    }
+    if (!canReach(player.pos, pos, walls, largeCabinets, handleId)) return false;
     result.nearby.push(pos);
     return distSq <= reachSq;
   }
@@ -103,7 +97,7 @@ export function findInteractions(scene: Scene, exit: { pos: Vector2; payout: num
     const doorId = segment.doorId ?? segment.id;
     if (!segment.isDoor || segment.hasHandle === false || !doorId) continue;
     const pos = getDoorHandlePos(segment);
-    if (inReach(pos)) {
+    if (inReach(pos, doorId)) {
       const label = map.isDoorClosed(doorId) ? 'Open door' : 'Close door';
       offer({ kind: 'door', pos, doorId, segment, label });
     }

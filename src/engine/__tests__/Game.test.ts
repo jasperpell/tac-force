@@ -509,6 +509,16 @@ describe('Map waypoints', () => {
     expect(game.waypoint).toBeNull();
   });
 
+  it('recognizes a pin on a cabinet but keeps one hidden behind it', () => {
+    game.largeCabinets = [new LargeCabinet(112, 80, 20, 40)];
+    game.setWaypoint(new Vector2(134, 100));
+    game.update(1 / 60);
+    expect(game.waypoint).toEqual(new Vector2(134, 100));
+    game.setWaypoint(new Vector2(122, 100));
+    game.update(1 / 60);
+    expect(game.waypoint).toBeNull();
+  });
+
   it('allows clearing a far pin and arriving at a point on a wall', () => {
     game.setWaypoint(game.extractionZone.center);
     game.setWaypoint(null);
@@ -568,6 +578,26 @@ describe('Interaction prompts', () => {
     game.walls = [];
     tick();
     expect(game.interactions.nearby).toEqual([game.cashes[0].pos]);
+    expect(game.tryInteract()).toBe(true);
+  });
+
+  it.each([true, false])('keeps loot and its pin behind a bullet hole until a hand fits (glass %s)', isWindow => {
+    const item = new Cash(new Vector2(125, 100));
+    game.cashes = [item];
+    game.setWaypoint(item.pos);
+    const gap = (halfWidth: number) => [
+      { p1: new Vector2(115, 80), p2: new Vector2(115, 100 - halfWidth), isWindow },
+      { p1: new Vector2(115, 120), p2: new Vector2(115, 100 + halfWidth), isWindow },
+    ];
+    game.walls = gap(1);
+    tick();
+    expect(game.interactions).toEqual({ nearby: [], target: null });
+    expect(game.tryInteract()).toBe(false);
+    expect(game.waypoint).toEqual(item.pos);
+    game.walls = gap(4);
+    tick();
+    expect(game.waypoint).toBeNull();
+    expect(game.interactions.target).toMatchObject({ kind: 'cash', item });
     expect(game.tryInteract()).toBe(true);
   });
 
@@ -707,10 +737,10 @@ describe('Quiet restraints', () => {
     game.walls = [wall(80, 99), wall(101, 120)];
     expect(game.tryInteract()).toBe(false);
     game.walls = [];
-    game.smallCabinets = [new SmallCabinet(114, 100, 6, 20)];
+    game.smallCabinets = [new SmallCabinet(111, 90, 6, 20)];
     expect(game.tryInteract()).toBe(false);
     game.smallCabinets = [];
-    game.largeCabinets = [new LargeCabinet(114, 100, 6, 20)];
+    game.largeCabinets = [new LargeCabinet(111, 90, 6, 20)];
     expect(game.tryInteract()).toBe(false);
   });
 

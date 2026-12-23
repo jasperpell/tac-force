@@ -1529,7 +1529,9 @@ export class Game {
     for (const cash of this.cashes) cash.update();
     for (const medkit of this.medkits) medkit.update();
     this.updateInteractions(dt);
-    if (this.waypoint && reachedWaypoint(this.player.pos, this.waypoint, this.player.radius + 24, this.walls)) {
+    if (this.waypoint && reachedWaypoint(
+      this.player.pos, this.waypoint, this.player.radius + 24, this.walls, this.largeCabinets,
+    )) {
       this.waypoint = null;
     }
     this.updateNavigation();

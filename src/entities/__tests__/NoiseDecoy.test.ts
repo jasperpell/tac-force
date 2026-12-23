@@ -22,6 +22,38 @@ describe('Noise decoy', () => {
     expect(result).toEqual(new Vector2(117, 40));
   });
 
+  it('respects the full radius at a glancing angle from either side of a wall', () => {
+    const wall = { p1: new Vector2(50, 0), p2: new Vector2(50, 250) };
+    const target = new Vector2(80, 180);
+    const hit = landingPoint(start, target, [wall]);
+    expect(hit.x).toBeCloseTo(47);
+    expect(hit.y).toBeCloseTo(114);
+    const back = landingPoint(target, start, [{ p1: wall.p2, p2: wall.p1 }]);
+    expect(back.x).toBeCloseTo(53);
+    expect(back.y).toBeCloseTo(126);
+    expect(landingPoint(hit, start, [wall])).toEqual(start);
+  });
+
+  it('clips against the edge of a bullet hole and travels through a wide enough gap', () => {
+    const fragments = (halfWidth: number) => [
+      { ...obstacle, p2: new Vector2(120, 40 - halfWidth) },
+      { ...obstacle, p1: new Vector2(120, 40 + halfWidth) },
+    ];
+    const hit = landingPoint(start, aim, fragments(1));
+    expect(hit.x).toBeCloseTo(120 - Math.sqrt(8));
+    expect(landingPoint(start, aim, fragments(3))).toEqual(landingPoint(start, aim, []));
+    const decoy = new NoiseDecoy(start, hit);
+    for (let tick = 0; tick < 40; tick++) decoy.update(1 / 60, fragments(1), () => {});
+    expect(decoy.pos.x).toBeCloseTo(hit.x);
+  });
+
+  it('keeps a parallel throw clear of a corner the centerline misses', () => {
+    const ledge = { p1: new Vector2(70, 38), p2: new Vector2(150, 38) };
+    const hit = landingPoint(start, aim, [ledge]);
+    expect(hit.x).toBeCloseTo(70 - Math.sqrt(5));
+    expect(hit.y).toBe(40);
+  });
+
   it('sweeps each flight step so a door swinging shut can intercept it', () => {
     const decoy = new NoiseDecoy(start, landingPoint(start, aim, []));
     const beep = vi.fn();

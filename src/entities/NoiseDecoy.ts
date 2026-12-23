@@ -1,4 +1,4 @@
-import { Raycaster } from '../engine/Raycaster';
+import { clearTravel } from '../engine/Clearance';
 import type { LineSegment } from '../engine/Raycaster';
 import type { Vector2 } from '../engine/Vector2';
 
@@ -14,11 +14,7 @@ const RING_DURATION = 0.8;
 export function landingPoint(start: Vector2, target: Vector2, obstacles: readonly LineSegment[]): Vector2 {
   const offset = target.sub(start);
   const direction = offset.normalize();
-  let distance = Math.min(THROW_RANGE, offset.mag());
-  for (const segment of obstacles) {
-    const hit = Raycaster.getIntersection(start, direction, segment);
-    if (hit) distance = Math.min(distance, Math.max(0, hit.param - CLEARANCE));
-  }
+  const distance = clearTravel(start, direction, Math.min(THROW_RANGE, offset.mag()), CLEARANCE, obstacles);
   return start.add(direction.mul(distance));
 }
 

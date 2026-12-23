@@ -1,5 +1,6 @@
 import type { Bearing } from './EventBus';
-import { Raycaster } from './Raycaster';
+import { canReach } from './Clearance';
+import type { Cover } from './Clearance';
 import type { LineSegment } from './Raycaster';
 import type { Vector2 } from './Vector2';
 
@@ -12,13 +13,17 @@ export function bearingTo(from: Vector2, to: Vector2, tileSize: number): Bearing
   return { bearing, tiles };
 }
 
-export function reachedWaypoint(from: Vector2, to: Vector2, reach: number, walls: LineSegment[]): boolean {
+export function reachedWaypoint(
+  from: Vector2,
+  to: Vector2,
+  reach: number,
+  walls: LineSegment[],
+  cover: readonly Cover[] = [],
+): boolean {
   if (from.distSq(to) > reach * reach) return false;
-  const delta = to.sub(from);
-  // A pin across a wall or a glass pane stays active until we get to its side.
-  for (const wall of walls) {
-    const hit = Raycaster.getIntersection(from, delta, wall);
-    if (hit && hit.param < 1 - 1e-6) return false;
-  }
-  return true;
+  // A map pin may be placed on top of a cabinet. Approach that cabinet
+  // from any side while still respecting cover between it and the player.
+  const between = cover.filter(({ pos, w, h }) =>
+    Math.abs(pos.x - to.x) > w / 2 || Math.abs(pos.y - to.y) > h / 2);
+  return canReach(from, to, walls, between);
 }
