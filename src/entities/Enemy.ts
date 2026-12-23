@@ -1,4 +1,5 @@
 import { Vector2 } from '../engine/Vector2';
+import { resolveWallContacts } from '../engine/BodyCollision';
 
 import type { LineSegment } from '../engine/Raycaster';
 
@@ -308,58 +309,6 @@ export class Enemy {
 
 
 
-  private resolveWallCollisions(walls: LineSegment[], map?: GameMap): boolean {
-
-    let hitWall = false;
-
-    for (const wall of walls) {
-
-      const ab = wall.p2.sub(wall.p1);
-
-      const abMagSq = ab.magSq();
-
-      if (abMagSq === 0) continue;
-
-      const p_a = this.pos.sub(wall.p1);
-
-      let t = p_a.dot(ab) / abMagSq;
-
-      t = Math.max(0, Math.min(1, t));
-
-      const closestPoint = wall.p1.add(ab.mul(t));
-
-
-
-      const distSq = this.pos.distSq(closestPoint);
-
-      if (distSq < this.radius * this.radius && distSq > 0) {
-
-        const dist = Math.sqrt(distSq);
-
-        const pushDist = this.radius - dist;
-
-        const pushDir = this.pos.sub(closestPoint).normalize();
-
-        this.pos = this.pos.add(pushDir.mul(pushDist));
-
-        if (map && wall.isDoor && wall.id) {
-
-          map.pushDoor(wall.id, pushDir, pushDist, closestPoint);
-
-        }
-
-        hitWall = true;
-
-      }
-
-    }
-
-    return hitWall;
-
-  }
-
-
-
   private updateAwareness(dt: number, player: Player, canSee: boolean) {
     if (canSee) {
       this.losLostTimer = 0;
@@ -474,7 +423,7 @@ export class Enemy {
 
     this.pos = this.pos.add(moveDir.mul(speed * dt));
     this.pushingCabinetSpeedMult = 1.0;
-    this.resolveWallCollisions(walls, map);
+    resolveWallContacts(this, walls, map);
 
     // Stuck watchdog forces a fresh path if geometry blocks progress
     this.stuckTimer += dt;
@@ -552,7 +501,7 @@ export class Enemy {
 
 
 
-        if (this.resolveWallCollisions(walls, map)) {
+        if (resolveWallContacts(this, walls, map)) {
 
           this.pickNewWanderState();
 
@@ -626,7 +575,7 @@ export class Enemy {
 
             this.pushingCabinetSpeedMult = 1.0;
 
-            this.resolveWallCollisions(walls, map);
+            resolveWallContacts(this, walls, map);
 
             moved = true;
 
@@ -654,7 +603,7 @@ export class Enemy {
 
             this.pushingCabinetSpeedMult = 1.0;
 
-            if (this.resolveWallCollisions(walls, map)) {
+            if (resolveWallContacts(this, walls, map)) {
 
               this.combatStrafeDir *= -1;
 
@@ -672,7 +621,7 @@ export class Enemy {
 
             this.pushingCabinetSpeedMult = 1.0;
 
-            this.resolveWallCollisions(walls, map);
+            resolveWallContacts(this, walls, map);
 
             moved = true;
 
@@ -740,7 +689,7 @@ export class Enemy {
 
       this.knockbackVel = this.knockbackVel.mul(Math.max(0, 1 - 10 * dt));
 
-      this.resolveWallCollisions(walls, map);
+      resolveWallContacts(this, walls, map);
 
     } else {
 

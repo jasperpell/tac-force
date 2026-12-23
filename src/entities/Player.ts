@@ -1,4 +1,5 @@
 import { canFire } from '../engine/Shot';
+import { resolveWallContacts } from '../engine/BodyCollision';
 import { Vector2 } from '../engine/Vector2';
 import { soundSystem } from '../engine/SoundSystem';
 import { Raycaster } from '../engine/Raycaster';
@@ -232,28 +233,7 @@ export class Player {
 
     this.pushingCabinetSpeedMult = 1.0;
 
-    // Wall collision
-    for (const wall of walls) {
-      const ab = wall.p2.sub(wall.p1);
-      const abMagSq = ab.magSq();
-      if (abMagSq === 0) continue;
-      const p_a = this.pos.sub(wall.p1);
-      let t = p_a.dot(ab) / abMagSq;
-      t = Math.max(0, Math.min(1, t));
-      const closestPoint = wall.p1.add(ab.mul(t));
-
-      const distSq = this.pos.distSq(closestPoint);
-      if (distSq < this.radius * this.radius && distSq > 0) {
-        const dist = Math.sqrt(distSq);
-        const pushDist = this.radius - dist;
-        const pushDir = this.pos.sub(closestPoint).normalize();
-        this.pos = this.pos.add(pushDir.mul(pushDist));
-
-        if (wall.isDoor && wall.id) {
-          map.pushDoor(wall.id, pushDir, pushDist, closestPoint);
-        }
-      }
-    }
+    resolveWallContacts(this, walls, map);
 
     const moved = moveDir.magSq() > 0 && this.pos.distSq(movementStartPos) > 0.01;
     if (moved) {

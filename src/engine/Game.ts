@@ -6,7 +6,7 @@ import { Casing } from '../entities/Casing';
 import { Vector2 } from './Vector2';
 import { Raycaster } from './Raycaster';
 import { canFire, traceShot } from './Shot';
-import { separateBodies } from './BodyCollision';
+import { resolveWallContacts, separateBodies } from './BodyCollision';
 import type { LineSegment } from './Raycaster';
 import rifleMagazineUrl from '../assets/assault_rifle_magazine.svg';
 import rifleLoadedMagazineUrl from '../assets/assault_rifle_magazine_loaded.svg';
@@ -948,31 +948,6 @@ export class Game {
     return isMoving ? Math.PI / 16 : Math.PI / 48;
   }
 
-  private resolveCircleWallCollision(pos: Vector2, radius: number) {
-    for (const wall of this.walls) {
-      const ab = wall.p2.sub(wall.p1);
-      const abMagSq = ab.magSq();
-      if (abMagSq === 0) continue;
-      const p_a = pos.sub(wall.p1);
-      let t = p_a.dot(ab) / abMagSq;
-      t = Math.max(0, Math.min(1, t));
-      const closestPoint = wall.p1.add(ab.mul(t));
-
-      const distSq = pos.distSq(closestPoint);
-      if (distSq < radius * radius && distSq > 0) {
-        const dist = Math.sqrt(distSq);
-        const pushDist = radius - dist;
-        const pushDir = pos.sub(closestPoint).normalize();
-        pos.x += pushDir.x * pushDist;
-        pos.y += pushDir.y * pushDist;
-
-        if (wall.isDoor && wall.id) {
-          this.map.pushDoor(wall.id, pushDir, pushDist, closestPoint);
-        }
-      }
-    }
-  }
-
   private resolveCircleCabinetCollision(
     pos: Vector2,
     radius: number,
@@ -1384,11 +1359,11 @@ export class Game {
 
     // Re-clamp player and living enemies against cabinets (without re-pushing them) and walls
     this.resolveCircleCabinetCollision(this.player.pos, this.player.radius, allCabinets);
-    this.resolveCircleWallCollision(this.player.pos, this.player.radius);
+    resolveWallContacts(this.player, this.walls, this.map);
     for (const enemy of this.enemies) {
       if (enemy.isDead) continue;
       this.resolveCircleCabinetCollision(enemy.pos, enemy.radius, allCabinets);
-      this.resolveCircleWallCollision(enemy.pos, enemy.radius);
+      resolveWallContacts(enemy, this.walls, this.map);
     }
 
     separateBodies([...this.enemies, this.player], this.walls, allCabinets);

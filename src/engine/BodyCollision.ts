@@ -1,4 +1,5 @@
 import { clearTravel } from './Clearance';
+import type { Map } from './Map';
 import { Raycaster } from './Raycaster';
 import type { LineSegment } from './Raycaster';
 import { Vector2 } from './Vector2';
@@ -13,6 +14,49 @@ interface Cabinet {
   pos: Vector2;
   w: number;
   h: number;
+}
+
+/** Closest point only for an actual penetration. Distant segments allocate nothing. */
+export function wallContact(x: number, y: number, radius: number, { p1, p2 }: LineSegment) {
+  if ((p1.x < x - radius && p2.x < x - radius) || (p1.x > x + radius && p2.x > x + radius) ||
+      (p1.y < y - radius && p2.y < y - radius) || (p1.y > y + radius && p2.y > y + radius)) return null;
+
+  const sx = p2.x - p1.x;
+  const sy = p2.y - p1.y;
+  const lengthSq = sx * sx + sy * sy;
+  if (!lengthSq) return null;
+  const projected = ((x - p1.x) * sx + (y - p1.y) * sy) / lengthSq;
+  const t = Math.max(0, Math.min(1, projected));
+  const px = p1.x + sx * t;
+  const py = p1.y + sy * t;
+  const dx = x - px;
+  const dy = y - py;
+  const distanceSq = dx * dx + dy * dy;
+  return distanceSq < radius * radius ? { x: px, y: py, distanceSq } : null;
+}
+
+export function resolveWallContacts(
+  body: Pick<Body, 'pos' | 'radius'>,
+  walls: readonly LineSegment[],
+  map?: Pick<Map, 'pushDoor'>,
+): boolean {
+  let collided = false;
+  for (const wall of walls) {
+    const { pos, radius } = body;
+    const hit = wallContact(pos.x, pos.y, radius, wall);
+    if (!hit || hit.distanceSq === 0) continue;
+
+    const distance = Math.sqrt(hit.distanceSq);
+    const push = radius - distance;
+    const nx = (pos.x - hit.x) / distance;
+    const ny = (pos.y - hit.y) / distance;
+    body.pos = new Vector2(pos.x + nx * push, pos.y + ny * push);
+    collided = true;
+    if (map && wall.isDoor && wall.id) {
+      map.pushDoor(wall.id, new Vector2(nx, ny), push, new Vector2(hit.x, hit.y));
+    }
+  }
+  return collided;
 }
 
 function availablePush(

@@ -1,5 +1,6 @@
 import type { LineSegment } from './Raycaster';
 import { Raycaster, dentSegmentList } from './Raycaster';
+import { wallContact } from './BodyCollision';
 import type { SmallCabinetData, LargeCabinetData, Room, PlayBounds } from './MapGenerator';
 import { MapGenerator } from './MapGenerator';
 import { Vector2 } from './Vector2';
@@ -122,19 +123,8 @@ export class Map {
       return false;
     }
 
-    const pos = new Vector2(x, y);
     for (const wall of this.getSegments()) {
-      const ab = wall.p2.sub(wall.p1);
-      const abMagSq = ab.magSq();
-      if (abMagSq === 0) continue;
-      const p_a = pos.sub(wall.p1);
-      let t = p_a.dot(ab) / abMagSq;
-      t = Math.max(0, Math.min(1, t));
-      const closestPoint = wall.p1.add(ab.mul(t));
-
-      if (pos.distSq(closestPoint) < radius * radius) {
-        return false;
-      }
+      if (wallContact(x, y, radius, wall)) return false;
     }
 
     for (const cab of cabinets) {
