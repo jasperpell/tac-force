@@ -1,5 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { weaponRegistry } from '../../assets/3d-models/WeaponRegistry';
+import { Cash } from '../../entities/Cash';
 import { Enemy } from '../../entities/Enemy';
+import { GunDrop } from '../../entities/GunDrop';
+import { Medkit } from '../../entities/Medkit';
 import { eventBus } from '../EventBus';
 import { Game } from '../Game';
 import { Vector2 } from '../Vector2';
@@ -30,6 +34,9 @@ beforeEach(async () => {
   game.cashes = [];
   game.medkits = [];
   game.player.pos = new Vector2(100, 100);
+  game.extractionZone = { x: 700, y: 700, w: 56, h: 28, center: new Vector2(728, 714) };
+  game.snapCameraToPlayer();
+  game.inputManager.screenMousePos = new Vector2(700, 300);
   game.enemies = [];
 });
 
@@ -95,6 +102,78 @@ describe('Run lifecycle', () => {
     game.canvas.dispatchEvent(Object.assign(new Event('wheel'), { deltaY: 1 }));
     expect(game.player.activeWeaponSlot).toBe(1);
     expect(requestFrame).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('Interaction prompts', () => {
+  const tick = () => game.update(1 / 60);
+  const finishPickup = () => {
+    for (let i = 0; i < 60; i++) tick();
+  };
+
+  it('shows the closest usable item, skips a full-health kit and credits cash once', () => {
+    const cash = new Cash(new Vector2(120, 100));
+    game.cashes = [cash];
+    game.medkits = [new Medkit(new Vector2(110, 100))];
+    game.gunDrops = [new GunDrop(new Vector2(130, 100), weaponRegistry.get('pistol'))];
+    tick();
+    expect(game.interactions.target).toMatchObject({ kind: 'cash', label: `Take $${cash.getValue()}` });
+    expect(game.tryInteract()).toBe(true);
+    expect(game.pendingPickupCash).toBe(cash);
+    expect(game.interactions.target).toBeNull();
+    expect(game.tryInteract()).toBe(false);
+    finishPickup();
+    expect(game.player.money).toBe(cash.getValue());
+    expect(game.interactions.target?.label).toBe('Take 34 pistol rounds');
+    expect(game.tryInteract()).toBe(true);
+    finishPickup();
+    expect(game.player.getWeaponAmmo('pistol').reserve).toBe(85);
+    expect(game.interactions.target?.kind).toBe('full');
+    expect(game.tryInteract()).toBe(false);
+  });
+
+  it('previews and reports only the health actually restored', () => {
+    game.player.takeDamage(8);
+    game.medkits = [new Medkit(new Vector2(114, 100))];
+    tick();
+    expect(game.interactions.target?.label).toBe('Heal +8 HP');
+    expect(game.tryInteract()).toBe(true);
+    finishPickup();
+    expect(game.player.health).toBe(100);
+    expect(game.floatingTexts.some(text => text.text === '+8 HP')).toBe(true);
+    expect(game.medkits).toHaveLength(0);
+  });
+
+  it.each([true, false])('hides prompts and proximity dots through a barrier (glass %s)', isWindow => {
+    game.walls = [{ p1: new Vector2(115, 70), p2: new Vector2(115, 130), isWindow }];
+    game.cashes = [new Cash(new Vector2(125, 100)), new Cash(new Vector2(78, 100))];
+    tick();
+    expect(game.interactions).toEqual({ nearby: [], target: null });
+    expect(game.tryInteract()).toBe(false);
+    game.walls = [];
+    tick();
+    expect(game.interactions.nearby).toEqual([game.cashes[0].pos]);
+    expect(game.tryInteract()).toBe(true);
+  });
+
+  it('uses the visible handle even when another door is closer behind the player', () => {
+    game.walls = [
+      { id: 'rear', isDoor: true, p1: new Vector2(88, 64), p2: new Vector2(88, 104) },
+      { id: 'front', isDoor: true, p1: new Vector2(132, 64), p2: new Vector2(132, 104) },
+    ];
+    tick();
+    expect(game.interactions.target).toMatchObject({ label: 'Open door', doorId: 'front' });
+    expect(game.tryInteract()).toBe(true);
+    expect(game.player.doorAnim?.doorId).toBe('front');
+  });
+
+  it('shows the extraction amount even when facing away from the exit', () => {
+    game.player.money = 500;
+    game.player.pos = game.extractionZone.center.add(new Vector2(12, 0));
+    tick();
+    expect(game.interactions.target?.label).toBe('Extract with $500');
+    expect(game.tryInteract()).toBe(true);
+    expect(game.bankedCash).toBe(500);
   });
 });
 

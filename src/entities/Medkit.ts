@@ -1,16 +1,10 @@
-import { drawInteractTooltip } from '../engine/InteractTooltip';
 import { Vector2 } from '../engine/Vector2';
-import type { LineSegment } from '../engine/Raycaster';
-import type { Player } from './Player';
-import type { LargeCabinet } from './LargeCabinet';
 import type { SmallCabinet } from './SmallCabinet';
-import { isPointInFOV } from './Cash';
 
 export class Medkit {
   pos: Vector2;
   healAmount: number = 100;
   rotation: number;
-  isPlayerNearby: boolean = false;
   isBeingPickedUp: boolean = false;
   parentCabinet: SmallCabinet | null = null;
   cabinetOffset: Vector2 = new Vector2(0, 0);
@@ -25,26 +19,9 @@ export class Medkit {
     this.cabinetOffset = this.pos.sub(cabinet.pos);
   }
 
-  update(
-    player: Player,
-    walls: LineSegment[] = [],
-    largeCabinets: LargeCabinet[] = []
-  ) {
+  update() {
     if (this.parentCabinet && !this.isBeingPickedUp) {
       this.pos = this.parentCabinet.pos.add(this.cabinetOffset);
-    }
-
-    if (this.isBeingPickedUp || player.isDead) {
-      this.isPlayerNearby = false;
-      return;
-    }
-
-    const dist = this.pos.dist(player.pos);
-    const isWithinPickupRange = dist - player.radius <= 24;
-    if (isWithinPickupRange) {
-      this.isPlayerNearby = isPointInFOV(player, this.pos, walls, largeCabinets);
-    } else {
-      this.isPlayerNearby = false;
     }
   }
 
@@ -73,11 +50,5 @@ export class Medkit {
     ctx.fillRect(-2.4, -0.9, 4.8, 1.8);
 
     ctx.restore();
-  }
-
-  drawTooltip(ctx: CanvasRenderingContext2D) {
-    if (this.isPlayerNearby) {
-      drawInteractTooltip(ctx, this.pos);
-    }
   }
 }

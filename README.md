@@ -19,7 +19,7 @@ You spawn at the edge of a new building every run, with an automatic Assault Rif
 - Sound is part of stealth. Footsteps and gunshots raise enemy suspicion. Events you cannot see still flash in the fog, scaled by how loud they are.
 - Up to twelve enemies wander the rooms (a spawn is skipped if no open spot is found). They show a suspicion indicator, investigate noises, and shoot once they are engaged. Killing one drops a rifle and leaves blood splatter.
 - Two weapons, driven by JSON configs: an automatic Assault Rifle (30-round magazine, 120 in reserve) and a semi-automatic Pistol (17-round magazine, 51 in reserve). Aiming down sights slows movement and tightens the pose. Reloads eject a magazine. Shots produce recoil, casings, and debris.
-- Doors, cash, and dropped guns are used with the same interact key. The off hand reaches for a door handle or a stack of bills, and cash can ride on a cabinet if that cabinet is pushed.
+- A single **E** prompt identifies the nearest usable door handle, cash, ammo, medkit, or exit. It previews the amount you will gain. Intact glass blocks your reach. Cash and medkits ride on low cabinets when you push them.
 - A React HUD for health, cash, and both weapons. Ammo, health, and money update from game events rather than a polling timer.
 - Press Escape to pause. Switching tabs or leaving the window also freezes the action and audio. Choose Resume, press Escape, or click outside the menu to continue. New Run asks for confirmation before replacing the facility and resetting your progress.
 - Dev mode draws a grid, an accuracy cone, and cabinet names when enabled.
@@ -106,7 +106,7 @@ Publishing needs a `SITE_DEPLOY_KEY` Actions secret in this repository: the priv
 | Right mouse | Aim down sights. Movement slows |
 | R | Reload |
 | 1 / 2 | Assault Rifle / Pistol |
-| E | Open a door, pick up cash, or pick up a dropped gun, when the handle or item is in reach and in view |
+| E | Use the displayed action. Open or close doors, collect cash or ammo, heal, or extract at the green EXIT marker |
 | H | Toggle dev mode |
 | Escape | Pause or resume. In the New Run prompt, return to the pause menu. |
 
