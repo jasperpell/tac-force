@@ -21,7 +21,7 @@ You spawn at the edge of a new building every run, with an automatic Assault Rif
 - Two weapons, driven by JSON configs: an automatic Assault Rifle (30-round magazine, 120 in reserve) and a semi-automatic Pistol (17-round magazine, 51 in reserve). Aiming down sights slows movement and tightens the pose. Reloads eject a magazine. Shots produce recoil, casings, and debris.
 - Doors, cash, and dropped guns are used with the same interact key. The off hand reaches for a door handle or a stack of bills, and cash can ride on a cabinet if that cabinet is pushed.
 - A React HUD for health, cash, and both weapons. Ammo, health, and money update from game events rather than a polling timer.
-- Press Escape to freeze the action and audio while the pause menu fades in over the blurred game. Choose Resume or click outside the menu to continue. New Run asks for confirmation before replacing the facility and resetting your progress.
+- Press Escape to pause. Switching tabs or leaving the window also freezes the action and audio. Choose Resume, press Escape, or click outside the menu to continue. New Run asks for confirmation before replacing the facility and resetting your progress.
 - Dev mode draws a grid, an accuracy cone, and cabinet names when enabled.
 
 ## Tech stack

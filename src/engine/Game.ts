@@ -419,6 +419,8 @@ export class Game {
   private finishRun(outcome: 'dead' | 'extracted') {
     if (this.runStatus !== 'playing') return;
     this.runStatus = outcome;
+    // Leave the last frame in place and allow the end sound to finish.
+    this.stopSimulation();
     if (outcome === 'extracted') {
       this.bankedCash += this.player.money;
       soundSystem.playExtract();
@@ -491,6 +493,7 @@ export class Game {
   }
 
   tryInteract(): boolean {
+    if (this.runStatus !== 'playing' || this.player.isDead) return false;
     if (this.player.isOpeningDoor() || this.player.isPickingUpCash()) return false;
 
     type Candidate = { dist: number; run: () => boolean };
@@ -593,21 +596,26 @@ export class Game {
   }
 
   start() {
-    this.inputManager.init(this.canvas);
+    if (this.runStatus !== 'playing') return;
     soundSystem.resume();
     const generation = ++this.startGeneration;
     void this.weaponsReady.then(() => {
       if (generation !== this.startGeneration) return;
+      this.inputManager.init(this.canvas, this.player.activeWeaponSlot);
       this.gameLoop.start();
     });
   }
 
-  pause() {
+  private stopSimulation() {
     // Invalidate a pending start even if the weapon sprites are still loading.
     this.startGeneration++;
     this.gameLoop.stop();
     this.inputManager.destroy();
     this.wasMouseDown = false;
+  }
+
+  pause() {
+    this.stopSimulation();
     soundSystem.suspend();
   }
 
@@ -1083,6 +1091,7 @@ export class Game {
   }
 
   update(dt: number) {
+    if (this.runStatus !== 'playing') return;
     if (!this.hasSnappedCamera && this.canvas.width > 0 && this.canvas.height > 0) {
       this.snapCameraToPlayer();
     }
@@ -1123,14 +1132,11 @@ export class Game {
 
     this.visualRecoil += (0 - this.visualRecoil) * 15 * dt;
 
-    if (this.runStatus === 'extracted') {
-      return;
-    }
-
-    if (this.player.isDead && this.runStatus === 'playing') {
+    if (this.player.isDead) {
       this.deathDelayTimer -= dt;
       if (this.deathDelayTimer <= 0) {
         this.finishRun('dead');
+        return;
       }
     }
 
@@ -1146,12 +1152,10 @@ export class Game {
       this.getEnvironmentSegments()
     );
 
-    if (this.runStatus === 'playing') {
-      this.simulationTime += dt;
-    }
+    this.simulationTime += dt;
     const time = this.simulationTime;
 
-    if (this.runStatus === 'playing' && !this.player.isDead) {
+    if (!this.player.isDead) {
       const mouseDown = this.inputManager.input.isMouseDown;
       const weaponStats = weaponRegistry.get(this.player.equippedWeaponId).config.stats;
       if (weaponStats.fireMode === 'auto') {

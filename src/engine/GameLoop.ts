@@ -50,6 +50,8 @@ export class GameLoop {
 
     while (this.accumulator >= this.fixedTimestep) {
       this.onUpdate(this.fixedTimestep);
+      // A run can end inside an update, including during a catch-up frame.
+      if (!this.isRunning) return;
       this.accumulator -= this.fixedTimestep;
     }
 
@@ -57,6 +59,6 @@ export class GameLoop {
     const alpha = this.accumulator / this.fixedTimestep;
     this.onRender(alpha);
 
-    this.animationFrameId = requestAnimationFrame(this.loop.bind(this));
+    if (this.isRunning) this.animationFrameId = requestAnimationFrame(this.loop.bind(this));
   }
 }

@@ -34,7 +34,7 @@ export class InputManager {
   private boundWheel: (e: WheelEvent) => void;
   private unbindWeaponSwitch: (() => void) | null = null;
   private activeWeaponSlot: 1 | 2 = 1;
-  private lastWheelSwitchTime = 0;
+  private lastWheelSwitchTime = -Infinity;
   private static readonly WHEEL_SWITCH_COOLDOWN_MS = 120;
 
   constructor() {
@@ -48,8 +48,9 @@ export class InputManager {
     this.boundWheel = this.handleWheel.bind(this);
   }
 
-  init(canvas: HTMLCanvasElement) {
+  init(canvas: HTMLCanvasElement, activeWeaponSlot: 1 | 2 = 1) {
     this.canvas = canvas;
+    this.activeWeaponSlot = activeWeaponSlot;
 
     window.addEventListener('keydown', this.boundKeyDown);
     window.addEventListener('keyup', this.boundKeyUp);
@@ -80,7 +81,7 @@ export class InputManager {
     this.unbindWeaponSwitch?.();
     this.unbindWeaponSwitch = null;
     this.activeWeaponSlot = 1;
-    this.lastWheelSwitchTime = 0;
+    this.lastWheelSwitchTime = -Infinity;
     this.canvas = null;
     this.handleBlur();
   }

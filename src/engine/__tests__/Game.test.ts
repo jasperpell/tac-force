@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Enemy } from '../../entities/Enemy';
+import { eventBus } from '../EventBus';
 import { Game } from '../Game';
 import { Vector2 } from '../Vector2';
 
@@ -14,8 +15,13 @@ vi.hoisted(() => {
 vi.mock('../RenderSystem', () => ({ RenderSystem: class {} }));
 
 let game: Game;
+const requestFrame = vi.fn((_callback: FrameRequestCallback) => 1);
+const cancelFrame = vi.fn();
 beforeEach(async () => {
-  game = new Game({ width: 800, height: 600 } as HTMLCanvasElement);
+  vi.stubGlobal('requestAnimationFrame', requestFrame.mockClear());
+  vi.stubGlobal('cancelAnimationFrame', cancelFrame.mockClear());
+  const canvas = Object.assign(new EventTarget(), { width: 800, height: 600 });
+  game = new Game(canvas as HTMLCanvasElement);
   await game.weaponsReady;
   game.walls = [];
   vi.spyOn(game.map, 'getSegments').mockImplementation(() => game.walls);
@@ -30,6 +36,66 @@ beforeEach(async () => {
 afterEach(() => {
   game.stop();
   vi.restoreAllMocks();
+});
+
+describe('Run lifecycle', () => {
+  it('releases gameplay input and freezes the floor as soon as cash is banked', async () => {
+    game.start();
+    await game.weaponsReady;
+    game.player.pos = game.extractionZone.center.clone();
+    game.player.money = 125;
+    game.inputManager.input.w = true;
+    const ended = vi.fn();
+    const unsubscribe = eventBus.on('game:runEnded', ended);
+    expect(game.tryInteract()).toBe(true);
+    expect(game.runStatus).toBe('extracted');
+    expect(game.inputManager.input.w).toBe(false);
+    expect(cancelFrame).toHaveBeenCalledWith(1);
+    const stats = game.getRunStats();
+    const updateMap = vi.spyOn(game.map, 'update');
+    game.update(1);
+    game.start();
+    await game.weaponsReady;
+    expect(requestFrame).toHaveBeenCalledTimes(1);
+    expect(updateMap).not.toHaveBeenCalled();
+    expect(game.tryInteract()).toBe(false);
+    expect(game.getRunStats()).toEqual(stats);
+    expect(game.bankedCash).toBe(125);
+    expect(ended).toHaveBeenCalledExactlyOnceWith({ outcome: 'extracted', stats });
+    unsubscribe();
+    // Enter on the focused results button must reach the browser.
+    const enter = Object.assign(new Event('keydown', { cancelable: true }), { key: 'Enter' });
+    window.dispatchEvent(enter);
+    expect(enter.defaultPrevented).toBe(false);
+  });
+
+  it('stops catch-up ticks and frame scheduling when the death delay expires', async () => {
+    game.start();
+    await game.weaponsReady;
+    game.player.takeDamage(100);
+    game.update(0.64);
+    expect(game.runStatus).toBe('playing');
+    const update = vi.spyOn(game, 'update');
+    const frame = requestFrame.mock.calls[0][0];
+    frame(performance.now() + 200);
+    expect(game.runStatus).toBe('dead');
+    expect(update).toHaveBeenCalledTimes(1);
+    expect(requestFrame).toHaveBeenCalledTimes(1);
+    expect(game.bankedCash).toBe(0);
+  });
+
+  it('cancels a pending start and resumes with the correct scroll direction', async () => {
+    game.start();
+    game.pause();
+    await game.weaponsReady;
+    expect(requestFrame).not.toHaveBeenCalled();
+    game.player.switchWeapon(2);
+    game.start();
+    await game.weaponsReady;
+    game.canvas.dispatchEvent(Object.assign(new Event('wheel'), { deltaY: 1 }));
+    expect(game.player.activeWeaponSlot).toBe(1);
+    expect(requestFrame).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe('Close combat', () => {

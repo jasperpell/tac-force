@@ -52,21 +52,36 @@ function App() {
       if (canvas.width !== window.innerWidth) canvas.width = window.innerWidth;
       if (canvas.height !== window.innerHeight) canvas.height = window.innerHeight;
     };
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || event.repeat) return;
-      event.preventDefault();
+    const pause = () => {
+      if (game.runStatus !== 'playing') return;
       game.pause();
       setPaused(true);
     };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.repeat) return;
+      event.preventDefault();
+      pause();
+    };
+    const onVisibilityChange = () => {
+      if (document.hidden) pause();
+    };
 
+    if (document.hidden) {
+      pause();
+      return;
+    }
     resize();
     game.start();
     window.addEventListener('resize', resize);
     window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('blur', pause);
+    document.addEventListener('visibilitychange', onVisibilityChange);
 
     return () => {
       window.removeEventListener('resize', resize);
       window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('blur', pause);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
     };
   }, [paused, runConfig, runEnd]);
 
