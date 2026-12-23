@@ -53,6 +53,7 @@ export class Map {
   public height: number;
   
   public spawnRoom: Room;
+  public spawnEdge: number;
   public rooms: Room[] = [];
   public playBounds: PlayBounds;
 
@@ -77,6 +78,7 @@ export class Map {
     
     this.rooms = data.rooms;
     this.spawnRoom = data.spawnRoom;
+    this.spawnEdge = data.spawnEdge;
     this.playBounds = data.playBounds;
     this.allSegments = data.segments;
     this.smallCabinetsData = data.smallCabinets || [];
@@ -97,8 +99,13 @@ export class Map {
     }
   }
 
-  /** True when a circle at (x, y) lies inside the facility interior and does not overlap walls. */
-  public isPlayablePosition(x: number, y: number, radius: number = 0): boolean {
+  /** True when a circle at (x, y) lies inside the facility interior and does not overlap walls or cabinets. */
+  public isPlayablePosition(
+    x: number,
+    y: number,
+    radius: number = 0,
+    cabinets: Array<{ pos: Vector2; w: number; h: number }> = []
+  ): boolean {
     const ts = this.tileSize;
     const pb = this.playBounds;
     const minX = pb.x * ts + radius;
@@ -113,12 +120,26 @@ export class Map {
     const pos = new Vector2(x, y);
     for (const wall of this.getSegments()) {
       const ab = wall.p2.sub(wall.p1);
+      const abMagSq = ab.magSq();
+      if (abMagSq === 0) continue;
       const p_a = pos.sub(wall.p1);
-      let t = p_a.dot(ab) / ab.magSq();
+      let t = p_a.dot(ab) / abMagSq;
       t = Math.max(0, Math.min(1, t));
       const closestPoint = wall.p1.add(ab.mul(t));
 
       if (pos.distSq(closestPoint) < radius * radius) {
+        return false;
+      }
+    }
+
+    for (const cab of cabinets) {
+      const hw = cab.w / 2;
+      const hh = cab.h / 2;
+      const closestX = Math.max(cab.pos.x - hw, Math.min(x, cab.pos.x + hw));
+      const closestY = Math.max(cab.pos.y - hh, Math.min(y, cab.pos.y + hh));
+      const dx = x - closestX;
+      const dy = y - closestY;
+      if (dx * dx + dy * dy < radius * radius) {
         return false;
       }
     }
@@ -376,7 +397,9 @@ export class Map {
     if (spotIdx !== -1) {
       this.damagedSpots.splice(spotIdx, 1);
       const res = this.breakWallChunk(seg, hitPos, 2);
-      if (rootId || segId) this.doorIsBroken[rootId || segId!] = true;
+      if ((seg.isDoor || seg.isBrokenDoor) && (rootId || segId)) {
+        this.doorIsBroken[rootId || segId!] = true;
+      }
       return { punctured: true, detachedChunks: res.detachedChunks };
     } else {
       this.damagedSpots.push({
@@ -533,6 +556,12 @@ export class Map {
 
   public dentWallChunk(seg: LineSegment, hitPos: Vector2, bulletDir: Vector2, radius: number = 12, depth: number = 10) {
     dentSegmentList(this.allSegments, seg, hitPos, bulletDir, radius, depth);
+  }
+
+  isDoorClosed(doorId: string): boolean {
+    const currentAngle = this.doorCurrentAngles[doorId] || 0;
+    const angVel = this.doorAngularVelocity[doorId] || 0;
+    return Math.abs(currentAngle) < 0.25 && Math.abs(angVel) < 0.1;
   }
 
   getDoorAngle(doorId: string): number {

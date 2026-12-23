@@ -63,7 +63,7 @@ export class LargeCabinet {
     dentSegmentList(this.localSegments, localSeg, localHitPos, bulletDir, radius, depth, hw, hh, maxDepth);
   }
 
-  update(_dt: number, walls: LineSegment[], player: CabinetCollider) {
+  update(_dt: number, walls: LineSegment[], player: CabinetCollider, deferWallResolve: boolean = false) {
     const playerPos = player.pos;
     const playerRadius = player.radius;
 
@@ -101,6 +101,12 @@ export class LargeCabinet {
       playerPos.y -= pushDir.y * overlap * playerPushRatio;
     }
 
+    if (!deferWallResolve) {
+      this.resolveWalls(walls);
+    }
+  }
+
+  resolveWalls(walls: LineSegment[]) {
     // Cabinet vs Walls (AABB vs Axis-Aligned LineSegment)
     const thickness = 2; // match typical wall thickness buffer
     for (const wall of walls) {

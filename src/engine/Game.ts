@@ -116,8 +116,9 @@ export class Game {
       }
     }
 
-    // Spawn enemies at random positions inside facility rooms, avoiding the spawn room
-    // and any void outside the unbreakable outer walls.
+    // Spawn enemies at random positions inside facility rooms, avoiding the spawn room,
+    // cabinets, and any void outside the unbreakable outer walls.
+    const allCabinets = [...this.smallCabinets, ...this.largeCabinets];
     const enemyCount = 12;
     const enemyRadius = 10;
     const spawnMargin = enemyRadius + 4;
@@ -143,9 +144,12 @@ export class Game {
         ex = roomMinX + Math.random() * (roomMaxX - roomMinX);
         ey = roomMinY + Math.random() * (roomMaxY - roomMinY);
 
-        if (this.map.isPlayablePosition(ex, ey, enemyRadius)) {
-          placed = true;
-          break;
+        if (this.map.isPlayablePosition(ex, ey, enemyRadius, allCabinets)) {
+          const overlapsEnemy = this.enemies.some(e => e.pos.distSq(new Vector2(ex, ey)) < (enemyRadius * 2.2) ** 2);
+          if (!overlapsEnemy) {
+            placed = true;
+            break;
+          }
         }
       }
 
@@ -905,14 +909,49 @@ export class Game {
     }
     this.bullets = this.bullets.filter(b => b.active);
 
+    // Cabinets collide with both player and living enemies; resolve walls once per cabinet
     for (const cab of this.smallCabinets) {
-      cab.update(dt, this.walls, this.player);
-    }
-    for (const cab of this.largeCabinets) {
-      cab.update(dt, this.walls, this.player);
+      cab.update(dt, this.walls, this.player, true);
       for (const enemy of this.enemies) {
         if (enemy.isDead) continue;
-        cab.update(dt, this.walls, enemy);
+        cab.update(dt, this.walls, enemy, true);
+      }
+      cab.resolveWalls(this.walls);
+    }
+    for (const cab of this.largeCabinets) {
+      cab.update(dt, this.walls, this.player, true);
+      for (const enemy of this.enemies) {
+        if (enemy.isDead) continue;
+        cab.update(dt, this.walls, enemy, true);
+      }
+      cab.resolveWalls(this.walls);
+    }
+
+    // Re-clamp player and living enemies against walls after cabinet pushes
+    this.resolveCircleWallCollision(this.player.pos, this.player.radius);
+    for (const enemy of this.enemies) {
+      if (enemy.isDead) continue;
+      this.resolveCircleWallCollision(enemy.pos, enemy.radius);
+    }
+
+    // Enemy vs enemy separation so chasing enemies do not stack on the same pixel
+    for (let i = 0; i < this.enemies.length; i++) {
+      const a = this.enemies[i];
+      if (a.isDead) continue;
+      for (let j = i + 1; j < this.enemies.length; j++) {
+        const b = this.enemies[j];
+        if (b.isDead) continue;
+        const distSq = a.pos.distSq(b.pos);
+        const minD = a.radius + b.radius;
+        if (distSq >= minD * minD || distSq <= 0.0001) continue;
+        const dist = Math.sqrt(distSq);
+        const overlap = minD - dist;
+        const pushDir = a.pos.sub(b.pos).normalize();
+        const negDir = pushDir.mul(-1);
+        const pushA = this.clampMoveByWalls(a.pos, a.radius, pushDir, overlap * 0.5);
+        const pushB = this.clampMoveByWalls(b.pos, b.radius, negDir, overlap * 0.5);
+        a.pos = a.pos.add(pushDir.mul(pushA));
+        b.pos = b.pos.add(negDir.mul(pushB));
       }
     }
 
