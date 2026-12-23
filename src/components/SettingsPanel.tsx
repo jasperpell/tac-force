@@ -40,6 +40,14 @@ export function SettingsPanel({ settings, saved, onChange }: SettingsProps) {
         />
       </label>
       <label>
+        Dynamic reticle
+        <input
+          type="checkbox"
+          checked={settings.dynamicReticle}
+          onChange={event => onChange({ ...settings, dynamicReticle: event.target.checked })}
+        />
+      </label>
+      <label>
         Reduce flashes
         <input
           type="checkbox"

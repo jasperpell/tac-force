@@ -29,6 +29,11 @@ export class InputManager {
   };
 
   screenMousePos: Vector2 | null = null;
+  pointerOverCanvas = false;
+  private handleMouseLeave = () => {
+    // Keep the last aim point but stop drawing a cursor where the pointer used to be.
+    this.pointerOverCanvas = false;
+  };
   mousePos: Vector2 = new Vector2(0, 0);
 
   private pendingFire: Vector2 | null = null;
@@ -64,6 +69,7 @@ export class InputManager {
     window.addEventListener('keydown', this.boundKeyDown);
     window.addEventListener('keyup', this.boundKeyUp);
     canvas.addEventListener('mousemove', this.boundMouseMove);
+    canvas.addEventListener('mouseleave', this.handleMouseLeave);
     canvas.addEventListener('mousedown', this.boundMouseDown);
     canvas.addEventListener('wheel', this.boundWheel, { passive: true });
     window.addEventListener('mouseup', this.boundMouseUp);
@@ -82,6 +88,7 @@ export class InputManager {
     window.removeEventListener('keyup', this.boundKeyUp);
     if (this.canvas) {
       this.canvas.removeEventListener('mousemove', this.boundMouseMove);
+      this.canvas.removeEventListener('mouseleave', this.handleMouseLeave);
       this.canvas.removeEventListener('mousedown', this.boundMouseDown);
       this.canvas.removeEventListener('wheel', this.boundWheel);
     }
@@ -144,6 +151,7 @@ export class InputManager {
     if (!this.canvas) return;
     const rect = this.canvas.getBoundingClientRect();
     if (!rect.width || !rect.height) return;
+    this.pointerOverCanvas = true;
     this.screenMousePos = new Vector2(
       (e.clientX - rect.left) * this.canvas.width / rect.width,
       (e.clientY - rect.top) * this.canvas.height / rect.height
@@ -170,6 +178,7 @@ export class InputManager {
   }
 
   private handleBlur() {
+    this.pointerOverCanvas = false;
     this.input.w = this.input.a = this.input.s = this.input.d = false;
     this.resetTrigger();
     this.input.rightClick = false;

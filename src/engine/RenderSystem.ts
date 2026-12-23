@@ -13,6 +13,7 @@ import { doorAxis, getDoorHandlePos } from './Map';
 import { PlayerView } from './PlayerView';
 import { Medkit } from '../entities/Medkit';
 import type { NoiseDecoy } from '../entities/NoiseDecoy';
+import { drawReticle, getReticle } from './Reticle';
 import { drawDecoy, drawDecoyAim } from './DrawDecoy';
 import { drawInteractTooltip, drawInteractProximityCircle } from './InteractTooltip';
 import type { Interactions } from './Interactions';
@@ -114,6 +115,7 @@ export interface RenderState {
   hitmarkerIsKill: boolean;
   damageFlashTimer: number;
   reducedFlashes: boolean;
+  showReticle: boolean;
   screenMousePos: Vector2;
   simTime: number;
   mapSize?: { width: number; height: number };
@@ -1128,7 +1130,14 @@ export class RenderSystem {
       }
     }
 
-    // Screen-space crosshair hitmarker (MW2019-style in/out punch and pull-back)
+    const cursor = state.showReticle ? 'none' : '';
+    if (this.canvas.style.cursor !== cursor) this.canvas.style.cursor = cursor;
+    if (state.showReticle) {
+      const reticle = getReticle(state.player, state.accuracyAngle, state.decoyTarget !== null);
+      drawReticle(ctx, state.screenMousePos, reticle);
+    }
+
+    // Keep diagonal hit markers clear of the reticle's horizontal and vertical ticks.
     if (state.hitmarkerTimer > 0 && state.hitmarkerDuration > 0) {
       const t = 1 - Math.max(0, Math.min(1, state.hitmarkerTimer / state.hitmarkerDuration));
       const isKill = state.hitmarkerIsKill;

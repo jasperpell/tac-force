@@ -3,6 +3,7 @@ export interface GameSettings {
   muted: boolean;
   cameraShake: boolean;
   reducedFlashes: boolean;
+  dynamicReticle: boolean;
 }
 
 const KEY = 'tac-force.settings.v1';
@@ -10,7 +11,7 @@ const KEY = 'tac-force.settings.v1';
 export function defaultSettings(): GameSettings {
   const reduced = typeof window !== 'undefined' &&
     window.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true;
-  return { volume: 100, muted: false, cameraShake: !reduced, reducedFlashes: reduced };
+  return { volume: 100, muted: false, cameraShake: !reduced, reducedFlashes: reduced, dynamicReticle: true };
 }
 
 export function loadSettings(): GameSettings {
@@ -22,6 +23,7 @@ export function loadSettings(): GameSettings {
       volume: Number.isFinite(data.volume) ? Math.round(Math.max(0, Math.min(100, data.volume))) : defaults.volume,
       muted: typeof data.muted === 'boolean' ? data.muted : defaults.muted,
       cameraShake: typeof data.cameraShake === 'boolean' ? data.cameraShake : defaults.cameraShake,
+      dynamicReticle: typeof data.dynamicReticle === 'boolean' ? data.dynamicReticle : defaults.dynamicReticle,
       reducedFlashes: typeof data.reducedFlashes === 'boolean' ? data.reducedFlashes : defaults.reducedFlashes,
     };
   } catch {

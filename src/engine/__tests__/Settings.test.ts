@@ -16,8 +16,8 @@ afterEach(() => vi.unstubAllGlobals());
 describe('Game settings', () => {
   it('uses the motion preference until an explicit setting is saved', () => {
     browser(true);
-    expect(loadSettings()).toEqual({ volume: 100, muted: false, cameraShake: false, reducedFlashes: true });
-    const chosen = { volume: 35, muted: true, cameraShake: true, reducedFlashes: false };
+    expect(loadSettings()).toEqual({ volume: 100, muted: false, cameraShake: false, reducedFlashes: true, dynamicReticle: true });
+    const chosen = { volume: 35, muted: true, cameraShake: true, reducedFlashes: false, dynamicReticle: false };
     expect(saveSettings(chosen)).toBe(true);
     expect(loadSettings()).toEqual(chosen);
   });

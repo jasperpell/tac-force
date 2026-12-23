@@ -94,6 +94,7 @@ export class Game {
   cameraShake: number = 0;
   private shakeEnabled = true;
   private reducedFlashes = false;
+  private dynamicReticle = true;
   hitmarkerTimer: number = 0;
   hitmarkerDuration: number = 0.16;
   hitmarkerIsKill: boolean = false;
@@ -400,6 +401,7 @@ export class Game {
     soundSystem.setVolume(settings.muted ? 0 : settings.volume / 100);
     this.shakeEnabled = settings.cameraShake;
     this.reducedFlashes = settings.reducedFlashes;
+    this.dynamicReticle = settings.dynamicReticle;
   }
 
   resize(width: number, height: number) {
@@ -1607,6 +1609,8 @@ export class Game {
         hitmarkerIsKill: this.hitmarkerIsKill,
         damageFlashTimer: this.damageFlashTimer,
         reducedFlashes: this.reducedFlashes,
+        showReticle: this.dynamicReticle && !this.player.isDead &&
+          this.inputManager.pointerOverCanvas && this.inputManager.screenMousePos !== null,
         screenMousePos: this.inputManager.screenMousePos ?? new Vector2(this.canvas.width / 2, this.canvas.height / 2),
         simTime: this.simulationTime,
       },

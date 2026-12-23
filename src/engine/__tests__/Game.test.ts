@@ -197,6 +197,19 @@ describe('Trigger input', () => {
     for (let i = 0; i < count; i++) game.update(1 / 60);
   }
 
+  it('keeps aim on leaving the canvas and hides stale pointers on pause', () => {
+    press();
+    release();
+    expect(game.inputManager.pointerOverCanvas).toBe(true);
+    game.canvas.dispatchEvent(new Event('mouseleave'));
+    expect(game.inputManager.pointerOverCanvas).toBe(false);
+    expect(game.inputManager.screenMousePos).toEqual(new Vector2(700, 300));
+    game.canvas.dispatchEvent(Object.assign(new Event('mousemove'), { clientX: 625, clientY: 270 }));
+    expect(game.inputManager.pointerOverCanvas).toBe(true);
+    game.pause();
+    expect(game.inputManager.pointerOverCanvas).toBe(false);
+  });
+
   it.each(['1', '2'])('fires a complete click between ticks with weapon %s at its original aim point', slot => {
     key(slot);
     press();
@@ -284,7 +297,7 @@ describe('Presentation settings', () => {
   it('keeps the camera steady and passes reduced flashes to the renderer without changing damage', () => {
     const render = vi.fn();
     Object.assign(game.renderSystem, { render });
-    game.applySettings({ volume: 100, muted: false, cameraShake: false, reducedFlashes: true });
+    game.applySettings({ volume: 100, muted: false, cameraShake: false, reducedFlashes: true, dynamicReticle: true });
     game.player.takeDamage(20, new Vector2(160, 100));
     expect(game.cameraShake).toBeGreaterThan(0);
     game.render(1);

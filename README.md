@@ -19,6 +19,12 @@ Open **Escape → Records** for the highest bank in a run, the biggest single de
 
 Choose a record's code to replay the facility from Floor 1 after confirmation. Records stay in this browser, or just the current tab if storage is blocked. **Clear records** asks before erasing them and leaves your current run and settings intact.
 
+### Reading the reticle
+
+The reticle widens as movement, turning and recoil increase shot spread. Hold the right mouse button to aim down sights. The ticks turn green and tighten as your aim settles. The gap shows relative accuracy, and your weapon still takes time to turn toward the pointer.
+
+An amber ring fills as you reload. A red minus means the magazine is empty. An amber diamond marks the pointer while you aim a decoy. Turn **Dynamic reticle** off in **Escape → Settings** to use the browser crosshair.
+
 ### Sound and visual settings
 
 Open **Escape → Settings** to adjust game volume, mute audio, disable camera shake, or reduce flashes. Muting keeps your volume level and visual sound cues. Reduced flashes replaces fog lighting with small sound rings and removes muzzle lighting, damage flashes, and the low-health pulse. Directional damage markers stay visible.
