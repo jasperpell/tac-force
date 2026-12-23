@@ -6,6 +6,7 @@ import { Casing } from '../entities/Casing';
 import { Vector2 } from './Vector2';
 import { Raycaster } from './Raycaster';
 import { canFire, traceShot } from './Shot';
+import { separateBodies } from './BodyCollision';
 import type { LineSegment } from './Raycaster';
 import rifleMagazineUrl from '../assets/assault_rifle_magazine.svg';
 import rifleLoadedMagazineUrl from '../assets/assault_rifle_magazine_loaded.svg';
@@ -947,20 +948,6 @@ export class Game {
     return isMoving ? Math.PI / 16 : Math.PI / 48;
   }
 
-  private clampMoveByWalls(pos: Vector2, radius: number, dir: Vector2, maxDist: number): number {
-    let safeDist = maxDist;
-    for (const wall of this.walls) {
-      const hit = Raycaster.getIntersection(pos, dir, wall);
-      if (hit && hit.param > 0) {
-        const allowed = hit.param - radius - 0.1;
-        if (allowed < safeDist) {
-          safeDist = Math.max(0, allowed);
-        }
-      }
-    }
-    return safeDist;
-  }
-
   private resolveCircleWallCollision(pos: Vector2, radius: number) {
     for (const wall of this.walls) {
       const ab = wall.p2.sub(wall.p1);
@@ -1404,60 +1391,7 @@ export class Game {
       this.resolveCircleWallCollision(enemy.pos, enemy.radius);
     }
 
-    // Enemy vs enemy separation so chasing enemies do not stack on the same pixel
-    for (let i = 0; i < this.enemies.length; i++) {
-      const a = this.enemies[i];
-      if (a.isDead) continue;
-      for (let j = i + 1; j < this.enemies.length; j++) {
-        const b = this.enemies[j];
-        if (b.isDead) continue;
-        const distSq = a.pos.distSq(b.pos);
-        const minD = a.radius + b.radius;
-        if (distSq >= minD * minD || distSq <= 0.0001) continue;
-        const dist = Math.sqrt(distSq);
-        const overlap = minD - dist;
-        const pushDir = a.pos.sub(b.pos).normalize();
-        const negDir = pushDir.mul(-1);
-        const pushA = this.clampMoveByWalls(a.pos, a.radius, pushDir, overlap * 0.5);
-        const pushB = this.clampMoveByWalls(b.pos, b.radius, negDir, overlap * 0.5);
-        a.pos = a.pos.add(pushDir.mul(pushA));
-        b.pos = b.pos.add(negDir.mul(pushB));
-      }
-    }
-
-    // Player vs enemy: equal weight, wall-clamped so neither can be pushed through walls.
-    // Dead enemies are inert and can be walked over freely.
-    for (const enemy of this.enemies) {
-      if (enemy.isDead) continue;
-      const distSq = this.player.pos.distSq(enemy.pos);
-      const minD = this.player.radius + enemy.radius;
-      if (distSq >= minD * minD || distSq <= 0.0001) continue;
-
-      const dist = Math.sqrt(distSq);
-      let overlap = minD - dist;
-      const pushDir = this.player.pos.sub(enemy.pos).normalize();
-      const enemyPushDir = pushDir.mul(-1);
-
-      let enemyPush = this.clampMoveByWalls(enemy.pos, enemy.radius, enemyPushDir, overlap * 0.5);
-      let playerPush = this.clampMoveByWalls(this.player.pos, this.player.radius, pushDir, overlap * 0.5);
-
-      overlap -= enemyPush + playerPush;
-      if (overlap > 0.001) {
-        const extraPlayer = this.clampMoveByWalls(this.player.pos, this.player.radius, pushDir, overlap);
-        playerPush += extraPlayer;
-        overlap -= extraPlayer;
-
-        if (overlap > 0.001) {
-          enemyPush += this.clampMoveByWalls(enemy.pos, enemy.radius, enemyPushDir, overlap);
-        }
-      }
-
-      enemy.pos = enemy.pos.add(enemyPushDir.mul(enemyPush));
-      this.player.pos = this.player.pos.add(pushDir.mul(playerPush));
-
-      this.resolveCircleWallCollision(this.player.pos, this.player.radius);
-      this.resolveCircleWallCollision(enemy.pos, enemy.radius);
-    }
+    separateBodies([...this.enemies, this.player], this.walls, allCabinets);
 
     for (const debris of this.debrisList) {
       debris.update(dt, this.walls, this.player.pos);

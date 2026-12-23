@@ -89,6 +89,72 @@ describe('Facility placement', () => {
   });
 });
 
+describe('Body separation', () => {
+  function stillGuard(x: number, y = 100) {
+    const guard = new Enemy(x, y);
+    vi.spyOn(guard, 'update').mockImplementation(() => {});
+    game.enemies.push(guard);
+    return guard;
+  }
+  const barrier = (x: number, from = 60) => ({ p1: new Vector2(x, from), p2: new Vector2(x, 140) });
+
+  it('transfers the remaining push to the guard once the player reaches a wall', () => {
+    const guard = stillGuard(112);
+    game.walls = [barrier(88)];
+    game.update(1 / 60);
+    expect(game.player.pos.x).toBeCloseTo(98);
+    expect(guard.pos.x).toBeCloseTo(118);
+  });
+
+  it('prevents an actor from being pressed into a cabinet after furniture has settled', () => {
+    const guard = stillGuard(112);
+    game.largeCabinets = [new LargeCabinet(70, 80, 20, 40)];
+    game.update(1 / 60);
+    expect(game.player.pos.x).toBeCloseTo(100);
+    expect(guard.pos.x).toBeCloseTo(120);
+  });
+
+  it('keeps a guard off a corner even when its center ray misses the wall', () => {
+    game.player.pos = new Vector2(200, 100);
+    const stuck = stillGuard(100);
+    const free = stillGuard(112);
+    game.walls = [barrier(92, 106)];
+    game.update(1 / 60);
+    expect(stuck.pos.dist(game.walls[0].p1)).toBeCloseTo(10);
+    expect(stuck.pos.dist(free.pos)).toBeCloseTo(20);
+  });
+
+  it('slides along the corridor when neither actor can move farther sideways', () => {
+    const guard = stillGuard(116, 111);
+    game.walls = [barrier(90), barrier(126)];
+    game.update(1 / 60);
+    expect(game.player.pos.x).toBeCloseTo(100);
+    expect(guard.pos.x).toBeCloseTo(116);
+    expect(guard.pos.y - game.player.pos.y).toBeCloseTo(12);
+    expect(guard.pos.dist(game.player.pos)).toBeCloseTo(20);
+  });
+
+  it('settles a chain of three actors and leaves a defeated guard in place', () => {
+    const middle = stillGuard(118);
+    const last = stillGuard(136);
+    const down = stillGuard(126);
+    down.isDead = true;
+    game.update(1 / 60);
+    expect(middle.pos.dist(game.player.pos)).toBeCloseTo(20, 2);
+    expect(middle.pos.dist(last.pos)).toBeCloseTo(20, 2);
+    expect(down.pos).toEqual(new Vector2(126, 100));
+  });
+
+  it('separates exactly coincident actors along the free axis of a narrow passage', () => {
+    const guard = stillGuard(100);
+    game.walls = [barrier(90), barrier(110)];
+    game.update(1 / 60);
+    expect(guard.pos.x).toBeCloseTo(100);
+    expect(game.player.pos.x).toBeCloseTo(100);
+    expect(guard.pos.dist(game.player.pos)).toBeCloseTo(20);
+  });
+});
+
 describe('Guard movement', () => {
   it('reaches an investigation target by walking around a riddled panel', () => {
     game.map.playBounds = { x: 0, y: 0, w: 6, h: 6 };
