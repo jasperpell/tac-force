@@ -22,6 +22,8 @@ import { Cash } from '../entities/Cash';
 import { Medkit } from '../entities/Medkit';
 import { soundSystem } from './SoundSystem';
 import { Map, getDoorApproachPos, getDoorHandlePos } from './Map';
+import { findInteractions } from './Interactions';
+import type { Interactions } from './Interactions';
 import type { Room } from './MapGenerator';
 import { eventBus } from './EventBus';
 import type { RunStats } from './EventBus';
@@ -62,6 +64,7 @@ export class Game {
   walls: LineSegment[] = [];
   map: Map;
   extractionZone: ExtractionZone;
+  interactions: Interactions = { target: null, nearby: [] };
   extractionRoomRect?: { x: number; y: number; w: number; h: number };
 
   canvas: HTMLCanvasElement;
@@ -314,7 +317,6 @@ export class Game {
       w,
       h,
       center: new Vector2(x + w / 2, y + h / 2),
-      isPlayerNearby: false,
     });
 
     const getCandidates = (room: Room): ExtractionZone[] => {
@@ -540,7 +542,7 @@ export class Game {
     if (pickup.kind === 'ammo') {
       if (!itemReached) return;
       const gun = pickup.item;
-      player.pickupDroppedWeapon(gun.weapon.config.id === 'pistol' ? 'pistol' : 'assault_rifle', gun.ammoAmount);
+      player.pickupDroppedWeapon(gun.weapon.config.id, gun.ammoAmount);
       this.spawnFloatingText(gun.pos, `+${gun.ammoAmount} ${gun.ammoType.toUpperCase()}`, '#f5f5f5');
       this.gunDrops = this.gunDrops.filter(item => item !== gun);
       this.pendingPickup = null;
@@ -577,88 +579,28 @@ export class Game {
     }
   }
 
+  private updateInteractions() {
+    const exit = this.isPlayerAtExtraction() ? this.extractionZone.center : null;
+    this.interactions = findInteractions(this, exit);
+  }
+
   tryInteract(): boolean {
-    if (this.runStatus !== 'playing' || this.player.isDead) return false;
-    if (this.player.isOpeningDoor() || this.player.isPickingUp()) return false;
+    if (this.runStatus !== 'playing') return false;
+    this.updateInteractions();
+    const target = this.interactions.target;
+    if (!target || target.kind === 'full') return false;
 
-    type Candidate = { dist: number; run: () => boolean };
-    const candidates: Candidate[] = [];
-
-    if (this.isPlayerAtExtraction()) {
-      candidates.push({
-        dist: this.extractionZone.center.dist(this.player.pos),
-        run: () => {
-          this.finishRun('extracted');
-          return true;
-        },
-      });
+    if (target.kind === 'extract') {
+      this.finishRun('extracted');
+    } else if (target.kind === 'door') {
+      const approach = getDoorApproachPos(target.segment, this.player.pos);
+      if (!this.player.startDoorAnimation(target.doorId, target.opening, approach, target.pos)) return false;
+    } else {
+      if (!this.player.startPickupAnimation(target.pos)) return false;
+      this.pendingPickup = target;
     }
-
-    const nearestDoor = this.map.findReachableDoor(this.player, this.walls, this.largeCabinets);
-    if (nearestDoor) {
-      candidates.push({ dist: Math.sqrt(nearestDoor.distSq), run: () => this.tryDoorInteract() });
-    }
-
-    for (const gun of this.gunDrops) {
-      if (!gun.isPlayerNearby) continue;
-      candidates.push({
-        dist: gun.pos.dist(this.player.pos),
-        run: () => {
-          if (!this.player.startPickupAnimation(gun.pos)) return false;
-          this.pendingPickup = { kind: 'ammo', item: gun };
-          return true;
-        },
-      });
-    }
-
-    for (const cash of this.cashes) {
-      if (!cash.isPlayerNearby) continue;
-      candidates.push({
-        dist: cash.pos.dist(this.player.pos),
-        run: () => {
-          if (!this.player.startPickupAnimation(cash.pos)) return false;
-          this.pendingPickup = { kind: 'cash', item: cash };
-          return true;
-        },
-      });
-    }
-
-    for (const medkit of this.medkits) {
-      if (!medkit.isPlayerNearby) continue;
-      candidates.push({
-        dist: medkit.pos.dist(this.player.pos),
-        run: () => {
-          if (this.player.health >= this.player.maxHealth) {
-            this.spawnFloatingText(medkit.pos, 'FULL HP', '#cfd8dc');
-            return false;
-          }
-          if (!this.player.startPickupAnimation(medkit.pos)) return false;
-          this.pendingPickup = { kind: 'heal', item: medkit };
-          return true;
-        },
-      });
-    }
-
-    candidates.sort((a, b) => a.dist - b.dist);
-    for (const candidate of candidates) {
-      if (candidate.run()) return true;
-    }
-    return false;
-  }
-
-  tryDoorInteract(): boolean {
-    if (this.player.isOpeningDoor() || this.player.isPickingUp()) return false;
-
-    const nearest = this.map.findReachableDoor(this.player, this.walls, this.largeCabinets);
-    if (!nearest) return false;
-    return this.player.startDoorAnimation(
-      nearest.doorId, this.map.isDoorClosed(nearest.doorId),
-      getDoorApproachPos(nearest.seg, this.player.pos), getDoorHandlePos(nearest.seg)
-    );
-  }
-
-  tryPickupNearby() {
-    this.tryInteract();
+    this.interactions = { target: null, nearby: [] };
+    return true;
   }
 
   start() {
@@ -1315,23 +1257,11 @@ export class Game {
       mag.update(dt, this.walls);
     }
 
-    for (const gun of this.gunDrops) {
-      gun.update(this.player, this.walls, this.largeCabinets);
-    }
-
-    for (const cash of this.cashes) {
-      cash.update(dt, this.player, this.walls, this.largeCabinets);
-    }
-
-    for (const medkit of this.medkits) {
-      medkit.update(this.player, this.walls, this.largeCabinets);
-    }
-
+    for (const cash of this.cashes) cash.update();
+    for (const medkit of this.medkits) medkit.update();
     this.updateDoorReach(dt);
     this.updatePickup(dt);
-    this.extractionZone.isPlayerNearby = this.isPlayerAtExtraction();
-
-    this.map.updateDoorTooltips(this.player, this.walls, this.largeCabinets);
+    this.updateInteractions();
 
     // Entity vs Entity Collisions (skip allocation and loop when all props are landed)
     let anyPropMoving = false;
@@ -1446,8 +1376,7 @@ export class Game {
         largeCabinets: this.largeCabinets,
         cashes: this.cashes,
         walls: this.walls,
-        doorTooltipPositions: this.map.doorTooltipPositions,
-        doorProximityPositions: this.map.doorProximityPositions,
+        interactions: this.interactions,
         extractionZone: this.extractionZone,
         floatingTexts: this.floatingTexts,
         cameraPos: new Vector2(this.cameraPos.x + shakeX, this.cameraPos.y + shakeY),

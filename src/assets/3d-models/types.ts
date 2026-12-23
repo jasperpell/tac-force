@@ -74,7 +74,7 @@ export interface WeaponStats {
 }
 
 export interface WeaponConfig {
-  id: string;
+  id: WeaponId;
   displayName: string;
   /** GLTF path relative to the weapon JSON file's directory (omit for SVG-only weapons). */
   model?: string;

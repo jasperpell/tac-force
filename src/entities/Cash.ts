@@ -1,10 +1,4 @@
-import { canReach } from '../engine/Clearance';
-import { drawInteractTooltip } from '../engine/InteractTooltip';
 import { Vector2 } from '../engine/Vector2';
-import type { Player } from './Player';
-import type { LineSegment } from '../engine/Raycaster';
-import { isPointInFOV } from '../engine/Vision';
-import type { LargeCabinet } from './LargeCabinet';
 import type { SmallCabinet } from './SmallCabinet';
 
 export type BillData = {
@@ -21,7 +15,6 @@ export class Cash {
   isLanded: boolean = true;
   size: number = 5;
 
-  isPlayerNearby: boolean = false;
   isBeingPickedUp: boolean = false;
 
   billCount: number;
@@ -59,32 +52,9 @@ export class Cash {
     this.cabinetOffset = this.pos.sub(cabinet.pos);
   }
 
-  update(
-    _dt: number,
-    player?: Player,
-    walls: LineSegment[] = [],
-    largeCabinets: LargeCabinet[] = []
-  ) {
+  update() {
     if (this.parentCabinet && !this.isBeingPickedUp) {
       this.pos = this.parentCabinet.pos.add(this.cabinetOffset);
-    }
-
-    if (this.isBeingPickedUp) {
-      this.isPlayerNearby = false;
-      return;
-    }
-
-    if (player) {
-      const dist = this.pos.dist(player.pos);
-      const isWithinPickupRange = (dist - player.radius) <= 24;
-
-      if (isWithinPickupRange) {
-        this.isPlayerNearby = isPointInFOV(player, this.pos, walls, largeCabinets) && canReach(player.pos, this.pos, walls, largeCabinets);
-      } else {
-        this.isPlayerNearby = false;
-      }
-    } else {
-      this.isPlayerNearby = false;
     }
   }
 
@@ -147,13 +117,5 @@ export class Cash {
     }
 
     ctx.restore();
-
-    // Draw 'E' tooltip covering the cash when player is within pickup range and in FOV
-  }
-
-  drawTooltip(ctx: CanvasRenderingContext2D) {
-    if (this.isPlayerNearby) {
-      drawInteractTooltip(ctx, this.pos);
-    }
   }
 }

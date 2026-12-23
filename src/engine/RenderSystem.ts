@@ -16,6 +16,7 @@ import { GuardMemory } from './GuardMemory';
 import { doorAxis, getDoorHandlePos } from './Map';
 import { Medkit } from '../entities/Medkit';
 import { drawInteractTooltip, drawInteractProximityCircle } from './InteractTooltip';
+import type { Interactions } from './Interactions';
 import { Vector2 } from './Vector2';
 import { Raycaster } from './Raycaster';
 import type { LineSegment } from './Raycaster';
@@ -70,7 +71,6 @@ export interface ExtractionZone {
   w: number;
   h: number;
   center: Vector2;
-  isPlayerNearby: boolean;
 }
 
 export interface FloatingText {
@@ -95,8 +95,7 @@ export interface RenderState {
   largeCabinets: LargeCabinet[];
   cashes: Cash[];
   walls: LineSegment[];
-  doorTooltipPositions: Vector2[];
-  doorProximityPositions: Vector2[];
+  interactions: Interactions;
   extractionZone: ExtractionZone;
   floatingTexts: FloatingText[];
   cameraPos: Vector2;
@@ -859,28 +858,8 @@ export class RenderSystem {
       pickupHandWorldPos
     );
 
-    for (const pos of state.doorProximityPositions) {
+    for (const pos of state.interactions.nearby) {
       drawInteractProximityCircle(ctx, pos, state.player.pos);
-    }
-    for (const gun of state.gunDrops) {
-      drawInteractProximityCircle(ctx, gun.pos, state.player.pos);
-      gun.drawTooltip(ctx);
-    }
-    for (const cash of state.cashes) {
-      if (cash.isBeingPickedUp) continue;
-      drawInteractProximityCircle(ctx, cash.pos, state.player.pos);
-      cash.drawTooltip(ctx);
-    }
-    for (const medkit of state.medkits) {
-      if (medkit.isBeingPickedUp) continue;
-      drawInteractProximityCircle(ctx, medkit.pos, state.player.pos);
-      medkit.drawTooltip(ctx);
-    }
-    for (const pos of state.doorTooltipPositions) {
-      drawInteractTooltip(ctx, pos);
-    }
-    if (state.extractionZone.isPlayerNearby && !state.player.isDead) {
-      drawInteractTooltip(ctx, state.extractionZone.center);
     }
 
     // Floating world popups (+$200, +60 AR, +100 HP)
@@ -975,6 +954,12 @@ export class RenderSystem {
     }
     if (!state.player.isDead) {
       this.drawExtractionEdgeIndicator(ctx, state, cx, cy);
+      const action = state.interactions.target;
+      if (action) {
+        const anchor = this.worldToScreen(action.pos, state.cameraPos, state.cameraZoom, cx, cy);
+        const player = this.worldToScreen(state.player.pos, state.cameraPos, state.cameraZoom, cx, cy);
+        drawInteractTooltip(ctx, action, anchor, player);
+      }
     }
 
     // Screen-space crosshair hitmarker (MW2019-style in/out punch and pull-back)
