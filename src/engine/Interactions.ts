@@ -1,5 +1,8 @@
 import { isPointInFOV } from './Vision';
 import type { Cash } from '../entities/Cash';
+import type { Enemy } from '../entities/Enemy';
+import type { SmallCabinet } from '../entities/SmallCabinet';
+import { canSubdue } from './Restraint';
 import type { GunDrop } from '../entities/GunDrop';
 import type { LargeCabinet } from '../entities/LargeCabinet';
 import type { Medkit } from '../entities/Medkit';
@@ -17,6 +20,7 @@ export type Interaction = { pos: Vector2; label: string } & (
   | { kind: 'heal'; item: Medkit }
   | { kind: 'full' }
   | { kind: 'door'; segment: LineSegment; doorId: string }
+  | { kind: 'subdue'; guard: Enemy; progress: number }
   | { kind: 'extract' }
 );
 
@@ -25,6 +29,8 @@ interface Scene {
   map: Map;
   walls: LineSegment[];
   largeCabinets: LargeCabinet[];
+  smallCabinets: SmallCabinet[];
+  enemies: Enemy[];
   cashes: Cash[];
   gunDrops: GunDrop[];
   medkits: Medkit[];
@@ -35,8 +41,12 @@ export interface Interactions {
   nearby: Vector2[];
 }
 
+export function restraintPrompt(guard: Enemy, progress = 0): Interaction {
+  return { kind: 'subdue', pos: guard.pos, guard, progress, label: 'Hold to subdue' };
+}
+
 /** The prompt and the E key share the same range, line of sight and tie breaking. */
-export function findInteractions(scene: Scene, exit: { pos: Vector2; payout: number } | null): Interactions {
+export function findInteractions(scene: Scene, exit: { pos: Vector2; payout: number } | null, handsFree: boolean): Interactions {
   const { player, walls, largeCabinets, map } = scene;
   const result: Interactions = { target: null, nearby: [] };
   if (player.isDead || player.isOpeningDoor() || player.isPickingUpCash()) return result;
@@ -96,6 +106,11 @@ export function findInteractions(scene: Scene, exit: { pos: Vector2; payout: num
     if (inReach(pos)) {
       const label = map.isDoorClosed(doorId) ? 'Open door' : 'Close door';
       offer({ kind: 'door', pos, doorId, segment, label });
+    }
+  }
+  if (!exit && handsFree) {
+    for (const guard of scene.enemies) {
+      if (canSubdue(scene, guard)) offer(restraintPrompt(guard));
     }
   }
   if (exit) {

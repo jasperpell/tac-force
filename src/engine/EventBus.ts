@@ -18,6 +18,8 @@ export interface RunStats {
   cashTotal: number;
   bankedCash: number;
   enemiesKilled: number;
+  /** Absent on saves created before guards could be restrained. */
+  enemiesSubdued?: number;
   enemiesTotal: number;
   runTime: number;
   shotsFired: number;
@@ -46,6 +48,7 @@ export type GameEventMap = {
   'decoy:input': 'aim' | 'throw' | 'cancel';
   'decoy:changed': { remaining: number; aiming: boolean };
   'game:interact': { position: Vector2 };
+  'game:releaseInteract': {};
   'game:deployed': {};
   'game:exposureChanged': number;
   'game:statsChanged': RunStats;

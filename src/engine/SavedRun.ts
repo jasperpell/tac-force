@@ -11,12 +11,13 @@ export const SAVE_KEY = 'tac-force.suspended.v1';
 function validFloor(value: unknown, floor: number, previousBank: number): value is RunStats {
   if (!value || typeof value !== 'object') return false;
   const stats = value as RunStats;
+  const subdued = stats.enemiesSubdued === undefined ? 0 : stats.enemiesSubdued;
   const counts = [
-    stats.cashCollected, stats.cashTotal, stats.bankedCash, stats.enemiesKilled,
+    stats.cashCollected, stats.cashTotal, stats.bankedCash, stats.enemiesKilled, subdued,
     stats.enemiesTotal, stats.shotsFired, stats.shotsHit, stats.timesSpotted,
   ];
   return stats.floor === floor && counts.every(n => Number.isSafeInteger(n) && n >= 0) &&
-    stats.cashCollected <= stats.cashTotal && stats.enemiesKilled <= stats.enemiesTotal &&
+    stats.cashCollected <= stats.cashTotal && stats.enemiesKilled + subdued <= stats.enemiesTotal &&
     stats.shotsHit <= stats.shotsFired && Number.isFinite(stats.runTime) && stats.runTime >= 0 &&
     stats.bankedCash === previousBank + extractionPayout(stats).total;
 }

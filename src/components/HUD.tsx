@@ -246,7 +246,7 @@ export function HUD({ gameRef, paused, hasSavedRun }: HUDProps) {
           )}
           <div className="objective-row muted">
             <span className="objective-label">Hostiles</span>
-            <span className="objective-value">{stats.enemiesTotal - stats.enemiesKilled}</span>
+            <span className="objective-value">{stats.enemiesTotal - stats.enemiesKilled - (stats.enemiesSubdued ?? 0)}</span>
           </div>
         </div>
       </div>

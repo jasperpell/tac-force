@@ -25,6 +25,15 @@ interface RunOverlayProps extends SaveActions {
 
 const recordNames = { bank: 'Bank', deposit: 'Deposit', stealth: 'Sweep' };
 
+function Stat({ label, value }: { label: string; value: number | string }) {
+  return (
+    <div>
+      <div className="run-stat-label">{label}</div>
+      <div className="run-stat-value">{value}</div>
+    </div>
+  );
+}
+
 function FloorSummary({
   stats, outcome, improved = [], recordsSaved = true, onReport,
 }: Pick<RunOverlayProps, 'stats' | 'outcome' | 'improved' | 'recordsSaved'> & { onReport: () => void }) {
@@ -32,14 +41,7 @@ function FloorSummary({
   const payout = extractionPayout(stats);
   const deposit = payout.total > 0 ? `Deposited $${payout.total.toLocaleString()} this floor.` : 'Left without cash.';
 
-  const details = [
-    ['Loot', `$${stats.cashCollected.toLocaleString()} / $${stats.cashTotal.toLocaleString()}`],
-    ['Banked', `$${stats.bankedCash.toLocaleString()}`],
-    ['Kills', `${stats.enemiesKilled} / ${stats.enemiesTotal}`],
-    ['Time', formatFloorTime(Math.round(stats.runTime * 100))],
-    ['Accuracy', accuracyLabel(stats)],
-    ['Spotted', String(stats.timesSpotted)],
-  ];
+  const kills = stats.enemiesSubdued ? stats.enemiesKilled : `${stats.enemiesKilled} / ${stats.enemiesTotal}`;
 
   return (
     <>
@@ -66,12 +68,17 @@ function FloorSummary({
         )}
       </div>
       <div className="run-stats">
-        {details.map(([label, value]) => (
-          <div className="run-stat" key={label}>
-            <div className="run-stat-label">{label}</div>
-            <div className="run-stat-value">{value}</div>
-          </div>
-        ))}
+        <div className="run-stat">
+          <Stat label="Loot" value={`$${stats.cashCollected.toLocaleString()} / $${stats.cashTotal.toLocaleString()}`} />
+        </div>
+        <div className="run-stat"><Stat label="Banked" value={`$${stats.bankedCash.toLocaleString()}`} /></div>
+        <div className="run-stat">
+          <Stat label="Kills" value={kills} />
+          {!!stats.enemiesSubdued && <Stat label="Subdued" value={stats.enemiesSubdued} />}
+        </div>
+        <div className="run-stat"><Stat label="Time" value={formatFloorTime(Math.round(stats.runTime * 100))} /></div>
+        <div className="run-stat"><Stat label="Accuracy" value={accuracyLabel(stats)} /></div>
+        <div className="run-stat"><Stat label="Spotted" value={stats.timesSpotted} /></div>
       </div>
     </>
   );

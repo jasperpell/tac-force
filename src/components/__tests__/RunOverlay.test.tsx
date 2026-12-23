@@ -57,6 +57,19 @@ describe('Floor report', () => {
     expect(view.indexOf('KIA')).toBeLessThan(view.indexOf('>Sweep<'));
   });
 
+  it('reports subdued guards separately from kills in both views', () => {
+    const current = { ...stats, floor: 2, enemiesSubdued: 3 };
+    const floor = results('extracted', current);
+    expect(floor).toContain('>Subdued<');
+    expect(floor).toContain('>3<');
+    expect(floor).toContain('>Kills</div><div class="run-stat-value">0<');
+    const report = renderToStaticMarkup(
+      <RunSummary previous={[{ ...stats, enemiesSubdued: 2 }]} current={current} outcome="extracted" finished />
+    );
+    expect(report).toContain('<dt>Guards subdued</dt><dd>5</dd>');
+    expect(report).toContain('<dt>Kills</dt><dd>0</dd>');
+  });
+
   it('never presents prospective awards as paid on death or an empty exit', () => {
     const lost = results('dead', { bankedCash: 0 });
     expect(lost).toContain('Dropped $400');

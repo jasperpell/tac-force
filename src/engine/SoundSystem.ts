@@ -763,6 +763,14 @@ export class SoundSystem {
     this.playToneDrop(now + 0.115, 0.13, 'sine', 1520, 1190, gain * 0.8);
   }
 
+  playRestraint() {
+    if (!this.ctx || !this.noiseBuffer) return;
+    const now = this.ctx.currentTime;
+    this.playNoiseBurst(now, 0.045, 'bandpass', 1600, 1.4, 0.09);
+    this.playNoiseBurst(now + 0.08, 0.04, 'bandpass', 2600, 1.8, 0.12);
+    this.playToneDrop(now + 0.08, 0.06, 'triangle', 700, 420, 0.035);
+  }
+
   playHitmarker(isKill: boolean = false) {
     if (!this.ctx || !this.noiseBuffer) return;
     const now = this.ctx.currentTime;

@@ -15,7 +15,7 @@ describe('Run report', () => {
   it('totals only successful deposits and weights accuracy by shots across all floors', () => {
     const { totals, rows } = summarizeRun([sweep], spotted, 'extracted');
     expect(totals).toEqual({
-      cleared: 2, sweeps: 1, bonuses: 525, bankedCash: 1825, kills: 1,
+      cleared: 2, sweeps: 1, bonuses: 525, bankedCash: 1825, kills: 1, subdued: 0,
       time: 82.2, shotsHit: 5, shotsFired: 20, spotted: 2,
     });
     expect(accuracyLabel(totals)).toBe('25%');
@@ -23,6 +23,12 @@ describe('Run report', () => {
       { stats: spotted, result: 'All cash', deposit: 625 },
       { stats: sweep, result: 'Sweep', deposit: 1200 },
     ]);
+  });
+
+  it('counts restraints separately, including a lost floor and saves made before restraints existed', () => {
+    const failed = { ...sweep, floor: 3, enemiesSubdued: 3, bankedCash: 1825 };
+    const { totals } = summarizeRun([sweep, { ...spotted, enemiesSubdued: 2 }], failed, 'dead');
+    expect(totals).toMatchObject({ kills: 2, subdued: 5, cleared: 2 });
   });
 
   it('counts combat on the last floor without including lost loot or a prospective sweep', () => {

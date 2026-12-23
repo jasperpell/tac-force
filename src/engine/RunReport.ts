@@ -8,12 +8,13 @@ export function accuracyLabel({ shotsFired, shotsHit }: Pick<RunStats, 'shotsFir
 export function summarizeRun(previous: readonly RunStats[], current: RunStats, outcome: 'dead' | 'extracted') {
   const totals = {
     cleared: 0, bankedCash: current.bankedCash, bonuses: 0, sweeps: 0,
-    time: 0, kills: 0, shotsHit: 0, shotsFired: 0, spotted: 0,
+    time: 0, kills: 0, subdued: 0, shotsHit: 0, shotsFired: 0, spotted: 0,
   };
   const rows = [...previous, current].map((stats, index) => {
     const lost = outcome === 'dead' && index === previous.length;
     totals.time += stats.runTime;
     totals.kills += stats.enemiesKilled;
+    totals.subdued += stats.enemiesSubdued ?? 0;
     totals.shotsHit += stats.shotsHit;
     totals.shotsFired += stats.shotsFired;
     totals.spotted += stats.timesSpotted;

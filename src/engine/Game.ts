@@ -22,7 +22,9 @@ import type { GameSettings } from './Settings';
 import { soundSystem } from './SoundSystem';
 import type { DetachedChunk } from './Map';
 import { Map, getDoorApproachPos } from './Map';
-import { findInteractions } from './Interactions';
+import { findInteractions, restraintPrompt } from './Interactions';
+import { canSubdue, Restraint } from './Restraint';
+import type { RestrainedGuard } from './Restraint';
 import type { Interactions } from './Interactions';
 import type { Room } from './MapGenerator';
 import { eventBus } from './EventBus';
@@ -52,6 +54,8 @@ export interface GameOptions {
 export class Game {
   player: Player;
   enemies: Enemy[] = [];
+  restrainedGuards: RestrainedGuard[] = [];
+  private restraint: Restraint | null = null;
   bullets: Bullet[] = [];
   debrisList: Debris[] = [];
   casings: Casing[] = [];
@@ -440,7 +444,8 @@ export class Game {
       cashTotal: this.totalCash,
       bankedCash: this.bankedCash,
       enemiesKilled,
-      enemiesTotal: this.enemies.length,
+      enemiesSubdued: this.restrainedGuards.length,
+      enemiesTotal: this.enemies.length + this.restrainedGuards.length,
       runTime: this.simulationTime,
       shotsFired: this.shotsFired,
       shotsHit: this.shotsHit,
@@ -484,6 +489,10 @@ export class Game {
       this.tryInteract();
     });
 
+    const unbindRelease = eventBus.on('game:releaseInteract', () => {
+      this.restraint = null;
+    });
+
     const unbindReload = eventBus.on('weapon:reloadRequested', () => {
       if (this.runStatus !== 'playing' || this.player.isDead) return;
       this.triggerReload();
@@ -491,6 +500,7 @@ export class Game {
 
     const unbindWeaponSwitch = eventBus.on('weapon:switched', ({ activeWeapon }) => {
       if (this.runStatus !== 'playing' || this.player.isDead) return;
+      this.restraint = null;
       this.player.switchWeapon(activeWeapon);
     });
 
@@ -502,7 +512,10 @@ export class Game {
 
     const unbindDecoy = eventBus.on('decoy:input', command => {
       if (command === 'aim') {
-        if (this.canThrowDecoy()) this.setDecoyAim(true);
+        if (this.canThrowDecoy()) {
+          this.restraint = null;
+          this.setDecoyAim(true);
+        }
         return;
       }
       if (command === 'throw' && this.aimingDecoy && this.canThrowDecoy()) {
@@ -521,6 +534,7 @@ export class Game {
     });
 
     const unbindDamaged = eventBus.on('player:damaged', ({ sourcePos }) => {
+      this.restraint = null;
       this.damageFlashTimer = 0.28;
       this.cameraShake = Math.max(this.cameraShake, 3.8);
       if (sourcePos) {
@@ -541,6 +555,7 @@ export class Game {
 
     this.unbindListeners.push(
       unbindInteract,
+      unbindRelease,
       unbindReload,
       unbindWeaponSwitch,
       unbindDevMode,
@@ -585,19 +600,46 @@ export class Game {
     }
   }
 
-  private updateInteractions() {
+  private updateInteractions(dt = 0) {
+    const handsFree = !this.aimingDecoy && !this.inputManager.input.isMouseDown;
+    if (this.restraint) {
+      // Lock the hold to its original target. A closer guard or pickup cannot
+      // steal progress, and an interrupted hold needs a fresh key press.
+      const { guard } = this.restraint;
+      const index = this.enemies.indexOf(guard);
+      if (handsFree && index >= 0 && canSubdue(this, guard)) {
+        if (!this.restraint.advance(dt)) {
+          this.interactions = { target: restraintPrompt(guard, this.restraint.progress), nearby: [] };
+          return;
+        }
+        this.enemies.splice(index, 1);
+        this.restrainedGuards.push({ pos: guard.pos.clone(), angle: guard.playerAngle });
+        this.gunDrops.push(new GunDrop(
+          guard.pos.clone(), weaponRegistry.get(guard.equippedWeaponId), guard.playerAngle + Math.PI / 2,
+        ));
+        this.spawnFloatingText(guard.pos, 'Subdued', '#9bd8ff');
+        soundSystem.playRestraint();
+        this.emitStats();
+      }
+      this.restraint = null;
+    }
+
     const exit = this.isPlayerAtExtraction()
       ? { pos: this.extractionZone.center, payout: extractionPayout(this.getRunStats()).total }
       : null;
-    this.interactions = findInteractions(this, exit);
+    this.interactions = findInteractions(this, exit, handsFree);
   }
 
   tryInteract(): boolean {
-    if (this.runStatus !== 'playing') return false;
+    if (this.runStatus !== 'playing' || this.restraint) return false;
     this.updateInteractions();
     const target = this.interactions.target;
     if (!target || target.kind === 'full') return false;
 
+    if (target.kind === 'subdue') {
+      this.restraint = new Restraint(target.guard);
+      return true;
+    }
     if (target.kind === 'extract') {
       this.finishRun('extracted');
     } else if (target.kind === 'door') {
@@ -636,6 +678,7 @@ export class Game {
     // Invalidate a pending start even if the weapon sprites are still loading.
     this.startGeneration++;
     this.gameLoop.stop();
+    this.restraint = null;
     this.setDecoyAim(false);
     this.inputManager.destroy();
   }
@@ -653,6 +696,7 @@ export class Game {
   }
 
   triggerReload() {
+    this.restraint = null;
     const wasEmpty = this.player.ammo === 0;
     if (this.player.reload()) {
       const weapon = weaponRegistry.get(this.player.equippedWeaponId);
@@ -785,6 +829,7 @@ export class Game {
   }
 
   tryShoot(time: number) {
+    this.restraint = null;
     if (this.player.shoot(time, this.getAccuracyAngle())) {
       const weapon = weaponRegistry.get(this.player.equippedWeaponId);
       const stats = weapon.config.stats;
@@ -1483,7 +1528,7 @@ export class Game {
 
     for (const cash of this.cashes) cash.update();
     for (const medkit of this.medkits) medkit.update();
-    this.updateInteractions();
+    this.updateInteractions(dt);
     if (this.waypoint && reachedWaypoint(this.player.pos, this.waypoint, this.player.radius + 24, this.walls)) {
       this.waypoint = null;
     }
@@ -1591,6 +1636,7 @@ export class Game {
       {
         player: this.player,
         enemies: this.enemies,
+        restrainedGuards: this.restrainedGuards,
         bullets: this.bullets,
         debrisList: this.debrisList,
         casings: this.casings,

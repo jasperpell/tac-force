@@ -21,6 +21,14 @@ Watch the indicator beside the floor number. **In sight** means a guard can curr
 
 **Spotted** means a guard has confirmed your position. After you break line of sight the indicator shows how many sightings you have had on that floor. A partial bar leaves the undetected bonus intact if no guard has spotted you. You can still earn the all-cash bonus after being spotted.
 
+### Subduing a guard
+
+Hold the right mouse button to approach quietly from behind. Face a guard who is patrolling or investigating, then hold **E** for 0.6 seconds when **Hold to subdue** appears. Stay close while the bar fills. A decoy can turn a guard away from you.
+
+Releasing **E**, losing position, taking damage, pausing or switching actions interrupts the hold. You cannot reach through glass, cover or a narrow bullet hole. A successful restraint makes no alert, and the guard stays down for the floor. The blue cuffs mark their position. Press **E** again to recover ammunition from the dropped weapon.
+
+Subdued guards count separately from kills in both reports. The undetected bonus stays available if nobody saw enough to confirm your position.
+
 ### Reviewing a run
 
 Choose **Run report** after extraction or death to see a breakdown by floor. The totals include all active play time, kills, sightings and shots. Accuracy is the number of hits divided by all shots fired during the run. Only successful deposits contribute to the bank and bonuses.
@@ -170,6 +178,7 @@ Publishing needs a `SITE_DEPLOY_KEY` Actions secret in this repository: the priv
 | R | Reload |
 | 1 / 2 / mouse wheel | Assault Rifle / Pistol / switch weapons. Switching cancels a reload |
 | E | Use the displayed action. Open or close doors, collect cash or ammo, heal, or extract at the green EXIT marker |
+| Hold E | Subdue a nearby guard from behind when prompted |
 | M | Open or close the tactical map. Also available from the pause menu |
 | H | Toggle dev mode |
 | Escape | Pause or resume. From Controls or New Run, return to the pause menu |

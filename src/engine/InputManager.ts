@@ -144,6 +144,7 @@ export class InputManager {
     // Release movement even if a modifier was pressed after the movement key.
     const key = e.key.toLowerCase();
     if (isMoveKey(key)) this.input[key] = false;
+    if (key === 'e') eventBus.emit('game:releaseInteract', {});
     if (key === 'q') {
       eventBus.emit('decoy:input', e.ctrlKey || e.metaKey || e.altKey ? 'cancel' : 'throw');
     }

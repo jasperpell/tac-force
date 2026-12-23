@@ -38,7 +38,8 @@ export function drawInteractTooltip(
   player: Vector2
 ): void {
   const enabled = action.kind !== 'full';
-  const accent = action.kind === 'extract' || action.kind === 'cash' ? '#8ce8b5' : '#f2f6f8';
+  const accent = action.kind === 'subdue' ? '#9bd8ff'
+    : action.kind === 'extract' || action.kind === 'cash' ? '#8ce8b5' : '#f2f6f8';
   ctx.save();
   ctx.font = '700 13px "JetBrains Mono", monospace';
   ctx.textBaseline = 'middle';
@@ -71,5 +72,11 @@ export function drawInteractTooltip(
   ctx.fillStyle = enabled ? accent : '#b3c3cc';
   ctx.textAlign = 'left';
   ctx.fillText(action.label, left + 10 + keyWidth, top + 16);
+  if (action.kind === 'subdue') {
+    ctx.fillStyle = '#324452';
+    ctx.fillRect(left, top + 30, width, 3);
+    ctx.fillStyle = accent;
+    ctx.fillRect(left, top + 30, width * action.progress, 3);
+  }
   ctx.restore();
 }

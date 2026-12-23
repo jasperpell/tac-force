@@ -12,6 +12,7 @@ import type { Cash } from '../entities/Cash';
 import { doorAxis, getDoorHandlePos } from './Map';
 import { PlayerView } from './PlayerView';
 import { DrawBounds } from './DrawBounds';
+import type { RestrainedGuard } from './Restraint';
 import { eyePosition } from './Vision';
 import { Medkit } from '../entities/Medkit';
 import type { NoiseDecoy } from '../entities/NoiseDecoy';
@@ -87,6 +88,7 @@ export interface FloatingText {
 export interface RenderState {
   player: Player;
   enemies: Enemy[];
+  restrainedGuards: RestrainedGuard[];
   bullets: Bullet[];
   debrisList: Debris[];
   casings: Casing[];
@@ -626,6 +628,26 @@ export class RenderSystem {
     ctx.restore();
   }
 
+  private drawRestrainedGuard(ctx: CanvasRenderingContext2D, guard: RestrainedGuard, isDim: boolean) {
+    const { pos, angle } = guard;
+    // Place the hands together behind the body. Keep the blue cuffs clear
+    // of the weapon on the ground even when the player looks away.
+    this.drawCharacterBody(ctx, pos, 9, angle, isDim ? 'memory' : 'enemy');
+    ctx.save();
+    ctx.translate(pos.x, pos.y);
+    ctx.rotate(angle);
+    this.drawHand(ctx, -9, -2.6, 'memory');
+    this.drawHand(ctx, -9, 2.6, 'memory');
+    ctx.strokeStyle = isDim ? '#53708d' : '#9bd8ff';
+    ctx.lineWidth = 1.25;
+    ctx.beginPath();
+    ctx.arc(-9, -2.6, 2.7, 0, Math.PI * 2);
+    ctx.moveTo(-6.3, 2.6);
+    ctx.arc(-9, 2.6, 2.7, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
+
   // The memory and lit passes share a camera. Limit drawing only, so sight,
   // sound and the fog mask still use the complete scene.
   private drawEnvironment(state: RenderState, bounds: DrawBounds, isDim: boolean) {
@@ -687,6 +709,10 @@ export class RenderSystem {
     }
     for (const cab of state.smallCabinets) {
       if (bounds.around(cab.pos, cab.w / 2, cab.h / 2)) cab.draw(ctx, isDim, state.devMode);
+    }
+    // A restraint is a stationary marker placed by the player.
+    for (const guard of state.restrainedGuards) {
+      if (bounds.around(guard.pos, 12)) this.drawRestrainedGuard(ctx, guard, isDim);
     }
     for (const splatter of state.bloodSplatters) {
       if (!bounds.around(splatter.pos, splatter.extent)) continue;
@@ -930,7 +956,14 @@ export class RenderSystem {
     const playerAngle = state.player.playerAngle;
     const p = state.player.adsProgress;
     const gunAngle = state.player.gunAngle;
-    const pickupHandWorldPos = state.player.getAnimatedOffHandWorldPos();
+    let pickupHandWorldPos = state.player.getAnimatedOffHandWorldPos();
+    const interaction = state.interactions.target;
+    if (interaction?.kind === 'subdue' && interaction.progress > 0) {
+      const hand = state.player.getFrontHandWorldPos();
+      const back = interaction.pos.sub(interaction.guard.dir.mul(interaction.guard.radius));
+      const reach = Math.min(1, interaction.progress * 4, (1 - interaction.progress) * 4);
+      pickupHandWorldPos = hand.add(back.sub(hand).mul(reach * reach * (3 - 2 * reach)));
+    }
 
     for (const cash of state.cashes) {
       if (cash.isBeingPickedUp) {

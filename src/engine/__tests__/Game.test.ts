@@ -4,6 +4,8 @@ import { Cash } from '../../entities/Cash';
 import { Enemy } from '../../entities/Enemy';
 import { GunDrop } from '../../entities/GunDrop';
 import { Medkit } from '../../entities/Medkit';
+import { LargeCabinet } from '../../entities/LargeCabinet';
+import { SmallCabinet } from '../../entities/SmallCabinet';
 import { Player } from '../../entities/Player';
 import { eventBus } from '../EventBus';
 import { Game } from '../Game';
@@ -588,6 +590,136 @@ describe('Interaction prompts', () => {
     expect(game.interactions.target?.label).toBe('Extract for $625');
     expect(game.tryInteract()).toBe(true);
     expect(game.bankedCash).toBe(625);
+  });
+});
+
+describe('Quiet restraints', () => {
+  let guard: Enemy;
+  const tick = (frames = 1) => {
+    for (let i = 0; i < frames; i++) game.update(1 / 60);
+  };
+  const press = (key: string, type = 'keydown') => window.dispatchEvent(Object.assign(new Event(type), { key }));
+
+  beforeEach(async () => {
+    game.start();
+    await game.weaponsReady;
+    guard = new Enemy(128, 100, undefined, 'pistol', () => 0);
+    game.enemies = [guard];
+    tick();
+  });
+
+  it('requires a continuous hold and leaves a usable gun without a kill or a sighting', () => {
+    expect(game.interactions.target).toMatchObject({ kind: 'subdue', progress: 0, guard });
+    press('e');
+    tick(18);
+    expect(game.interactions.target).toMatchObject({ kind: 'subdue', progress: 0.5 });
+    expect(game.tryInteract()).toBe(false);
+    press('e', 'keyup');
+    tick(20);
+    expect(game.interactions.target).toMatchObject({ kind: 'subdue', progress: 0 });
+    press('e');
+    tick(35);
+    expect(game.restrainedGuards).toHaveLength(0);
+    tick();
+    expect(game.getRunStats()).toMatchObject({
+      enemiesTotal: 1, enemiesKilled: 0, enemiesSubdued: 1, timesSpotted: 0, shotsFired: 0,
+    });
+    expect(game.enemies).toHaveLength(0);
+    expect(game.bloodSplatters).toHaveLength(0);
+    expect(guard.health).toBe(50);
+    expect(game.interactions.target).toMatchObject({ kind: 'ammo', label: 'Take 34 pistol rounds' });
+    tick(70);
+    expect(game.gunDrops).toHaveLength(1);
+    press('e', 'keyup');
+    press('e');
+    tick(50);
+    expect(game.gunDrops).toHaveLength(0);
+    expect(game.player.getWeaponAmmo('pistol').reserve).toBe(85);
+  });
+
+  it.each(['pause', 'wound', 'reload', 'weapon', 'shot', 'decoy', 'distance', 'turn', 'lostTarget'])(
+    'discards progress on %s and cannot transfer it to a second guard', reason => {
+      press('e');
+      tick(24);
+      if (reason === 'pause') game.pause();
+      if (reason === 'wound') game.player.takeDamage(1);
+      if (reason === 'reload') press('r');
+      if (reason === 'weapon') press('2');
+      if (reason === 'shot') game.tryShoot(1);
+      if (reason === 'decoy') press('q');
+      if (reason === 'distance') guard.pos.x = 152;
+      if (reason === 'turn') {
+        guard.dir = new Vector2(-1, 0);
+        guard.playerAngle = Math.PI;
+      }
+      if (reason === 'lostTarget') game.enemies = [new Enemy(127, 100, undefined, 'pistol', () => 0)];
+      tick(24);
+      expect(game.restrainedGuards).toHaveLength(0);
+    }
+  );
+
+  it('never offers a restraint from the front, behind the player, during combat or beyond reach', () => {
+    for (const other of [
+      new Enemy(128, 100, undefined, 'pistol', () => 0.5),
+      new Enemy(72, 100, undefined, 'pistol', () => 0.5),
+      new Enemy(135, 100, undefined, 'pistol', () => 0),
+    ]) {
+      game.enemies = [other];
+      expect(game.tryInteract()).toBe(false);
+    }
+    game.enemies = [guard];
+    guard.awarenessState = 'engaged';
+    expect(game.tryInteract()).toBe(false);
+    guard.awarenessState = 'idle';
+    game.player.isReloading = true;
+    expect(game.tryInteract()).toBe(false);
+  });
+
+  it('lets a player sneak after a moving patrol while holding the action', () => {
+    const walking = new Enemy(131, 100, undefined, 'assault_rifle', () => 1);
+    game.enemies = [walking];
+    game.inputManager.input.rightClick = true;
+    game.inputManager.input.d = true;
+    press('e');
+    tick(36);
+    expect(game.restrainedGuards).toHaveLength(1);
+    expect(game.restrainedGuards[0].pos.x).toBeGreaterThan(140);
+    expect(game.gunDrops[0].ammoAmount).toBe(60);
+    expect(game.player.pos.x).toBeGreaterThan(120);
+    expect(walking.suspicionMeter).toBe(0);
+  });
+
+  it('cancels if a door swings between the player and guard during a hold', () => {
+    press('e');
+    tick(24);
+    game.walls = [{ p1: new Vector2(114, 80), p2: new Vector2(114, 120), isDoor: true, hasHandle: false }];
+    tick();
+    game.walls = [];
+    tick(24);
+    expect(game.restrainedGuards).toHaveLength(0);
+    expect(game.interactions.target).toMatchObject({ kind: 'subdue', progress: 0 });
+  });
+
+  it('blocks a reaching hand at glass, bullet holes and either height of cabinet', () => {
+    const wall = (a: number, b: number) => ({ p1: new Vector2(114, a), p2: new Vector2(114, b) });
+    game.walls = [{ ...wall(80, 120), isWindow: true }];
+    expect(game.tryInteract()).toBe(false);
+    game.walls = [wall(80, 99), wall(101, 120)];
+    expect(game.tryInteract()).toBe(false);
+    game.walls = [];
+    game.smallCabinets = [new SmallCabinet(114, 100, 6, 20)];
+    expect(game.tryInteract()).toBe(false);
+    game.smallCabinets = [];
+    game.largeCabinets = [new LargeCabinet(114, 100, 6, 20)];
+    expect(game.tryInteract()).toBe(false);
+  });
+
+  it('lets the player extract without accidentally grabbing a nearby guard', () => {
+    game.player.pos = game.extractionZone.center.clone();
+    guard.pos = game.player.pos.add(new Vector2(23, 0));
+    expect(game.tryInteract()).toBe(true);
+    expect(game.runStatus).toBe('extracted');
+    expect(game.restrainedGuards).toHaveLength(0);
   });
 });
 

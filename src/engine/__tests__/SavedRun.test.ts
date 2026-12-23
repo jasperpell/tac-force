@@ -54,6 +54,7 @@ describe('Suspended runs', () => {
       { ...run, cleared: [] }, { ...run, cleared: [first, first] }, { ...run, cleared: [second] },
       ...[
         { shotsFired: 2 }, { shotsHit: 0.1 }, { runTime: null }, { runTime: -1 }, { cashCollected: 900 },
+        { enemiesSubdued: 12 }, { enemiesSubdued: '1' }, { enemiesSubdued: null }, { enemiesSubdued: -1 },
         { enemiesKilled: 13 }, { bankedCash: 0 }, { timesSpotted: 1 }, { cashTotal: '800' },
       ].map(change => ({ ...run, cleared: [{ ...first, ...change }] })),
     ]) {
@@ -63,6 +64,13 @@ describe('Suspended runs', () => {
     expect(replaceSavedRun(null, run)).toBeNull();
     expect(replaceSavedRun(run, { ...run, cleared: [] })).toContain('verify');
     expect(loadSavedRun()).toEqual(run);
+  });
+
+  it('preserves a mixed history with restraints and older floors', () => {
+    browser();
+    const updated = { ...run, cleared: [first, { ...second, enemiesSubdued: 11 }] };
+    expect(replaceSavedRun(null, updated)).toBeNull();
+    expect(loadSavedRun()).toEqual(updated);
   });
 
   it('reports a storage failure without discarding an existing run', () => {

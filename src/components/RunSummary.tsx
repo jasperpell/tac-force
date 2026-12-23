@@ -32,6 +32,9 @@ export function RunSummary({ previous, current, outcome, finished }: RunSummaryP
           <div><dt>Kills</dt><dd>{totals.kills}</dd></div>
           <div><dt>Accuracy</dt><dd>{accuracyLabel(totals)}</dd></div>
           <div><dt>Spotted</dt><dd>{totals.spotted}</dd></div>
+          {totals.subdued > 0 && (
+            <div className="summary-subdued"><dt>Guards subdued</dt><dd>{totals.subdued}</dd></div>
+          )}
         </dl>
       </div>
       <div className="floor-history" tabIndex={0} role="region" aria-label="Floor history, latest first">
