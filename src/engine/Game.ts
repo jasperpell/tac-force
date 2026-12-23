@@ -5,6 +5,7 @@ import { Debris } from '../entities/Debris';
 import { Casing } from '../entities/Casing';
 import { Vector2 } from './Vector2';
 import { Raycaster } from './Raycaster';
+import { traceShot } from './Shot';
 import type { LineSegment } from './Raycaster';
 import rifleMagazineUrl from '../assets/assault_rifle_magazine.svg';
 import rifleLoadedMagazineUrl from '../assets/assault_rifle_magazine_loaded.svg';
@@ -721,62 +722,16 @@ export class Game {
     const aimSpread = (Math.random() - 0.5) * 2 * spread;
     const gunAngle = enemy.gunAngle + aimSpread;
 
-    const gunTipX = gunRoot.x + Math.cos(gunAngle) * (gunLength - enemy.gunPushBack);
-    const gunTipY = gunRoot.y + Math.sin(gunAngle) * (gunLength - enemy.gunPushBack);
     const bulletDir = new Vector2(Math.cos(gunAngle), Math.sin(gunAngle));
-
-    let gunTip = new Vector2(gunTipX, gunTipY);
-
-    const bulletCollisionWalls = this.getEnvironmentSegments();
-
-    const gunTipVec = gunTip.sub(gunRoot);
-    const gunTipDist = gunTipVec.mag();
-    if (gunTipDist > 0) {
-      const gunTipDir = gunTipVec.normalize();
-      let minMuzzleParam = gunTipDist;
-      for (const wall of bulletCollisionWalls) {
-        const hit = Raycaster.getIntersection(gunRoot, gunTipDir, wall);
-        if (hit && hit.param > 0 && hit.param < minMuzzleParam) {
-          minMuzzleParam = hit.param;
-        }
-      }
-      if (minMuzzleParam < gunTipDist) {
-        gunTip = gunRoot.add(gunTipDir.mul(Math.max(0, minMuzzleParam - 0.1)));
-      }
-    }
-
-    let minParam = Infinity;
-    let closestWall: LineSegment | null = null;
-    let closestHit: { x: number; y: number; param: number } | null = null;
-    for (const wall of bulletCollisionWalls) {
-      const hit = Raycaster.getIntersection(gunTip, bulletDir, wall);
-      if (hit && hit.param > 0 && hit.param < minParam) {
-        minParam = hit.param;
-        closestHit = hit;
-        closestWall = wall;
-      }
-    }
-
-    const toPlayer = this.player.pos.sub(gunTip);
-    const tCa = toPlayer.dot(bulletDir);
-    let playerHitParam = Infinity;
-    if (tCa > 0) {
-      const d2 = toPlayer.magSq() - tCa * tCa;
-      const r2 = this.player.radius * this.player.radius;
-      if (d2 <= r2) {
-        const thc = Math.sqrt(r2 - d2);
-        const tHit = tCa - thc;
-        if (tHit > 0) {
-          playerHitParam = tHit;
-        }
-      }
-    }
+    const { muzzle, impact, target, wall } = traceShot(
+      gunRoot, bulletDir, gunLength - enemy.gunPushBack, this.getEnvironmentSegments(), [this.player]
+    );
 
     enemy.ammo--;
     enemy.lastShotTime = time;
     enemy.gunPushBack = 3;
     enemy.muzzleFlashTimer = 0.05;
-    soundSystem.playGunshot(gunTip, this.player.pos, true, isPistol ? 'pistol' : 'rifle');
+    soundSystem.playGunshot(muzzle, this.player.pos, true, isPistol ? 'pistol' : 'rifle');
 
     if (enemy.ammo === 0) {
       this.enemyTriggerReload(enemy);
@@ -785,18 +740,14 @@ export class Game {
     const damage = isPistol ? Math.min(8, weaponStats.damage) : 8;
     const bulletSpeed = isPistol ? weaponStats.bulletSpeed : 6000;
 
-    if (playerHitParam < minParam) {
-      const hitPos = gunTip.add(bulletDir.mul(playerHitParam));
-      this.player.takeDamage(damage, enemy.pos.clone());
-      soundSystem.playFleshImpact(hitPos, this.player.pos);
-      this.spawnBloodAround(this.player.pos, this.player.radius, 0.8);
-
-      this.bullets.push(new Bullet(gunTip, hitPos, bulletSpeed));
-    } else if (minParam < Infinity && closestWall && closestHit) {
-      const hitPos = new Vector2(closestHit.x, closestHit.y);
-      this.processEnvironmentBulletImpact(hitPos, bulletDir, closestWall, this.player.pos);
-      this.bullets.push(new Bullet(gunTip, hitPos, bulletSpeed));
+    if (target) {
+      target.takeDamage(damage, enemy.pos.clone());
+      soundSystem.playFleshImpact(impact, this.player.pos);
+      this.spawnBloodAround(target.pos, target.radius, 0.8);
+    } else if (wall) {
+      this.processEnvironmentBulletImpact(impact, bulletDir, wall, this.player.pos);
     }
+    this.bullets.push(new Bullet(muzzle, impact, bulletSpeed));
   }
 
   tryShoot(time: number) {
@@ -823,58 +774,11 @@ export class Game {
         gunPivot.y + Math.sin(gunAngle) * -this.player.gunPushBack
       );
 
-      let gunTip = this.player.getGunTipPos();
       const bulletDir = new Vector2(Math.cos(gunAngle), Math.sin(gunAngle));
-      const bulletCollisionWalls = this.getEnvironmentSegments();
-
-      const gunTipVec = gunTip.sub(recoiledPivot);
-      const gunTipDist = gunTipVec.mag();
-      if (gunTipDist > 0) {
-        const gunTipDir = gunTipVec.normalize();
-        let minMuzzleParam = gunTipDist;
-        for (const wall of bulletCollisionWalls) {
-          const hit = Raycaster.getIntersection(recoiledPivot, gunTipDir, wall);
-          if (hit && hit.param > 0 && hit.param < minMuzzleParam) {
-            minMuzzleParam = hit.param;
-          }
-        }
-        if (minMuzzleParam < gunTipDist) {
-          gunTip = recoiledPivot.add(gunTipDir.mul(Math.max(0, minMuzzleParam - 0.1)));
-        }
-      }
-
+      const { muzzle, impact, target: hitEnemy, wall } = traceShot(
+        gunPivot, bulletDir, gunLength - this.player.gunPushBack, this.getEnvironmentSegments(), this.enemies
+      );
       this.alertEnemiesToGunshot(this.player.pos, stats.alertRadius);
-
-      let closestHit: { x: number; y: number } | null = null;
-      let closestWall: LineSegment | null = null;
-      let minParam = Infinity;
-
-      for (const wall of bulletCollisionWalls) {
-        const hit = Raycaster.getIntersection(gunTip, bulletDir, wall);
-        if (hit && hit.param > 0 && hit.param < minParam) {
-          minParam = hit.param;
-          closestHit = hit;
-          closestWall = wall;
-        }
-      }
-
-      let hitEnemy: Enemy | null = null;
-      let enemyHitParam = Infinity;
-      for (const enemy of this.enemies) {
-        if (enemy.isDead) continue;
-        const toCenter = enemy.pos.sub(gunTip);
-        const tCa = toCenter.dot(bulletDir);
-        if (tCa < 0) continue;
-        const d2 = toCenter.magSq() - tCa * tCa;
-        const r2 = enemy.radius * enemy.radius;
-        if (d2 > r2) continue;
-        const thc = Math.sqrt(r2 - d2);
-        const tHit = tCa - thc;
-        if (tHit > 0 && tHit < enemyHitParam) {
-          enemyHitParam = tHit;
-          hitEnemy = enemy;
-        }
-      }
 
       const ejectCasing = () => {
         const casingEjectAngle = gunAngle + Math.PI / 2 + (Math.random() - 0.5) * 0.5;
@@ -891,38 +795,29 @@ export class Game {
         }
       };
 
-      const fireBullet = (hitPos: Vector2) => {
-        this.bullets.push(new Bullet(gunTip, hitPos, stats.bulletSpeed));
-        eventBus.emit('bullet:fired', {
-          position: gunTip,
-          direction: bulletDir,
-          speed: stats.bulletSpeed,
-        });
-        ejectCasing();
-      };
-
-      if (hitEnemy && enemyHitParam < minParam) {
-        const hitPos = gunTip.add(bulletDir.mul(enemyHitParam));
+      if (hitEnemy) {
         hitEnemy.takeDamage(stats.damage, bulletDir, stats.knockback);
         this.shotsHit++;
         this.hitmarkerDuration = hitEnemy.isDead ? 0.26 : 0.16;
         this.hitmarkerTimer = this.hitmarkerDuration;
         this.hitmarkerIsKill = hitEnemy.isDead;
         soundSystem.playHitmarker(hitEnemy.isDead);
-        soundSystem.playFleshImpact(hitPos, this.player.pos, false);
+        soundSystem.playFleshImpact(impact, this.player.pos, false);
         this.spawnBloodAround(hitEnemy.pos, hitEnemy.radius);
-        fireBullet(hitPos);
         if (hitEnemy.isDead) {
           this.emitStats();
         }
-      } else {
-        let hitPos = gunTip.add(bulletDir.mul(2000));
-        if (closestHit && closestWall) {
-          hitPos = new Vector2(closestHit.x, closestHit.y);
-          this.processEnvironmentBulletImpact(hitPos, bulletDir, closestWall, this.player.pos, false);
-        }
-        fireBullet(hitPos);
+      } else if (wall) {
+        this.processEnvironmentBulletImpact(impact, bulletDir, wall, this.player.pos, false);
       }
+
+      this.bullets.push(new Bullet(muzzle, impact, stats.bulletSpeed));
+      eventBus.emit('bullet:fired', {
+        position: muzzle,
+        direction: bulletDir,
+        speed: stats.bulletSpeed,
+      });
+      ejectCasing();
 
       if (this.player.ammo === 0) {
         this.triggerReload();
