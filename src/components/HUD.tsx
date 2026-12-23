@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Game } from '../engine/Game';
+import type { Game } from '../engine/Game';
+import { WeaponPanel } from './WeaponPanel';
 import { eventBus } from '../engine/EventBus';
 import type { RunStats } from '../engine/EventBus';
 import { soundSystem } from '../engine/SoundSystem';
@@ -7,7 +8,11 @@ import assaultRifleIcon from '../assets/assault_rifle_side.png';
 import pistolIcon from '../assets/pistol_side.png';
 import assaultRifleConfig from '../assets/3d-models/assault_rifle/assault_rifle.json';
 import pistolConfig from '../assets/3d-models/pistol/pistol.json';
-import { DollarSign } from 'lucide-react';
+import { DollarSign, Plus } from 'lucide-react';
+
+function fullAmmo({ magSize, reserve }: { magSize: number; reserve: number }) {
+  return { ammo: magSize, maxAmmo: magSize, reserve };
+}
 
 const WEAPON_BORDER_SEGMENTS: ReadonlyArray<{
   selector: string;
@@ -28,15 +33,12 @@ const WEAPON_BORDER_SEGMENTS: ReadonlyArray<{
 export function HUD({ gameRef, paused }: { gameRef: React.RefObject<Game | null>; paused: boolean }) {
   const hudRef = useRef<HTMLDivElement>(null);
   const weaponBoxRefs = useRef<Array<HTMLDivElement | null>>([null, null]);
-  const [ammo, setAmmo] = useState(30);
-  const [maxAmmo, setMaxAmmo] = useState(30);
-  const [reserve, setReserve] = useState(120);
-  const [pistolAmmo, setPistolAmmo] = useState(17);
-  const [pistolMaxAmmo, setPistolMaxAmmo] = useState(17);
-  const [pistolReserve, setPistolReserve] = useState(51);
-  const [isReloading, setIsReloading] = useState(false);
-  const [reloadDuration, setReloadDuration] = useState(2);
-  const [activeWeapon, setActiveWeapon] = useState<1 | 2>(1);
+  const [weapons, setWeapons] = useState({
+    rifle: fullAmmo(assaultRifleConfig.stats),
+    pistol: fullAmmo(pistolConfig.stats),
+    active: 1 as 1 | 2,
+    reloadSeconds: 0,
+  });
   const [health, setHealth] = useState(100);
   const [maxHealth, setMaxHealth] = useState(100);
   const [money, setMoney] = useState(0);
@@ -66,23 +68,17 @@ export function HUD({ gameRef, paused }: { gameRef: React.RefObject<Game | null>
     const syncWeaponAmmoFromGame = () => {
       const player = gameRef.current?.player;
       if (!player) return;
-      const assaultRifle = player.getWeaponAmmo('assault_rifle');
-      const pistol = player.getWeaponAmmo('pistol');
-      setAmmo(assaultRifle.ammo);
-      setMaxAmmo(assaultRifle.maxAmmo);
-      setReserve(assaultRifle.reserve);
-      setPistolAmmo(pistol.ammo);
-      setPistolMaxAmmo(pistol.maxAmmo);
-      setPistolReserve(pistol.reserve);
-      setActiveWeapon(player.activeWeaponSlot);
+      setWeapons({
+        rifle: player.getWeaponAmmo('assault_rifle'),
+        pistol: player.getWeaponAmmo('pistol'),
+        active: player.activeWeaponSlot,
+        reloadSeconds: player.isReloading ? player.reloadDuration : 0,
+      });
     };
     syncWeaponAmmoFromGame();
 
-    const unbindAmmo = eventBus.on('weapon:ammoChanged', (data) => {
-      syncWeaponAmmoFromGame();
-      setIsReloading(data.isReloading);
-      setReloadDuration(data.reloadDuration);
-    });
+    // Switching weapons also emits the final ammo state (including a cancelled reload).
+    const unbindAmmo = eventBus.on('weapon:ammoChanged', syncWeaponAmmoFromGame);
 
     const unbindHealth = eventBus.on('player:healthChanged', (data) => {
       setHealth(data.health);
@@ -91,11 +87,6 @@ export function HUD({ gameRef, paused }: { gameRef: React.RefObject<Game | null>
 
     const unbindMoney = eventBus.on('player:moneyChanged', (data) => {
       setMoney(data.money);
-    });
-
-    const unbindWeaponSwitch = eventBus.on('weapon:switched', (data) => {
-      setActiveWeapon(data.activeWeapon);
-      syncWeaponAmmoFromGame();
     });
 
     const unbindStats = eventBus.on('game:statsChanged', (data) => {
@@ -111,7 +102,6 @@ export function HUD({ gameRef, paused }: { gameRef: React.RefObject<Game | null>
       unbindAmmo();
       unbindHealth();
       unbindMoney();
-      unbindWeaponSwitch();
       unbindStats();
     };
   }, [gameRef]);
@@ -172,98 +162,8 @@ export function HUD({ gameRef, paused }: { gameRef: React.RefObject<Game | null>
     };
   }, []);
 
-  const currentPercent = maxAmmo > 0 ? Math.max(0, Math.min(1, ammo / maxAmmo)) : 0;
-  const targetAmmo = ammo + Math.min(maxAmmo - ammo, reserve);
-  const targetPercent = maxAmmo > 0 ? targetAmmo / maxAmmo : 0;
-
-  const displayPercent = isReloading && activeWeapon === 1 ? targetPercent : currentPercent;
-  const transitionDuration = isReloading && activeWeapon === 1 ? `${reloadDuration}s` : '0.15s';
-
-  const pistolCurrentPercent =
-    pistolMaxAmmo > 0 ? Math.max(0, Math.min(1, pistolAmmo / pistolMaxAmmo)) : 0;
-  const pistolTargetAmmo = pistolAmmo + Math.min(pistolMaxAmmo - pistolAmmo, pistolReserve);
-  const pistolTargetPercent = pistolMaxAmmo > 0 ? pistolTargetAmmo / pistolMaxAmmo : 0;
-  const pistolDisplayPercent =
-    isReloading && activeWeapon === 2 ? pistolTargetPercent : pistolCurrentPercent;
-  const pistolTransitionDuration =
-    isReloading && activeWeapon === 2 ? `${reloadDuration}s` : '0.15s';
-
-  const renderWeaponBox = (
-    slotIndex: 0 | 1,
-    weaponName: string,
-    keybind: number,
-    isActive: boolean,
-    currentAmmo: number,
-    reserveAmmo: number,
-    percent: number,
-    transitionDurationStr: string,
-    icon?: string
-  ) => {
-    const ammoToneClass = !isActive
-      ? ''
-      : percent <= 0.001
-        ? 'ammo-empty'
-        : percent < 0.25
-          ? 'ammo-low'
-          : '';
-    return (
-      <div className={isActive ? 'weapon-primary' : 'weapon-secondary'}>
-        <div
-          ref={(el) => {
-            weaponBoxRefs.current[slotIndex] = el;
-          }}
-          className={`weapon-box ${isActive ? '' : 'small'} ${ammoToneClass}`.trim()}
-          style={
-            {
-              '--ammo-percent': percent,
-              '--reload-duration': transitionDurationStr,
-            } as React.CSSProperties
-          }
-        >
-          <div className="weapon-box-border-top">
-            <div className="edge-fill"></div>
-          </div>
-          <div className="weapon-box-border-left">
-            <div className="edge-fill"></div>
-          </div>
-          <div className={`weapon-box-border-bottom ${isActive ? 'hidden' : ''}`}>
-            <div className="edge-fill"></div>
-          </div>
-
-          {icon ? (
-            <img src={icon} alt={weaponName} className="weapon-icon" />
-          ) : (
-            <span className="weapon-placeholder">{weaponName}</span>
-          )}
-
-          <div className="weapon-box-bottom-edge">
-            <div className="edge-left">
-              <div className="edge-fill"></div>
-            </div>
-            <div className="ammo-count">
-              <span>{currentAmmo + reserveAmmo}</span>
-            </div>
-            <div className="edge-mid">
-              <div className="edge-fill"></div>
-            </div>
-            <div className="weapon-name">{weaponName}</div>
-            <div className="edge-right">
-              <div className="edge-fill"></div>
-            </div>
-          </div>
-          <div className="weapon-box-right-edge">
-            <div className="edge-top">
-              <div className="edge-fill"></div>
-            </div>
-            <div className="keybind-number">{keybind}</div>
-            <div className="edge-bottom">
-              <div className="edge-fill"></div>
-            </div>
-          </div>
-        </div>
-      </div>
-    );
-  };
+  const { rifle, pistol, active, reloadSeconds } = weapons;
+  const healthRatio = Math.max(0, Math.min(1, health / maxHealth));
 
   return (
     <div ref={hudRef} className="hud-container">
@@ -336,40 +236,45 @@ export function HUD({ gameRef, paused }: { gameRef: React.RefObject<Game | null>
             <span>{money}</span>
           </div>
         </div>
-        <div className="health-row">
-          <div className="health-bar-container">
-            <div
-              className="health-bar-fill"
-              style={{ width: `${Math.max(0, Math.min(100, (health / maxHealth) * 100))}%` }}
-            ></div>
+        <div className={`health-row${healthRatio <= 0.35 ? ' critical' : ''}`}>
+          <Plus size={20} strokeWidth={3} aria-hidden="true" />
+          <div
+            className="health-bar-container"
+            role="meter"
+            aria-label="Health"
+            aria-valuemin={0}
+            aria-valuemax={maxHealth}
+            aria-valuenow={health}
+          >
+            <div className="health-bar-fill" style={{ width: `${healthRatio * 100}%` }} />
           </div>
           <span className="health-value">{Math.ceil(health)}</span>
         </div>
       </div>
 
       <div className="hud-bottom-right">
-        {renderWeaponBox(
-          0,
-          assaultRifleConfig.displayName,
-          1,
-          activeWeapon === 1,
-          ammo,
-          reserve,
-          displayPercent,
-          transitionDuration,
-          assaultRifleIcon
-        )}
-        {renderWeaponBox(
-          1,
-          pistolConfig.displayName,
-          2,
-          activeWeapon === 2,
-          pistolAmmo,
-          pistolReserve,
-          pistolDisplayPercent,
-          pistolTransitionDuration,
-          pistolIcon
-        )}
+        <WeaponPanel
+          ref={el => { weaponBoxRefs.current[0] = el; }}
+          slot={1}
+          name={assaultRifleConfig.displayName}
+          mode={assaultRifleConfig.stats.fireMode}
+          icon={assaultRifleIcon}
+          active={active === 1}
+          rounds={rifle}
+          reloadSeconds={reloadSeconds}
+          backupAvailable={pistol.ammo + pistol.reserve > 0}
+        />
+        <WeaponPanel
+          ref={el => { weaponBoxRefs.current[1] = el; }}
+          slot={2}
+          name={pistolConfig.displayName}
+          mode={pistolConfig.stats.fireMode}
+          icon={pistolIcon}
+          active={active === 2}
+          rounds={pistol}
+          reloadSeconds={reloadSeconds}
+          backupAvailable={rifle.ammo + rifle.reserve > 0}
+        />
       </div>
     </div>
   );

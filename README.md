@@ -20,7 +20,7 @@ You spawn at the edge of a new building every run, with an automatic Assault Rif
 - Up to twelve enemies wander the rooms (a spawn is skipped if no open spot is found). They show a suspicion indicator, investigate noises, and shoot once they are engaged. Killing one drops a rifle and leaves blood splatter.
 - Two weapons, driven by JSON configs: an automatic Assault Rifle (30-round magazine, 120 in reserve) and a semi-automatic Pistol (17-round magazine, 51 in reserve). Aiming down sights slows movement and tightens the pose. Reloads eject a magazine. Shots produce recoil, casings, and debris.
 - A single **E** prompt identifies the nearest usable door handle, cash, ammo, medkit, or exit. It previews the amount you will gain. Intact glass blocks your reach. Cash and medkits ride on low cabinets when you push them.
-- A React HUD for health, cash, and both weapons. Ammo, health, and money update from game events rather than a polling timer.
+- The HUD shows loaded rounds and reserves separately for both weapons. The active panel shows fire mode, when to reload, and when to switch to your backup. Its border tracks magazine fill. Health turns red at 35 HP.
 - Press Escape to pause. Switching tabs or leaving the window also freezes the action and audio. Choose Resume, press Escape, or click outside the menu to continue. New Run asks for confirmation before replacing the facility and resetting your progress.
 - Dev mode draws a grid, an accuracy cone, and cabinet names when enabled.
 

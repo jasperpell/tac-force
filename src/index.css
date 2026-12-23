@@ -219,29 +219,31 @@ canvas {
 }
 
 .hud-bottom-right {
+  --active-width: 232px;
+  --active-height: 98px;
+  --backup-width: 130px;
+  --backup-height: 52px;
   position: absolute;
-  bottom: 2rem;
+  bottom: 2.25rem;
   right: 2rem;
-  width: 240px;
-  height: 188px;
+  width: var(--active-width);
+  height: calc(var(--active-height) + var(--backup-height) + 14px);
 }
 
 .weapon-primary, .weapon-secondary {
   position: absolute;
   right: 0;
-  transition: all 0.3s ease;
+  transition: top 180ms ease, opacity 180ms ease;
 }
 
 .weapon-primary {
-  top: 68px;
-  z-index: 10;
-  opacity: 1;
+  top: calc(var(--backup-height) + 14px);
+  z-index: 1;
 }
 
 .weapon-secondary {
   top: 0;
-  opacity: 0.6;
-  z-index: 5;
+  opacity: 0.78;
 }
 
 .weapon-box {
@@ -262,13 +264,11 @@ canvas {
   --seg-right-start: calc(var(--seg-bottom-start) + var(--seg-bottom-len));
   --seg-name-start: calc(var(--seg-right-start) + var(--seg-right-len));
   --seg-mid-start: calc(var(--seg-name-start) + var(--seg-name-len));
-  --seg-keybind-mid: calc(var(--seg-keybind-start) + var(--seg-keybind-len) / 2);
-  --seg-name-mid: calc(var(--seg-name-start) + var(--seg-name-len) / 2);
   --edge-perimeter: max(1, calc(var(--seg-mid-start) + var(--seg-mid-len)));
   --ammo-fill-color: #ffffff;
   --ammo-border-color: rgba(255, 255, 255, 0.15);
   --ammo-text-color: #ffffff;
-  background: rgba(0, 0, 0, 0.6);
+  background: linear-gradient(150deg, rgb(11 20 26 / 88%), rgb(1 4 7 / 58%));
   border: 2px solid var(--ammo-border-color);
   border-bottom: none;
   border-right: none;
@@ -276,13 +276,13 @@ canvas {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 240px;
-  height: 120px;
-  padding: 1.5rem;
+  width: var(--active-width);
+  height: var(--active-height);
+  padding: 18px 14px 10px;
   box-sizing: border-box;
   position: relative;
   margin-bottom: 2px;
-  transition: all 0.3s ease, --ammo-percent var(--reload-duration, 0.15s) linear;
+  transition: width 180ms ease, height 180ms ease, --ammo-percent var(--reload-duration) linear;
 }
 
 .weapon-box.ammo-low {
@@ -308,11 +308,6 @@ canvas {
   transition: opacity 0.3s ease;
 }
 
-.weapon-box-bottom-edge.hidden {
-  opacity: 0;
-  pointer-events: none;
-}
-
 .edge-left, .edge-right, .edge-mid {
   height: 2px;
   background: var(--ammo-border-color);
@@ -327,12 +322,26 @@ canvas {
 }
 
 .weapon-box.small {
-  width: 120px;
-  height: 60px;
-  border: 2px solid var(--ammo-border-color);
-  border-bottom: none;
-  border-right: none;
-  padding: 0.5rem;
+  width: var(--backup-width);
+  height: var(--backup-height);
+  padding: 5px 10px 7px;
+}
+
+.weapon-status {
+  position: absolute;
+  top: 5px;
+  left: 8px;
+  font-weight: 700;
+  font-size: 0.6875rem;
+  line-height: 1;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--ammo-text-color);
+}
+
+.weapon-box.reloading {
+  --ammo-text-color: #9cdafa;
+  --ammo-fill-color: #9cdafa;
 }
 
 .weapon-box-border-top {
@@ -350,9 +359,6 @@ canvas {
   left: -2px;
   width: 2px;
 }
-
-
-
 
 .edge-fill {
   background: var(--ammo-fill-color, #ffffff);
@@ -403,104 +409,69 @@ canvas {
   justify-content: center;
 }
 
-.weapon-box.small .weapon-box-right-edge {
-  bottom: -2px;
-}
-
 .edge-top, .edge-bottom {
   width: 2px;
-  background: var(--ammo-border-color);
   flex-grow: 1;
+  background: var(--ammo-border-color);
 }
 
 .keybind-number {
-  position: relative;
-  padding: 4px 0;
-  font-size: 0.875rem;
+  padding: 3px 0;
   font-weight: 700;
   line-height: 1;
-  text-shadow: 1px 1px 2px rgba(0,0,0,0.8);
-  opacity: calc(0.15 + 0.85 * clamp(0, (var(--ammo-percent) * var(--edge-perimeter) - var(--seg-keybind-mid)) * 1000, 1));
-}
-
-
-.weapon-placeholder {
-  color: white;
-  font-weight: 700;
-  font-size: 0.875rem;
+  font-size: 0.8125rem;
+  text-shadow: 1px 1px 2px #000;
 }
 
 .weapon-icon {
   width: 100%;
   height: 100%;
   object-fit: contain;
+  filter: brightness(1.6);
 }
 
-.weapon-name {
-  position: relative;
-  padding: 0 4px;
-  font-size: 0.875rem;
-  font-weight: 700;
+.weapon-name, .ammo-count {
+  padding: 0 6px;
+  font-size: 0.75rem;
   line-height: 1;
-  text-shadow: 1px 1px 2px rgba(0,0,0,0.8);
+  text-shadow: 0 1px 3px #000, 0 0 6px #000;
   white-space: nowrap;
-  opacity: calc(0.15 + 0.85 * clamp(0, (var(--ammo-percent) * var(--edge-perimeter) - var(--seg-name-mid)) * 1000, 1));
-  max-width: 120px;
-  overflow: hidden;
-  transition: max-width 0.3s ease, padding 0.3s ease, opacity 0.3s ease;
+  font-weight: 700;
 }
 
 .ammo-count {
-  position: relative;
-  padding: 0 4px;
   display: flex;
-  gap: 4px;
-  align-items: center;
-  font-size: 1rem;
-  font-weight: 700;
-  line-height: 1;
-  text-shadow: 1px 1px 2px rgba(0,0,0,0.8);
-  white-space: nowrap;
-  color: var(--ammo-text-color, #ffffff);
-  opacity: calc(0.15 + 0.85 * clamp(0, var(--ammo-percent) * 1000, 1));
-  max-width: 120px;
-  overflow: hidden;
-  transition: max-width 0.3s ease, padding 0.3s ease, opacity 0.3s ease, color 0.15s ease;
+  align-items: baseline;
+  gap: 5px;
+  font-variant-numeric: tabular-nums;
 }
 
-.weapon-box.ammo-empty:not(.small) .ammo-count {
-  opacity: 0.85;
+.ammo-count strong {
+  font-size: 1.375rem;
+  color: var(--ammo-text-color);
 }
 
-.weapon-box.small .ammo-count,
+.ammo-reserve {
+  font-size: 0.875rem;
+  color: #d3e0e8;
+}
+
 .weapon-box.small .weapon-name {
-  max-width: 0px !important;
-  padding: 0 !important;
-  opacity: 0 !important;
+  display: none;
 }
 
+.weapon-box.small .ammo-count strong {
+  font-size: 0.9375rem;
+}
 
+.weapon-box.small .ammo-reserve {
+  font-size: 0.75rem;
+}
 
 .hud-bottom-left {
   position: absolute;
-  bottom: 2rem;
+  bottom: 1.75rem;
   left: 2rem;
-  pointer-events: auto;
-}
-
-.toggle-button {
-  background: rgba(255, 255, 255, 0.1);
-  border: 1px solid rgba(255, 255, 255, 0.2);
-  color: #fff;
-  padding: 0.5rem 1rem;
-  font-family: inherit;
-  font-size: 0.75rem;
-  cursor: pointer;
-  transition: background 0.2s;
-}
-
-.toggle-button:hover {
-  background: rgba(255, 255, 255, 0.2);
 }
 
 .money-display {
@@ -522,27 +493,84 @@ canvas {
 .health-row {
   display: flex;
   align-items: center;
-  gap: 0.625rem;
+  gap: 0.5rem;
+  color: #f7fafb;
+  filter: drop-shadow(0 1px 3px black);
+}
+
+.health-row.critical {
+  color: #ff8879;
 }
 
 .health-value {
-  font-size: 0.9375rem;
+  font-size: 1.125rem;
   font-weight: 700;
-  text-shadow: 1px 1px 2px rgba(0, 0, 0, 0.8);
-  min-width: 2.2rem;
+  line-height: 1;
 }
 
 .health-bar-container {
-  width: 240px;
-  height: 24px;
-  background: black;
-  border: 2px solid white;
-  padding: 3px;
+  width: clamp(76px, 17vw, 208px);
+  height: 12px;
+  background: rgb(5 10 13 / 80%);
+  border: 1px solid currentColor;
+  padding: 2px;
   box-sizing: border-box;
 }
 
 .health-bar-fill {
   height: 100%;
-  background: white;
-  transition: width 0.2s ease;
+  background: currentColor;
+  transition: width 0.15s ease;
+}
+
+@media (max-width: 900px), (max-height: 610px) {
+  .hud-bottom-left {
+    bottom: 1rem;
+    left: 1rem;
+  }
+
+  .hud-bottom-right {
+    --active-width: 180px;
+    --active-height: 72px;
+    --backup-width: 110px;
+    --backup-height: 38px;
+    right: 1.25rem;
+    bottom: 1.375rem;
+  }
+
+  .weapon-name {
+    display: none;
+  }
+
+  .money-display {
+    margin-bottom: 4px;
+  }
+
+  .money-item, .health-value {
+    font-size: 1rem;
+  }
+
+  .ammo-count strong {
+    font-size: 1.125rem;
+  }
+}
+
+@media (max-width: 420px) {
+  .hud-bottom-right {
+    --active-width: 144px;
+  }
+
+  .health-row {
+    gap: 4px;
+  }
+
+  .health-bar-container {
+    width: 17vw;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .weapon-primary, .weapon-secondary, .weapon-box, .health-bar-fill {
+    transition: none;
+  }
 }
