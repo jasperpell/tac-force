@@ -9,6 +9,7 @@ import { BloodSplatter } from '../entities/BloodSplatter';
 import { SmallCabinet } from '../entities/SmallCabinet';
 import { LargeCabinet } from '../entities/LargeCabinet';
 import { Cash, VISION_FOV_HALF_ANGLE_DEG } from '../entities/Cash';
+import { Medkit } from '../entities/Medkit';
 import { drawInteractTooltip, drawInteractProximityCircle } from './InteractTooltip';
 import { Vector2 } from './Vector2';
 import { Raycaster } from './Raycaster';
@@ -57,6 +58,15 @@ const CHARACTER_PALETTES: Record<CharacterStyle, CharacterPalette> = {
   },
 };
 
+export interface ExtractionZone {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  center: Vector2;
+  isPlayerNearby: boolean;
+}
+
 export interface FloatingText {
   pos: Vector2;
   text: string;
@@ -73,6 +83,7 @@ export interface RenderState {
   casings: Casing[];
   magazines: MagazineDrop[];
   gunDrops: GunDrop[];
+  medkits: Medkit[];
   bloodSplatters: BloodSplatter[];
   smallCabinets: SmallCabinet[];
   largeCabinets: LargeCabinet[];
@@ -80,6 +91,7 @@ export interface RenderState {
   walls: LineSegment[];
   doorTooltipPositions: Vector2[];
   doorProximityPositions: Vector2[];
+  extractionZone: ExtractionZone;
   floatingTexts: FloatingText[];
   cameraPos: Vector2;
   cameraZoom: number;
@@ -695,6 +707,11 @@ export class RenderSystem {
       if (cash.isBeingPickedUp) continue;
       cash.draw(ctx, true);
     }
+    for (const medkit of state.medkits) {
+      if (medkit.isBeingPickedUp) continue;
+      medkit.draw(ctx, true);
+    }
+    this.drawExtractionZone(ctx, state.extractionZone, state.simTime, true);
     // Only the last position the player actually saw an enemy at is remembered in
     // the fog of war - never its true live position while out of sight.
     for (const enemy of state.enemies) {
@@ -826,6 +843,11 @@ export class RenderSystem {
         if (cash.isBeingPickedUp) continue;
         cash.draw(ctx);
       }
+      for (const medkit of state.medkits) {
+        if (medkit.isBeingPickedUp) continue;
+        medkit.draw(ctx);
+      }
+      this.drawExtractionZone(ctx, state.extractionZone, state.simTime, false);
       // Live position, only ever drawn here since this pass is clipped to the
       // player's current field of view / line of sight.
       for (const enemy of state.enemies) {
@@ -913,6 +935,11 @@ export class RenderSystem {
         cash.draw(ctx);
       }
     }
+    for (const medkit of state.medkits) {
+      if (medkit.isBeingPickedUp) {
+        medkit.draw(ctx);
+      }
+    }
 
     this.drawCharacter(
       ctx,
@@ -921,13 +948,13 @@ export class RenderSystem {
       gunAngle,
       p,
       state.player.gunPushBack,
-      'player',
+      state.player.isDead ? 'dead' : 'player',
       state.playerWeapon,
       state.visualRecoil,
       pickupHandWorldPos
     );
 
-    if (state.player.isReloading && state.player.reloadDuration > 0) {
+    if (state.player.isReloading && state.player.reloadDuration > 0 && !state.player.isDead) {
       const progress = Math.max(0, Math.min(1, 1 - state.player.reloadTimer / state.player.reloadDuration));
       ctx.save();
       ctx.strokeStyle = 'rgba(255, 255, 255, 0.25)';
@@ -962,11 +989,19 @@ export class RenderSystem {
       drawInteractProximityCircle(ctx, cash.pos, state.player.pos);
       cash.drawTooltip(ctx);
     }
+    for (const medkit of state.medkits) {
+      if (medkit.isBeingPickedUp) continue;
+      drawInteractProximityCircle(ctx, medkit.pos, state.player.pos);
+      medkit.drawTooltip(ctx);
+    }
     for (const pos of state.doorTooltipPositions) {
       drawInteractTooltip(ctx, pos);
     }
+    if (state.extractionZone.isPlayerNearby && !state.player.isDead) {
+      drawInteractTooltip(ctx, state.extractionZone.center);
+    }
 
-    // Floating world popups (+$200, +60 AR)
+    // Floating world popups (+$200, +60 AR, +35 HP)
     for (const ft of state.floatingTexts) {
       const alpha = Math.max(0, Math.min(1, ft.timer / ft.duration));
       ctx.save();
@@ -1096,5 +1131,33 @@ export class RenderSystem {
       }
       ctx.restore();
     }
+  }
+
+  private drawExtractionZone(
+    ctx: CanvasRenderingContext2D,
+    zone: ExtractionZone,
+    simTime: number,
+    isDim: boolean
+  ) {
+    const pulse = 0.7 + 0.3 * Math.sin(simTime * 3.2);
+    const fillAlpha = isDim ? 0.08 : 0.14 + 0.06 * pulse;
+    const strokeAlpha = isDim ? 0.32 : 0.65 + 0.25 * pulse;
+
+    ctx.save();
+    ctx.fillStyle = `rgba(82, 209, 138, ${fillAlpha})`;
+    ctx.fillRect(zone.x, zone.y, zone.w, zone.h);
+
+    ctx.strokeStyle = `rgba(82, 209, 138, ${strokeAlpha})`;
+    ctx.lineWidth = 1.2;
+    ctx.setLineDash([4, 3]);
+    ctx.strokeRect(zone.x + 0.6, zone.y + 0.6, zone.w - 1.2, zone.h - 1.2);
+    ctx.setLineDash([]);
+
+    ctx.fillStyle = isDim ? 'rgba(82, 209, 138, 0.5)' : 'rgba(195, 255, 222, 0.9)';
+    ctx.font = '700 6px "JetBrains Mono", monospace';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('EXIT', zone.center.x, zone.center.y);
+    ctx.restore();
   }
 }

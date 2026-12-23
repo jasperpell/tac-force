@@ -68,6 +68,39 @@ canvas {
   gap: 0.25rem 1rem;
 }
 
+.hud-top-right {
+  position: absolute;
+  top: 2rem;
+  right: 2rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  align-items: flex-end;
+  font-size: 0.75rem;
+  line-height: 1.4;
+  text-shadow: 1px 1px 2px rgba(0, 0, 0, 0.85);
+}
+
+.objective-row {
+  display: flex;
+  gap: 0.75rem;
+  align-items: baseline;
+}
+
+.objective-row.muted {
+  opacity: 0.72;
+}
+
+.objective-label {
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  opacity: 0.7;
+}
+
+.objective-value {
+  font-weight: 700;
+}
+
 .hud-bottom-right {
   position: absolute;
   bottom: 2rem;
@@ -214,7 +247,7 @@ canvas {
   font-weight: 700;
   line-height: 1;
   text-shadow: 1px 1px 2px rgba(0,0,0,0.8);
-  opacity: calc(0.15 + 0.85 * clamp(0, (var(--ammo-percent) - 0.685) * 1000, 1));
+  opacity: 0.95;
 }
 
 
@@ -238,7 +271,7 @@ canvas {
   line-height: 1;
   text-shadow: 1px 1px 2px rgba(0,0,0,0.8);
   white-space: nowrap;
-  opacity: calc(0.15 + 0.85 * clamp(0, (var(--ammo-percent) - 0.78) * 1000, 1));
+  opacity: 0.95;
   max-width: 120px;
   overflow: hidden;
   transition: max-width 0.3s ease, padding 0.3s ease, opacity 0.3s ease;
@@ -250,7 +283,7 @@ canvas {
   display: flex;
   gap: 4px;
   align-items: center;
-  font-size: 1rem;
+  font-size: 0.875rem;
   font-weight: 700;
   line-height: 1;
   text-shadow: 1px 1px 2px rgba(0,0,0,0.8);
@@ -306,6 +339,19 @@ canvas {
   font-size: 1.25rem;
   font-weight: 700;
   text-shadow: 1px 1px 2px rgba(0,0,0,0.8);
+}
+
+.health-row {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+}
+
+.health-value {
+  font-size: 0.9375rem;
+  font-weight: 700;
+  text-shadow: 1px 1px 2px rgba(0, 0, 0, 0.8);
+  min-width: 2.2rem;
 }
 
 .health-bar-container {

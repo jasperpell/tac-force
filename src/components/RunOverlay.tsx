@@ -1,0 +1,112 @@
+import { useLayoutEffect, useRef } from 'react';
+import { ArrowRight, RotateCcw } from 'lucide-react';
+import type { RunStats } from '../engine/EventBus';
+import './RunOverlay.css';
+
+interface RunOverlayProps {
+  outcome: 'dead' | 'extracted';
+  stats: RunStats;
+  onNextFloor: () => void;
+  onNewRun: () => void;
+}
+
+function formatTime(seconds: number): string {
+  const total = Math.max(0, Math.floor(seconds));
+  const mins = Math.floor(total / 60);
+  const secs = total % 60;
+  return `${mins}:${secs.toString().padStart(2, '0')}`;
+}
+
+export function RunOverlay({ outcome, stats, onNextFloor, onNewRun }: RunOverlayProps) {
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  const primaryRef = useRef<HTMLButtonElement>(null);
+
+  useLayoutEffect(() => {
+    const dialog = dialogRef.current!;
+    dialog.showModal();
+    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const fade = dialog.animate([{ opacity: 0 }, { opacity: 1 }], {
+      duration: reducedMotion ? 0 : 180,
+      easing: 'ease-out',
+      fill: 'both',
+    });
+    primaryRef.current?.focus();
+    return () => {
+      fade.cancel();
+      dialog.close();
+    };
+  }, []);
+
+  const isExtracted = outcome === 'extracted';
+  const accuracy =
+    stats.shotsFired > 0 ? Math.round((stats.shotsHit / stats.shotsFired) * 100) : 0;
+
+  return (
+    <dialog
+      ref={dialogRef}
+      className="run-overlay"
+      aria-labelledby="run-title"
+      onCancel={event => event.preventDefault()}
+    >
+      <div className="run-panel">
+        <div className="run-brand">Floor {stats.floor}</div>
+        <h1 id="run-title" className={outcome}>
+          {isExtracted ? 'Extracted' : 'KIA'}
+        </h1>
+        <p className="run-subtitle">
+          {isExtracted
+            ? `Exited with $${stats.cashCollected.toLocaleString()}.`
+            : `Dropped $${stats.cashCollected.toLocaleString()} on Floor ${stats.floor}.`}
+        </p>
+
+        <div className="run-stats">
+          <div className="run-stat">
+            <div className="run-stat-label">Loot</div>
+            <div className="run-stat-value">
+              ${stats.cashCollected.toLocaleString()} / ${stats.cashTotal.toLocaleString()}
+            </div>
+          </div>
+          <div className="run-stat">
+            <div className="run-stat-label">Banked</div>
+            <div className="run-stat-value">${stats.bankedCash.toLocaleString()}</div>
+          </div>
+          <div className="run-stat">
+            <div className="run-stat-label">Enemies</div>
+            <div className="run-stat-value">
+              {stats.enemiesKilled} / {stats.enemiesTotal}
+            </div>
+          </div>
+          <div className="run-stat">
+            <div className="run-stat-label">Time</div>
+            <div className="run-stat-value">{formatTime(stats.runTime)}</div>
+          </div>
+          <div className="run-stat">
+            <div className="run-stat-label">Accuracy</div>
+            <div className="run-stat-value">{accuracy}%</div>
+          </div>
+          <div className="run-stat">
+            <div className="run-stat-label">Spotted</div>
+            <div className="run-stat-value">{stats.timesSpotted}</div>
+          </div>
+        </div>
+
+        <div className="run-actions">
+          {isExtracted ? (
+            <>
+              <button ref={primaryRef} className="run-primary" onClick={onNextFloor}>
+                <ArrowRight aria-hidden="true" /> Next Floor
+              </button>
+              <button onClick={onNewRun}>
+                <RotateCcw aria-hidden="true" /> New Run
+              </button>
+            </>
+          ) : (
+            <button ref={primaryRef} className="run-primary" onClick={onNewRun}>
+              <RotateCcw aria-hidden="true" /> New Run
+            </button>
+          )}
+        </div>
+      </div>
+    </dialog>
+  );
+}

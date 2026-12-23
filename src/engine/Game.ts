@@ -15,17 +15,26 @@ import { BloodSplatter } from '../entities/BloodSplatter';
 import { SmallCabinet } from '../entities/SmallCabinet';
 import { LargeCabinet } from '../entities/LargeCabinet';
 import { Cash, isPointInFOV } from '../entities/Cash';
+import { Medkit } from '../entities/Medkit';
 import { soundSystem } from './SoundSystem';
 import { Map, getDoorApproachPos, getDoorHandlePos } from './Map';
 import { eventBus } from './EventBus';
+import type { RunStats } from './EventBus';
 import { InputManager } from './InputManager';
 import { GameLoop } from './GameLoop';
 import { RenderSystem } from './RenderSystem';
-import type { FloatingText } from './RenderSystem';
+import type { ExtractionZone, FloatingText } from './RenderSystem';
 import { SoundIndicator } from './SoundIndicator';
 import { Pathfinder } from './Pathfinder';
 import { weaponRegistry } from '../assets/3d-models/WeaponRegistry';
 import { getWeaponGrip, gunPivotWorld } from '../assets/3d-models/gripPose';
+
+export type RunStatus = 'playing' | 'dead' | 'extracted';
+
+export interface GameOptions {
+  floor?: number;
+  bankedCash?: number;
+}
 
 export class Game {
   player: Player;
@@ -39,11 +48,14 @@ export class Game {
   smallCabinets: SmallCabinet[] = [];
   largeCabinets: LargeCabinet[] = [];
   cashes: Cash[] = [];
+  medkits: Medkit[] = [];
   floatingTexts: FloatingText[] = [];
   pendingPickupCash: Cash | null = null;
   pendingPickupGun: GunDrop | null = null;
+  pendingPickupMedkit: Medkit | null = null;
   walls: LineSegment[] = [];
   map: Map;
+  extractionZone: ExtractionZone;
 
   canvas: HTMLCanvasElement;
   inputManager: InputManager;
@@ -69,20 +81,32 @@ export class Game {
   devMode: boolean = false;
   soundIndicator: SoundIndicator = new SoundIndicator();
 
+  floor: number = 1;
+  bankedCash: number = 0;
+  runStatus: RunStatus = 'playing';
+  totalCash: number = 0;
+  shotsFired: number = 0;
+  shotsHit: number = 0;
+  timesSpotted: number = 0;
+
   private unbindListeners: Array<() => void> = [];
   private startGeneration = 0;
   private simulationTime = 0;
+  private deathDelayTimer = 0;
   private hasSnappedCamera = false;
   private wasMouseDown = false;
 
-  constructor(canvas: HTMLCanvasElement) {
+  constructor(canvas: HTMLCanvasElement, options: GameOptions = {}) {
     this.canvas = canvas;
+    this.floor = options.floor ?? 1;
+    this.bankedCash = options.bankedCash ?? 0;
 
     this.map = new Map(32, 32);
     this.player = new Player(
       this.map.spawnRoom.centerX * this.map.tileSize,
       this.map.spawnRoom.centerY * this.map.tileSize
     );
+    this.extractionZone = this.createExtractionZone();
     this.snapCameraToPlayer();
 
     this.inputManager = new InputManager();
@@ -124,17 +148,43 @@ export class Game {
         this.cashes.push(cash);
       }
     }
+    this.totalCash = this.cashes.reduce((sum, cash) => sum + cash.getValue(), 0);
 
-    // Spawn enemies at random positions inside facility rooms, avoiding the spawn room,
-    // cabinets, and any void outside the unbreakable outer walls.
+    // Spawn 2-3 medkits across non-spawn rooms (preferring empty low cabinets when available)
+    const medkitTarget = 2 + Math.floor(Math.random() * 2);
     const allCabinets = [...this.smallCabinets, ...this.largeCabinets];
-    const enemyCount = 12;
-    const enemyRadius = 10;
-    const spawnMargin = enemyRadius + 4;
     const spawnRooms = this.map.rooms.filter(
       (room) => room !== this.map.spawnRoom
     );
     const ts = this.map.tileSize;
+    const emptySmallCabinets = this.smallCabinets.filter(
+      cab => !this.cashes.some(cash => cash.parentCabinet === cab)
+    );
+    for (let i = 0; i < medkitTarget; i++) {
+      const cab = emptySmallCabinets.pop();
+      if (cab) {
+        const medkit = new Medkit(cab.pos.clone());
+        medkit.setParentCabinet(cab);
+        this.medkits.push(medkit);
+        continue;
+      }
+      if (spawnRooms.length === 0) break;
+      for (let attempt = 0; attempt < 40; attempt++) {
+        const room = spawnRooms[Math.floor(Math.random() * spawnRooms.length)];
+        const mx = (room.x + 0.5 + Math.random() * Math.max(0.1, room.w - 1)) * ts;
+        const my = (room.y + 0.5 + Math.random() * Math.max(0.1, room.h - 1)) * ts;
+        if (this.map.isPlayablePosition(mx, my, 10, allCabinets)) {
+          this.medkits.push(new Medkit(new Vector2(mx, my)));
+          break;
+        }
+      }
+    }
+
+    // Spawn enemies at random positions inside facility rooms, avoiding the spawn room,
+    // cabinets, and any void outside the unbreakable outer walls.
+    const enemyCount = Math.min(20, 12 + (this.floor - 1) * 2);
+    const enemyRadius = 10;
+    const spawnMargin = enemyRadius + 4;
 
     for (let i = 0; i < enemyCount; i++) {
       let ex = 0;
@@ -163,11 +213,67 @@ export class Game {
       }
 
       if (placed) {
-        this.enemies.push(new Enemy(ex, ey));
+        this.enemies.push(
+          new Enemy(ex, ey, () => {
+            this.timesSpotted++;
+            this.emitStats();
+          })
+        );
       }
     }
 
     this.setupEvents();
+    this.emitStats();
+  }
+
+  private createExtractionZone(): ExtractionZone {
+    const sr = this.map.spawnRoom;
+    const ts = this.map.tileSize;
+    const left = sr.x * ts;
+    const top = sr.y * ts;
+    const roomW = sr.w * ts;
+    const roomH = sr.h * ts;
+    const depth = 28;
+    const span = 56;
+    const pad = 6;
+
+    let x = left + (roomW - span) / 2;
+    let y = top + pad;
+    let w = span;
+    let h = depth;
+
+    if (this.map.spawnEdge === 1) {
+      w = depth;
+      h = span;
+      x = left + roomW - w - pad;
+      y = top + (roomH - span) / 2;
+    } else if (this.map.spawnEdge === 2) {
+      x = left + (roomW - span) / 2;
+      y = top + roomH - depth - pad;
+    } else if (this.map.spawnEdge === 3) {
+      w = depth;
+      h = span;
+      x = left + pad;
+      y = top + (roomH - span) / 2;
+    }
+
+    return {
+      x,
+      y,
+      w,
+      h,
+      center: new Vector2(x + w / 2, y + h / 2),
+      isPlayerNearby: false,
+    };
+  }
+
+  private isPlayerAtExtraction(): boolean {
+    const z = this.extractionZone;
+    const px = this.player.pos.x;
+    const py = this.player.pos.y;
+    const margin = 8;
+    return px >= z.x - margin && px <= z.x + z.w + margin &&
+      py >= z.y - margin && py <= z.y + z.h + margin;
   }
 
   private computeViewportZoom(): number {
@@ -185,6 +291,26 @@ export class Game {
     this.hasSnappedCamera = this.canvas.width > 0 && this.canvas.height > 0;
   }
 
+  getRunStats(): RunStats {
+    const enemiesKilled = this.enemies.filter(e => e.isDead).length;
+    return {
+      floor: this.floor,
+      cashCollected: this.player.money,
+      cashTotal: this.totalCash,
+      bankedCash: this.bankedCash,
+      enemiesKilled,
+      enemiesTotal: this.enemies.length,
+      runTime: this.simulationTime,
+      shotsFired: this.shotsFired,
+      shotsHit: this.shotsHit,
+      timesSpotted: this.timesSpotted,
+    };
+  }
+
+  private emitStats() {
+    eventBus.emit('game:statsChanged', this.getRunStats());
+  }
+
   private spawnFloatingText(pos: Vector2, text: string, color: string) {
     this.floatingTexts.push({
       pos: pos.clone(),
@@ -195,16 +321,33 @@ export class Game {
     });
   }
 
+  private finishRun(outcome: 'dead' | 'extracted') {
+    if (this.runStatus !== 'playing') return;
+    this.runStatus = outcome;
+    if (outcome === 'extracted') {
+      this.bankedCash += this.player.money;
+      soundSystem.playExtract();
+    } else {
+      soundSystem.playGameOver();
+    }
+    const stats = this.getRunStats();
+    eventBus.emit('game:statsChanged', stats);
+    eventBus.emit('game:runEnded', { outcome, stats });
+  }
+
   private setupEvents() {
     const unbindInteract = eventBus.on('game:interact', () => {
+      if (this.runStatus !== 'playing' || this.player.isDead) return;
       this.tryInteract();
     });
 
     const unbindReload = eventBus.on('weapon:reloadRequested', () => {
+      if (this.runStatus !== 'playing' || this.player.isDead) return;
       this.triggerReload();
     });
 
     const unbindWeaponSwitch = eventBus.on('weapon:switched', ({ activeWeapon }) => {
+      if (this.runStatus !== 'playing' || this.player.isDead) return;
       this.player.switchWeapon(activeWeapon);
     });
 
@@ -228,7 +371,21 @@ export class Game {
       soundSystem.playPlayerHurt();
     });
 
-    this.unbindListeners.push(unbindInteract, unbindReload, unbindWeaponSwitch, unbindDevMode, unbindFootstep, unbindSound, unbindDamaged);
+    const unbindDied = eventBus.on('player:died', () => {
+      this.deathDelayTimer = 0.65;
+      this.cameraShake = Math.max(this.cameraShake, 6);
+    });
+
+    this.unbindListeners.push(
+      unbindInteract,
+      unbindReload,
+      unbindWeaponSwitch,
+      unbindDevMode,
+      unbindFootstep,
+      unbindSound,
+      unbindDamaged,
+      unbindDied
+    );
   }
 
   tryInteract(): boolean {
@@ -236,6 +393,16 @@ export class Game {
 
     type Candidate = { dist: number; run: () => boolean };
     const candidates: Candidate[] = [];
+
+    if (this.isPlayerAtExtraction()) {
+      candidates.push({
+        dist: this.extractionZone.center.dist(this.player.pos),
+        run: () => {
+          this.finishRun('extracted');
+          return true;
+        },
+      });
+    }
 
     const nearestDoor = this.map.findNearestDoor(this.player.pos.x, this.player.pos.y, 24);
     if (nearestDoor) {
@@ -275,6 +442,22 @@ export class Game {
         run: () => {
           if (!this.player.startPickupAnimation(cash.pos)) return false;
           this.pendingPickupCash = cash;
+          return true;
+        },
+      });
+    }
+
+    for (const medkit of this.medkits) {
+      if (!medkit.isPlayerNearby) continue;
+      candidates.push({
+        dist: medkit.pos.dist(this.player.pos),
+        run: () => {
+          if (this.player.health >= this.player.maxHealth) {
+            this.spawnFloatingText(medkit.pos, 'FULL HP', '#cfd8dc');
+            return false;
+          }
+          if (!this.player.startPickupAnimation(medkit.pos)) return false;
+          this.pendingPickupMedkit = medkit;
           return true;
         },
       });
@@ -413,7 +596,7 @@ export class Game {
   }
 
   private enemyTryShoot(enemy: Enemy, time: number) {
-    if (enemy.isReloading) return;
+    if (enemy.isReloading || this.player.isDead || this.runStatus !== 'playing') return;
 
     const spread = this.getEnemySpread(enemy);
     if (time - enemy.lastShotTime < enemy.fireRate) return;
@@ -518,6 +701,7 @@ export class Game {
       this.muzzleFlashTimer = 0.05;
       this.visualRecoil = stats.recoil;
       this.cameraShake = Math.max(this.cameraShake, 0.7 * stats.recoil);
+      this.shotsFired++;
 
       const gunPivot = gunPivotWorld(
         this.player.pos,
@@ -611,12 +795,16 @@ export class Game {
       if (hitEnemy && enemyHitParam < minParam) {
         const hitPos = gunTip.add(bulletDir.mul(enemyHitParam));
         hitEnemy.takeDamage(stats.damage, bulletDir, stats.knockback);
+        this.shotsHit++;
         this.hitmarkerTimer = 0.12;
         this.hitmarkerIsKill = hitEnemy.isDead;
         soundSystem.playHitmarker(hitEnemy.isDead);
         soundSystem.playFleshImpact(hitPos, this.player.pos, false);
         this.spawnBloodAround(hitEnemy.pos, hitEnemy.radius);
         fireBullet(hitPos);
+        if (hitEnemy.isDead) {
+          this.emitStats();
+        }
       } else {
         let hitPos = gunTip.add(bulletDir.mul(2000));
         if (closestHit && closestWall) {
@@ -888,6 +1076,16 @@ export class Game {
 
     this.visualRecoil += (0 - this.visualRecoil) * 15 * dt;
 
+    if (this.runStatus === 'extracted') {
+      return;
+    }
+
+    if (this.player.isDead && this.runStatus === 'playing') {
+      this.deathDelayTimer -= dt;
+      if (this.deathDelayTimer <= 0) {
+        this.finishRun('dead');
+      }
+    }
 
     this.inputManager.updateWorldMousePos(this.cameraPos, this.cameraZoom, this.canvas.width, this.canvas.height);
 
@@ -901,20 +1099,26 @@ export class Game {
       this.getEnvironmentSegments()
     );
 
-    this.simulationTime += dt;
+    if (this.runStatus === 'playing') {
+      this.simulationTime += dt;
+    }
     const time = this.simulationTime;
 
-    const mouseDown = this.inputManager.input.isMouseDown;
-    const weaponStats = weaponRegistry.get(this.player.equippedWeaponId).config.stats;
-    if (weaponStats.fireMode === 'auto') {
-      if (mouseDown) {
+    if (this.runStatus === 'playing' && !this.player.isDead) {
+      const mouseDown = this.inputManager.input.isMouseDown;
+      const weaponStats = weaponRegistry.get(this.player.equippedWeaponId).config.stats;
+      if (weaponStats.fireMode === 'auto') {
+        if (mouseDown) {
+          this.tryShoot(time);
+        }
+      } else if (mouseDown && !this.wasMouseDown) {
+        // Semi-auto: one shot per trigger pull (Safe Action striker-fired).
         this.tryShoot(time);
       }
-    } else if (mouseDown && !this.wasMouseDown) {
-      // Semi-auto: one shot per trigger pull (Safe Action striker-fired).
-      this.tryShoot(time);
+      this.wasMouseDown = mouseDown;
+    } else {
+      this.wasMouseDown = false;
     }
-    this.wasMouseDown = mouseDown;
 
     const allCabinets = [...this.smallCabinets, ...this.largeCabinets];
 
@@ -979,6 +1183,7 @@ export class Game {
       this.pendingPickupCash = null;
       soundSystem.playCashPickup();
       eventBus.emit('player:moneyChanged', { money: this.player.money });
+      this.emitStats();
       this.spawnFloatingText(this.player.pos.add(new Vector2(0, -14)), `+$${value}`, '#8de086');
     }
 
@@ -986,6 +1191,34 @@ export class Game {
       const handPos = this.player.getPickupHandWorldPos();
       if (handPos) {
         this.pendingPickupCash.pos = handPos;
+      }
+    }
+
+    if (itemReached && this.pendingPickupMedkit) {
+      this.pendingPickupMedkit.isBeingPickedUp = true;
+      this.pendingPickupMedkit.parentCabinet = null;
+      const handPos = this.player.getPickupHandWorldPos();
+      if (handPos) {
+        this.pendingPickupMedkit.pos = handPos;
+      }
+    }
+
+    if (bodyReached && this.pendingPickupMedkit) {
+      const before = this.player.health;
+      const healed = this.player.heal(this.pendingPickupMedkit.healAmount);
+      const gained = this.player.health - before;
+      this.medkits = this.medkits.filter((medkit) => medkit !== this.pendingPickupMedkit);
+      this.pendingPickupMedkit = null;
+      if (healed) {
+        soundSystem.playMedkitPickup();
+        this.spawnFloatingText(this.player.pos.add(new Vector2(0, -14)), `+${gained} HP`, '#ff8a8a');
+      }
+    }
+
+    if (this.pendingPickupMedkit?.isBeingPickedUp) {
+      const handPos = this.player.getPickupHandWorldPos();
+      if (handPos) {
+        this.pendingPickupMedkit.pos = handPos;
       }
     }
 
@@ -1149,6 +1382,12 @@ export class Game {
       cash.update(dt, this.player, this.walls, this.largeCabinets);
     }
 
+    for (const medkit of this.medkits) {
+      medkit.update(this.player, this.walls, this.largeCabinets);
+    }
+
+    this.extractionZone.isPlayerNearby = this.isPlayerAtExtraction();
+
     this.map.updateDoorTooltips(this.player, this.walls, this.largeCabinets);
 
     // Entity vs Entity Collisions
@@ -1221,6 +1460,7 @@ export class Game {
         casings: this.casings,
         magazines: this.magazines,
         gunDrops: this.gunDrops,
+        medkits: this.medkits,
         bloodSplatters: this.bloodSplatters,
         smallCabinets: this.smallCabinets,
         largeCabinets: this.largeCabinets,
@@ -1228,6 +1468,7 @@ export class Game {
         walls: this.walls,
         doorTooltipPositions: this.map.doorTooltipPositions,
         doorProximityPositions: this.map.doorProximityPositions,
+        extractionZone: this.extractionZone,
         floatingTexts: this.floatingTexts,
         cameraPos: new Vector2(this.cameraPos.x + shakeX, this.cameraPos.y + shakeY),
         cameraZoom: this.cameraZoom,

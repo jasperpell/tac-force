@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Game } from '../engine/Game';
 import { eventBus } from '../engine/EventBus';
+import type { RunStats } from '../engine/EventBus';
 import { soundSystem } from '../engine/SoundSystem';
 import assaultRifleIcon from '../assets/assault_rifle_side.png';
 import pistolIcon from '../assets/pistol_side.png';
@@ -22,6 +23,18 @@ export function HUD({ gameRef, paused }: { gameRef: React.RefObject<Game | null>
   const [health, setHealth] = useState(100);
   const [maxHealth, setMaxHealth] = useState(100);
   const [money, setMoney] = useState(0);
+  const [stats, setStats] = useState<RunStats>({
+    floor: 1,
+    cashCollected: 0,
+    cashTotal: 0,
+    bankedCash: 0,
+    enemiesKilled: 0,
+    enemiesTotal: 0,
+    runTime: 0,
+    shotsFired: 0,
+    shotsHit: 0,
+    timesSpotted: 0,
+  });
 
   // The reload bar and weapon transitions run independently of the game loop.
   useLayoutEffect(() => {
@@ -67,11 +80,21 @@ export function HUD({ gameRef, paused }: { gameRef: React.RefObject<Game | null>
       syncWeaponAmmoFromGame();
     });
 
+    const unbindStats = eventBus.on('game:statsChanged', (data) => {
+      setStats(data);
+    });
+
+    const initialStats = gameRef.current?.getRunStats();
+    if (initialStats) {
+      setStats(initialStats);
+    }
+
     return () => {
       unbindAmmo();
       unbindHealth();
       unbindMoney();
       unbindWeaponSwitch();
+      unbindStats();
     };
   }, [gameRef]);
 
@@ -149,7 +172,9 @@ export function HUD({ gameRef, paused }: { gameRef: React.RefObject<Game | null>
               <div className="edge-fill"></div>
             </div>
             <div className="ammo-count">
-              <span>{currentAmmo + reserveAmmo}</span>
+              <span>
+                {currentAmmo}/{reserveAmmo}
+              </span>
             </div>
             <div className="edge-mid">
               <div className="edge-fill"></div>
@@ -185,10 +210,39 @@ export function HUD({ gameRef, paused }: { gameRef: React.RefObject<Game | null>
           <span>Shoot</span>
           <span>R</span>
           <span>Reload</span>
+          <span>E</span>
+          <span>Interact</span>
+          <span>1/2</span>
+          <span>Switch</span>
           <span>H</span>
           <span>Dev Mode</span>
           <span>Esc</span>
           <span>Pause</span>
+        </div>
+      </div>
+
+      <div className="hud-top-right">
+        <div className="objective-row">
+          <span className="objective-label">Floor</span>
+          <span className="objective-value">{stats.floor}</span>
+        </div>
+        <div className="objective-row">
+          <span className="objective-label">Loot</span>
+          <span className="objective-value">
+            ${stats.cashCollected} / ${stats.cashTotal}
+          </span>
+        </div>
+        {stats.bankedCash > 0 && (
+          <div className="objective-row muted">
+            <span className="objective-label">Bank</span>
+            <span className="objective-value">${stats.bankedCash}</span>
+          </div>
+        )}
+        <div className="objective-row muted">
+          <span className="objective-label">Hostiles</span>
+          <span className="objective-value">
+            {stats.enemiesTotal - stats.enemiesKilled}
+          </span>
         </div>
       </div>
 
@@ -199,11 +253,14 @@ export function HUD({ gameRef, paused }: { gameRef: React.RefObject<Game | null>
             <span>{money}</span>
           </div>
         </div>
-        <div className="health-bar-container">
-          <div
-            className="health-bar-fill"
-            style={{ width: `${Math.max(0, Math.min(100, (health / maxHealth) * 100))}%` }}
-          ></div>
+        <div className="health-row">
+          <div className="health-bar-container">
+            <div
+              className="health-bar-fill"
+              style={{ width: `${Math.max(0, Math.min(100, (health / maxHealth) * 100))}%` }}
+            ></div>
+          </div>
+          <span className="health-value">{Math.ceil(health)}</span>
         </div>
       </div>
 

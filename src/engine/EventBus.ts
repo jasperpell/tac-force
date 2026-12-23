@@ -1,11 +1,25 @@
 import { Vector2 } from './Vector2';
 import type { SoundType } from './SoundSystem';
 
+export interface RunStats {
+  floor: number;
+  cashCollected: number;
+  cashTotal: number;
+  bankedCash: number;
+  enemiesKilled: number;
+  enemiesTotal: number;
+  runTime: number;
+  shotsFired: number;
+  shotsHit: number;
+  timesSpotted: number;
+}
+
 export type GameEventMap = {
   'bullet:fired': { position: Vector2; direction: Vector2; speed: number };
   'player:damaged': { health: number; maxHealth: number; amount: number; sourcePos?: Vector2 };
   'player:healthChanged': { health: number; maxHealth: number };
   'player:moneyChanged': { money: number };
+  'player:died': {};
   'weapon:reloadRequested': {};
   'weapon:reloaded': { ammo: number; reserveAmmo: number };
   'weapon:ammoChanged': {
@@ -19,6 +33,8 @@ export type GameEventMap = {
   'game:devModeToggled': { devMode: boolean };
   'game:toggleDevMode': {};
   'game:interact': { position: Vector2 };
+  'game:statsChanged': RunStats;
+  'game:runEnded': { outcome: 'dead' | 'extracted'; stats: RunStats };
   'player:footstep': { pos: Vector2 };
   'sound:played': { pos: Vector2; type: SoundType; loudness: number; delay?: number };
 };

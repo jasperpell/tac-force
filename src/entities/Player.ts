@@ -18,6 +18,7 @@ export class Player {
   // Health
   health: number = 100;
   maxHealth: number = 100;
+  isDead: boolean = false;
 
   // Money
   money: number = 0;
@@ -141,7 +142,7 @@ export class Player {
   }
 
   switchWeapon(slot: 1 | 2): void {
-    if (slot === this.activeWeaponSlot) return;
+    if (this.isDead || slot === this.activeWeaponSlot) return;
     if (this.isReloading) {
       this.isReloading = false;
       this.reloadTimer = 0;
@@ -167,6 +168,7 @@ export class Player {
     map: Map,
     gunCollisionWalls: LineSegment[] = walls
   ) {
+    if (this.isDead) return;
     this.accuracyPenalty = Math.max(0, this.accuracyPenalty - (Math.PI / 2) * dt); // Recover 90 degrees per second
     const wasADS = this.isADS;
     this.isADS = input.rightClick;
@@ -347,7 +349,7 @@ export class Player {
   }
 
   shoot(time: number, currentAccuracyAngle: number): boolean {
-    if (this.isReloading) return false;
+    if (this.isDead || this.isReloading) return false;
     if (time - this.lastShotTime < this.fireRate) return false;
 
     const weapon = weaponRegistry.get(this.equippedWeaponId);
@@ -410,7 +412,7 @@ export class Player {
   }
 
   reload(): boolean {
-    if (this.isReloading || this.ammo === this.maxAmmo || this.reserveAmmo <= 0) return false;
+    if (this.isDead || this.isReloading || this.ammo === this.maxAmmo || this.reserveAmmo <= 0) return false;
 
     this.isReloading = true;
     this.reloadTimer = this.reloadDuration;
@@ -630,7 +632,18 @@ export class Player {
     }
   }
 
+  heal(amount: number): boolean {
+    if (this.isDead || amount <= 0 || this.health >= this.maxHealth) return false;
+    this.health = Math.min(this.maxHealth, this.health + amount);
+    eventBus.emit('player:healthChanged', {
+      health: this.health,
+      maxHealth: this.maxHealth,
+    });
+    return true;
+  }
+
   takeDamage(amount: number, sourcePos?: Vector2) {
+    if (this.isDead || amount <= 0) return;
     this.health = Math.max(0, this.health - amount);
     eventBus.emit('player:damaged', {
       health: this.health,
@@ -642,5 +655,14 @@ export class Player {
       health: this.health,
       maxHealth: this.maxHealth,
     });
+
+    if (this.health <= 0) {
+      this.isDead = true;
+      this.isReloading = false;
+      this.reloadTimer = 0;
+      this.pickupAnim = null;
+      this.doorAnim = null;
+      eventBus.emit('player:died', {});
+    }
   }
 }

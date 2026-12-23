@@ -747,6 +747,77 @@ export class SoundSystem {
     osc.start(now);
     osc.stop(now + 0.13);
   }
+
+  playMedkitPickup() {
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+    const notes = [
+      { freq: 523.25, delay: 0.0, dur: 0.12 },
+      { freq: 659.25, delay: 0.06, dur: 0.16 },
+      { freq: 783.99, delay: 0.12, dur: 0.22 },
+    ];
+    for (const n of notes) {
+      const start = now + n.delay;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(n.freq, start);
+      gain.gain.setValueAtTime(0.11, start);
+      gain.gain.exponentialRampToValueAtTime(0.001, start + n.dur);
+      osc.connect(gain);
+      gain.connect(this.ctx.destination);
+      osc.start(start);
+      osc.stop(start + n.dur);
+    }
+  }
+
+  playExtract() {
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+    const notes = [
+      { freq: 587.33, delay: 0.0, dur: 0.18 },
+      { freq: 880.0, delay: 0.11, dur: 0.28 },
+    ];
+    for (const n of notes) {
+      const start = now + n.delay;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(n.freq, start);
+      gain.gain.setValueAtTime(0.14, start);
+      gain.gain.exponentialRampToValueAtTime(0.001, start + n.dur);
+      osc.connect(gain);
+      gain.connect(this.ctx.destination);
+      osc.start(start);
+      osc.stop(start + n.dur);
+    }
+  }
+
+  playGameOver() {
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+    const notes = [
+      { freq: 220, delay: 0.0, dur: 0.25 },
+      { freq: 164.81, delay: 0.18, dur: 0.45 },
+    ];
+    for (const n of notes) {
+      const start = now + n.delay;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = 'sawtooth';
+      const filter = this.ctx.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.value = 480;
+      osc.frequency.setValueAtTime(n.freq, start);
+      gain.gain.setValueAtTime(0.12, start);
+      gain.gain.exponentialRampToValueAtTime(0.001, start + n.dur);
+      osc.connect(filter);
+      filter.connect(gain);
+      gain.connect(this.ctx.destination);
+      osc.start(start);
+      osc.stop(start + n.dur);
+    }
+  }
 }
 
 export const soundSystem = new SoundSystem();
